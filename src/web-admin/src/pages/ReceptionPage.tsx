@@ -1258,7 +1258,7 @@ export const ReceptionPage: React.FC = () => {
               />
             </div>
             <div style={{ fontSize: 13, fontWeight: 800, textTransform: 'uppercase', color: '#0369a1' }}>
-              BV ĐA KHOA QUỐC TẾ D-MEDICAL
+              BV ĐA KHOA D-MEDICAL
             </div>
             <div style={{ fontSize: 11, color: '#64748b' }}>PHIẾU KHÁM BỆNH & BỐC SỐ TỰ ĐỘNG</div>
             <Divider style={{ margin: '10px 0' }} />

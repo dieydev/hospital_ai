@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
     Hospital AI - Load & Concurrency Benchmark Runner (1000 Patients Concurrent Test)
-    Tác giả: Nguyễn Thành Duy - ĐATN Bệnh viện Đa khoa Quốc tế D-Medical
+    Tác giả: Nguyễn Thành Duy - ĐATN Bệnh viện Đa khoa D-Medical
 #>
 
 param(
@@ -11,7 +11,7 @@ param(
 )
 
 Write-Host "======================================================================" -ForegroundColor Cyan
-Write-Host " 🏥 BỆNH VIỆN ĐA KHOA QUỐC TẾ D-MEDICAL - BENCHMARK HIỆU NĂNG HÀNG CHỜ" -ForegroundColor Yellow
+Write-Host " 🏥 BỆNH VIỆN ĐA KHOA D-MEDICAL - BENCHMARK HIỆU NĂNG HÀNG CHỜ" -ForegroundColor Yellow
 Write-Host " Kịch bản: Mô phỏng $TotalRequests bệnh nhân đồng thời bốc số & handshake SignalR" -ForegroundColor White
 Write-Host " Cổng kiểm thử: API Gateway YARP ($GatewayUrl)" -ForegroundColor Green
 Write-Host "======================================================================" -ForegroundColor Cyan

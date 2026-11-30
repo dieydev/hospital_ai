@@ -119,7 +119,8 @@ class _RegisterViewState extends State<RegisterView> with SingleTickerProviderSt
     });
 
     try {
-      final isExisting = await context.read<AuthProvider>().checkPhoneExists(phone).timeout(const Duration(seconds: 6));
+      final authProvider = context.read<AuthProvider>();
+      final isExisting = await authProvider.checkPhoneExists(phone).timeout(const Duration(seconds: 6));
       if (isExisting) {
         if (!mounted) return;
         setState(() {
@@ -129,7 +130,7 @@ class _RegisterViewState extends State<RegisterView> with SingleTickerProviderSt
         return;
       }
 
-      final res = await context.read<AuthProvider>().sendOtp(phone).timeout(const Duration(seconds: 8));
+      final res = await authProvider.sendOtp(phone).timeout(const Duration(seconds: 8));
       final serverOtp = res['otpCode']?.toString();
 
       if (!mounted) return;
@@ -515,7 +516,7 @@ class _RegisterViewState extends State<RegisterView> with SingleTickerProviderSt
                       const SizedBox(height: 6),
                       Text(
                         _step == 1
-                            ? 'Bệnh viện Đa khoa Quốc tế D-Medical'
+                            ? 'Bệnh viện Đa khoa D-Medical'
                             : _step == 2
                                 ? 'Mã xác thực đã được gửi đến số điện thoại của bạn'
                                 : 'Tạo mật khẩu để đăng nhập vào ứng dụng những lần sau',

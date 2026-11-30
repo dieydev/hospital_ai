@@ -1,5 +1,5 @@
 -- ======================================================================
--- BỆNH VIỆN ĐA KHOA QUỐC TẾ D-MEDICAL
+-- BỆNH VIỆN ĐA KHOA D-MEDICAL
 -- SCRIPT RESET VÀ KHÔI PHỤC HÀNG CHỜ MẪU SAU KHI LOAD TEST JMETER
 -- Cách dùng: Mở trong SSMS hoặc DataGrip -> Bấm Execute (F5)
 -- ======================================================================

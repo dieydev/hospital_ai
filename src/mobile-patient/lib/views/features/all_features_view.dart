@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../core/theme.dart';
 import '../../widgets/profile_guard.dart';
+import '../../widgets/service_card_icon.dart';
 import '../appointment/book_appointment_view.dart';
 import '../appointment/medical_history_view.dart';
 import '../booking/hospital_payment_view.dart';
@@ -67,8 +68,7 @@ class AllFeaturesView extends StatelessWidget {
                       {
                         'title': 'Đặt khám chuyên khoa',
                         'desc': 'Chọn bác sĩ, chuyên khoa và khung giờ hẹn trước',
-                        'icon': Icons.calendar_month_rounded,
-                        'color': AppTheme.primary,
+                        'iconId': AppServiceIconId.booking,
                         'onTap': (BuildContext ctx) => ProfileGuard.check(ctx, onAllowed: () {
                           Navigator.push(ctx, MaterialPageRoute(builder: (_) => const BookAppointmentView()));
                         }),
@@ -76,8 +76,7 @@ class AllFeaturesView extends StatelessWidget {
                       {
                         'title': 'Đặt lịch tái khám định kỳ',
                         'desc': 'Đặt hẹn theo chỉ định bác sĩ và liên kết bệnh án cũ',
-                        'icon': Icons.event_repeat_rounded,
-                        'color': const Color(0xFF0284C7),
+                        'iconId': AppServiceIconId.rebook,
                         'onTap': (BuildContext ctx) => ProfileGuard.check(ctx, onAllowed: () {
                           Navigator.push(ctx, MaterialPageRoute(builder: (_) => const BookAppointmentView(isFollowUp: true)));
                         }),
@@ -85,8 +84,7 @@ class AllFeaturesView extends StatelessWidget {
                       {
                         'title': 'Hồ sơ bệnh án điện tử (EMR)',
                         'desc': 'Lịch sử chẩn đoán, toa thuốc và lời dặn bác sĩ',
-                        'icon': Icons.assignment_outlined,
-                        'color': const Color(0xFF0EA5E9),
+                        'iconId': AppServiceIconId.emr,
                         'onTap': (BuildContext ctx) => ProfileGuard.check(ctx, onAllowed: () {
                           Navigator.push(ctx, MaterialPageRoute(builder: (_) => const MedicalHistoryView()));
                         }),
@@ -94,8 +92,7 @@ class AllFeaturesView extends StatelessWidget {
                       {
                         'title': 'Kết quả cận lâm sàng',
                         'desc': 'Xét nghiệm máu, X-Quang, CT, MRI trực tuyến',
-                        'icon': Icons.biotech_rounded,
-                        'color': const Color(0xFF0284C7),
+                        'iconId': AppServiceIconId.labResult,
                         'onTap': (BuildContext ctx) => ProfileGuard.check(ctx, onAllowed: () {
                           Navigator.push(ctx, MaterialPageRoute(builder: (_) => const MedicalHistoryView()));
                         }),
@@ -103,8 +100,7 @@ class AllFeaturesView extends StatelessWidget {
                       {
                         'title': 'Thẻ khám QR & Hàng chờ',
                         'desc': 'Tiếp nhận vào khám bằng Mã QR và theo dõi hàng chờ',
-                        'icon': Icons.qr_code_scanner_rounded,
-                        'color': const Color(0xFF06B6D4),
+                        'iconId': AppServiceIconId.queue,
                         'onTap': (BuildContext ctx) {
                           Navigator.push(ctx, MaterialPageRoute(builder: (_) => const QueueStatusView()));
                         },
@@ -121,8 +117,7 @@ class AllFeaturesView extends StatelessWidget {
                       {
                         'title': 'Thanh toán viện phí',
                         'desc': 'Hỗ trợ thẻ ATM, tín dụng, VNPAY, MoMo, VietQR',
-                        'icon': Icons.credit_card_rounded,
-                        'color': const Color(0xFF10B981),
+                        'iconId': AppServiceIconId.payment,
                         'onTap': (BuildContext ctx) => ProfileGuard.check(ctx, onAllowed: () {
                           Navigator.push(ctx, MaterialPageRoute(builder: (_) => const HospitalPaymentView()));
                         }),
@@ -130,10 +125,9 @@ class AllFeaturesView extends StatelessWidget {
                       {
                         'title': 'Hoá đơn điện tử',
                         'desc': 'Tra cứu hoá đơn GTGT theo mã người bệnh',
-                        'icon': Icons.receipt_long_rounded,
-                        'color': const Color(0xFFF59E0B),
+                        'iconId': AppServiceIconId.invoice,
                         'onTap': (BuildContext ctx) => ProfileGuard.check(ctx, onAllowed: () {
-                          Navigator.push(ctx, MaterialPageRoute(builder: (_) => const HospitalPaymentView()));
+                          Navigator.push(ctx, MaterialPageRoute(builder: (_) => const HospitalPaymentView(initialIndex: 1)));
                         }),
                       },
                     ],
@@ -148,8 +142,7 @@ class AllFeaturesView extends StatelessWidget {
                       {
                         'title': 'Theo dõi sức khỏe tại nhà',
                         'desc': 'Huyết áp, đường huyết, SpO2, nhịp tim hằng ngày',
-                        'icon': Icons.monitor_heart_rounded,
-                        'color': const Color(0xFF14B8A6),
+                        'iconId': AppServiceIconId.homeCare,
                         'onTap': (BuildContext ctx) => ProfileGuard.check(ctx, onAllowed: () {
                           Navigator.push(ctx, MaterialPageRoute(builder: (_) => const HealthMonitorView()));
                         }),
@@ -157,8 +150,7 @@ class AllFeaturesView extends StatelessWidget {
                       {
                         'title': 'Lịch tiêm chủng & Vắc xin',
                         'desc': 'Tra cứu vắc xin và đặt lịch tiêm tại D-Medical',
-                        'icon': Icons.vaccines_rounded,
-                        'color': const Color(0xFF0284C7),
+                        'iconId': AppServiceIconId.vaccine,
                         'onTap': (BuildContext ctx) {
                           Navigator.push(ctx, MaterialPageRoute(builder: (_) => const VaccineView()));
                         },
@@ -166,8 +158,7 @@ class AllFeaturesView extends StatelessWidget {
                       {
                         'title': 'Nhắc thuốc & Tái khám',
                         'desc': 'Nhắc lịch uống thuốc và lịch tái khám định kỳ',
-                        'icon': Icons.medication_rounded,
-                        'color': const Color(0xFFF43F5E),
+                        'iconId': AppServiceIconId.medicationReminder,
                         'onTap': (BuildContext ctx) {
                           Navigator.push(ctx, MaterialPageRoute(builder: (_) => const MedicationReminderView()));
                         },
@@ -184,22 +175,19 @@ class AllFeaturesView extends StatelessWidget {
                       {
                         'title': 'Tin tức y khoa & Cảnh báo dịch bệnh',
                         'desc': 'Bài viết chuyên sâu từ các chuyên gia y tế D-Medical',
-                        'icon': Icons.newspaper_rounded,
-                        'color': const Color(0xFF06B6D4),
+                        'iconId': AppServiceIconId.medicalNews,
                         'onTap': (BuildContext ctx) => Navigator.push(ctx, MaterialPageRoute(builder: (_) => const MedicalNewsView())),
                       },
                       {
                         'title': 'Hỗ trợ & Lắng nghe khách hàng',
                         'desc': 'Góp ý chất lượng dịch vụ, tổng đài 24/7',
-                        'icon': Icons.support_agent_rounded,
-                        'color': const Color(0xFFF97316),
+                        'iconId': AppServiceIconId.customerSupport,
                         'onTap': (BuildContext ctx) => Navigator.push(ctx, MaterialPageRoute(builder: (_) => const HelpCenterView())),
                       },
                       {
                         'title': 'Bảng giá dịch vụ kỹ thuật',
                         'desc': 'Bảng giá niêm yết công khai các dịch vụ y tế',
-                        'icon': Icons.request_quote_outlined,
-                        'color': const Color(0xFF0369A1),
+                        'iconId': AppServiceIconId.priceList,
                         'onTap': (BuildContext ctx) {
                           _showPriceListModal(ctx);
                         },
@@ -277,13 +265,11 @@ class AllFeaturesView extends StatelessWidget {
                         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                         child: Row(
                           children: [
-                            Container(
-                              padding: const EdgeInsets.all(10),
-                              decoration: BoxDecoration(
-                                color: (item['color'] as Color).withValues(alpha: 0.12),
-                                borderRadius: BorderRadius.circular(14),
-                              ),
-                              child: Icon(item['icon'] as IconData, color: item['color'] as Color, size: 22),
+                            ServiceCardIconTile(
+                              id: item['iconId'] as AppServiceIconId,
+                              boxSize: 48,
+                              iconSize: 30,
+                              borderRadius: 14,
                             ),
                             const SizedBox(width: 14),
                             Expanded(

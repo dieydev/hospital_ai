@@ -1,6 +1,6 @@
 # BÁO CÁO TIẾN ĐỘ THỰC HIỆN ĐỀ TÀI TỐT NGHIỆP
 
-**Tên đề tài:** Hệ thống Quản lý Quá trình Khám chữa bệnh & Hồ sơ Bệnh án Điện tử (EMR) Tích hợp Trí tuệ Nhân tạo cho Bệnh viện Đa khoa Quốc tế D-Medical  
+**Tên đề tài:** Hệ thống Quản lý Quá trình Khám chữa bệnh & Hồ sơ Bệnh án Điện tử (EMR) Tích hợp Trí tuệ Nhân tạo cho Bệnh viện Đa khoa D-Medical  
 **Sinh viên thực hiện:** Nguyễn Thành Duy  
 **Ngày cập nhật:** 08/10/2026  
 **Trạng thái chung:** **Đã hoàn thành ~98% khối lượng công việc toàn dự án (Toàn bộ 15 nhóm chức năng phần mềm đã hoàn tất 100%)**
@@ -35,7 +35,7 @@
   7. **`hospitalai-web-admin`**: Web Application đóng gói qua Nginx Web Server (Port `3000`).
 
 ### 2.2. Web Admin Portal (React + Vite + TypeScript + Ant Design)
-- Chuẩn hóa bộ nhận diện thương hiệu **Bệnh viện Quốc tế D-Medical** và Strict Medical Palette (`#0284c7`, `#0369a1`, `#bae6fd`):
+- Chuẩn hóa bộ nhận diện thương hiệu **Bệnh viện Đa khoa D-Medical** và Strict Medical Palette (`#0284c7`, `#0369a1`, `#bae6fd`):
   - **Trang Đăng nhập (LoginPage):** Đăng nhập JWT Bearer Token, hiển thị logo D-Medical sắc nét.
   - **Trang Tổng quan (DashboardPage):** Biểu đồ thống kê lượt khám, hàng chờ, doanh thu & tình hình bệnh nhân.
   - **Trang Tiếp nhận & Cấp số (ReceptionPage):** Tìm kiếm bệnh nhân theo CCCD/Mã BN, cấp số thứ tự tự động theo phòng khám.

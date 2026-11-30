@@ -6,6 +6,7 @@ import '../../providers/auth_provider.dart';
 import '../../providers/patient_provider.dart';
 import '../../providers/appointment_provider.dart';
 import '../../widgets/profile_guard.dart';
+import '../../widgets/service_card_icon.dart';
 import '../appointment/book_appointment_view.dart';
 import '../appointment/medical_history_view.dart';
 import '../appointment/my_appointments_view.dart';
@@ -167,7 +168,7 @@ class _HomeViewState extends State<HomeView> {
           const SizedBox(height: 4),
 
           Text(
-            'Hệ thống Y tế Quốc tế D-Medical',
+            'Bệnh viện Đa khoa D-Medical',
             style: GoogleFonts.inter(
               fontSize: 13.5,
               fontWeight: FontWeight.w500,
@@ -217,14 +218,11 @@ class _HomeViewState extends State<HomeView> {
         ),
         child: Row(
           children: [
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF0F9FF),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: const Color(0xFFF0F9FF)),
-              ),
-              child: const Icon(Icons.event_repeat_rounded, color: Color(0xFF0284C7), size: 28),
+            const ServiceCardIconTile(
+              id: AppServiceIconId.rebook,
+              boxSize: 48,
+              iconSize: 30,
+              borderRadius: 14,
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -321,12 +319,7 @@ class _HomeViewState extends State<HomeView> {
     final List<Map<String, dynamic>> primaryFunctions = [
       {
         'title': 'Đặt khám',
-        'iconWidget': _buildDualIcon(
-          Icons.medical_services_outlined,
-          badgeIcon: Icons.calendar_month_rounded,
-          iconColor: const Color(0xFF0284C7),
-          badgeColor: const Color(0xFF14B8A6),
-        ),
+        'iconId': AppServiceIconId.booking,
         'onTap': () {
           ProfileGuard.check(context, onAllowed: () {
             Navigator.push(context, MaterialPageRoute(builder: (_) => const BookAppointmentView()));
@@ -335,24 +328,14 @@ class _HomeViewState extends State<HomeView> {
       },
       {
         'title': 'Theo dõi\nhàng chờ',
-        'iconWidget': _buildDualIcon(
-          Icons.queue_rounded,
-          badgeIcon: Icons.live_tv_rounded,
-          iconColor: const Color(0xFF0EA5E9),
-          badgeColor: const Color(0xFFF97316),
-        ),
+        'iconId': AppServiceIconId.queue,
         'onTap': () {
           Navigator.push(context, MaterialPageRoute(builder: (_) => const QueueStatusView()));
         },
       },
       {
         'title': 'Thanh toán\nviện phí',
-        'iconWidget': _buildDualIcon(
-          Icons.credit_card_rounded,
-          badgeIcon: Icons.monetization_on_rounded,
-          iconColor: const Color(0xFF38BDF8),
-          badgeColor: const Color(0xFFF59E0B),
-        ),
+        'iconId': AppServiceIconId.payment,
         'onTap': () {
           ProfileGuard.check(context, onAllowed: () {
             Navigator.push(context, MaterialPageRoute(builder: (_) => const HospitalPaymentView()));
@@ -361,12 +344,7 @@ class _HomeViewState extends State<HomeView> {
       },
       {
         'title': 'Hoá đơn',
-        'iconWidget': _buildDualIcon(
-          Icons.receipt_long_rounded,
-          badgeIcon: Icons.arrow_downward_rounded,
-          iconColor: const Color(0xFF10B981),
-          badgeColor: const Color(0xFFEF4444),
-        ),
+        'iconId': AppServiceIconId.invoice,
         'onTap': () {
           ProfileGuard.check(context, onAllowed: () {
             Navigator.push(context, MaterialPageRoute(builder: (_) => const HospitalPaymentView(initialIndex: 1)));
@@ -375,12 +353,7 @@ class _HomeViewState extends State<HomeView> {
       },
       {
         'title': 'Hồ sơ sức\nkhoẻ',
-        'iconWidget': _buildDualIcon(
-          Icons.assignment_outlined,
-          badgeIcon: Icons.favorite_rounded,
-          iconColor: const Color(0xFF06B6D4),
-          badgeColor: const Color(0xFFF43F5E),
-        ),
+        'iconId': AppServiceIconId.emr,
         'onTap': () {
           ProfileGuard.check(context, onAllowed: () {
             Navigator.push(context, MaterialPageRoute(builder: (_) => const MedicalHistoryView()));
@@ -389,12 +362,7 @@ class _HomeViewState extends State<HomeView> {
       },
       {
         'title': 'Kết quả cận\nlâm sàng',
-        'iconWidget': _buildDualIcon(
-          Icons.biotech_rounded,
-          badgeIcon: Icons.search_rounded,
-          iconColor: const Color(0xFF0284C7),
-          badgeColor: const Color(0xFF06B6D4),
-        ),
+        'iconId': AppServiceIconId.labResult,
         'onTap': () {
           ProfileGuard.check(context, onAllowed: () {
             Navigator.push(context, MaterialPageRoute(builder: (_) => const MedicalHistoryView()));
@@ -403,12 +371,7 @@ class _HomeViewState extends State<HomeView> {
       },
       {
         'title': 'Lịch hẹn\nđã đặt',
-        'iconWidget': _buildDualIcon(
-          Icons.calendar_month_rounded,
-          badgeIcon: Icons.check_circle_rounded,
-          iconColor: const Color(0xFF0284C7),
-          badgeColor: const Color(0xFF10B981),
-        ),
+        'iconId': AppServiceIconId.appointments,
         'onTap': () {
           ProfileGuard.check(context, onAllowed: () {
             Navigator.push(context, MaterialPageRoute(builder: (_) => const MyAppointmentsView()));
@@ -417,12 +380,7 @@ class _HomeViewState extends State<HomeView> {
       },
       {
         'title': 'Đặt lịch\ntái khám',
-        'iconWidget': _buildDualIcon(
-          Icons.event_repeat_rounded,
-          badgeIcon: Icons.calendar_month_rounded,
-          iconColor: const Color(0xFF0284C7),
-          badgeColor: const Color(0xFF0284C7),
-        ),
+        'iconId': AppServiceIconId.rebook,
         'onTap': () {
           ProfileGuard.check(context, onAllowed: () {
             Navigator.push(
@@ -434,24 +392,14 @@ class _HomeViewState extends State<HomeView> {
       },
       {
         'title': 'Hướng dẫn\nsử dụng',
-        'iconWidget': _buildDualIcon(
-          Icons.menu_book_rounded,
-          badgeIcon: Icons.search_rounded,
-          iconColor: const Color(0xFF0EA5E9),
-          badgeColor: const Color(0xFF64748B),
-        ),
+        'iconId': AppServiceIconId.guide,
         'onTap': () {
           Navigator.push(context, MaterialPageRoute(builder: (_) => const HelpCenterView()));
         },
       },
       {
         'title': 'Theo dõi sức\nkhoẻ tại nhà',
-        'iconWidget': _buildDualIcon(
-          Icons.home_rounded,
-          badgeIcon: Icons.monitor_heart_rounded,
-          iconColor: const Color(0xFF14B8A6),
-          badgeColor: const Color(0xFFF43F5E),
-        ),
+        'iconId': AppServiceIconId.homeCare,
         'onTap': () {
           ProfileGuard.check(context, onAllowed: () {
             Navigator.push(context, MaterialPageRoute(builder: (_) => const HealthMonitorView()));
@@ -460,24 +408,14 @@ class _HomeViewState extends State<HomeView> {
       },
       {
         'title': 'Tiêm chủng',
-        'iconWidget': _buildDualIcon(
-          Icons.vaccines_rounded,
-          badgeIcon: Icons.verified_user_rounded,
-          iconColor: const Color(0xFF0284C7),
-          badgeColor: const Color(0xFF10B981),
-        ),
+        'iconId': AppServiceIconId.vaccine,
         'onTap': () {
           Navigator.push(context, MaterialPageRoute(builder: (_) => const VaccineView()));
         },
       },
       {
         'title': 'Hỏi - đáp\n(Chatbot)',
-        'iconWidget': _buildDualIcon(
-          Icons.smart_toy_outlined,
-          badgeIcon: Icons.question_answer_rounded,
-          iconColor: const Color(0xFF0284C7),
-          badgeColor: const Color(0xFF38BDF8),
-        ),
+        'iconId': AppServiceIconId.chatbot,
         'onTap': () {
           ProfileGuard.check(context, onAllowed: () {
             _showChatbotModal();
@@ -571,24 +509,12 @@ class _HomeViewState extends State<HomeView> {
                   borderRadius: BorderRadius.circular(16),
                   child: Column(
                     children: [
-                      // Rounded Square Icon Container
-                      Container(
-                        width: 58,
-                        height: 58,
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: const Color(0xFFE2E8F0)),
-                          boxShadow: [
-                            BoxShadow(
-                              color: const Color(0xFF0F172A).withValues(alpha: 0.04),
-                              blurRadius: 8,
-                              offset: const Offset(0, 3),
-                            ),
-                          ],
-                        ),
-                        alignment: Alignment.center,
-                        child: item['iconWidget'] as Widget,
+                      // Rounded Square Pastel Multi-Tone Icon Tile
+                      ServiceCardIconTile(
+                        id: item['iconId'] as AppServiceIconId,
+                        boxSize: 58,
+                        iconSize: 36,
+                        borderRadius: 17,
                       ),
                       const SizedBox(height: 8),
 
@@ -699,7 +625,7 @@ class _HomeViewState extends State<HomeView> {
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'HỆ THỐNG Y TẾ QUỐC TẾ D-MEDICAL',
+                        'BỆNH VIỆN ĐA KHOA D-MEDICAL',
                         style: GoogleFonts.inter(
                           fontSize: 11,
                           fontWeight: FontWeight.bold,
@@ -871,42 +797,42 @@ class _HomeViewState extends State<HomeView> {
     final List<Map<String, dynamic>> otherFunctions = [
       {
         'title': 'Hướng dẫn\nkhách hàng',
-        'iconWidget': _buildSingleIcon(Icons.health_and_safety_rounded, color: const Color(0xFF0284C7)),
+        'iconId': AppServiceIconId.customerSupport,
         'onTap': () {
           Navigator.push(context, MaterialPageRoute(builder: (_) => const HelpCenterView()));
         },
       },
       {
         'title': 'Dịch vụ nổi\nbật',
-        'iconWidget': _buildSingleIcon(Icons.medical_services_rounded, color: const Color(0xFF0284C7)),
+        'iconId': AppServiceIconId.featuredServices,
         'onTap': () {
           Navigator.push(context, MaterialPageRoute(builder: (_) => const BookAppointmentView()));
         },
       },
       {
         'title': 'Bảng giá dịch\nvụ kỹ thuật',
-        'iconWidget': _buildSingleIcon(Icons.request_quote_outlined, color: const Color(0xFF0284C7)),
+        'iconId': AppServiceIconId.priceList,
         'onTap': () {
           _showServiceModal('Bảng giá Dịch vụ Kỹ thuật', 'Bảng giá niêm yết công khai khám bệnh, cận lâm sàng, xét nghiệm, phẫu thuật theo quy định.');
         },
       },
       {
         'title': 'Thư viện sức\nkhoẻ',
-        'iconWidget': _buildSingleIcon(Icons.volunteer_activism_rounded, color: const Color(0xFF0284C7)),
+        'iconId': AppServiceIconId.healthLibrary,
         'onTap': () {
           Navigator.push(context, MaterialPageRoute(builder: (_) => const MedicalNewsView()));
         },
       },
       {
         'title': 'Tin tức - Sự\nkiện',
-        'iconWidget': _buildSingleIcon(Icons.newspaper_rounded, color: const Color(0xFF0284C7)),
+        'iconId': AppServiceIconId.medicalNews,
         'onTap': () {
           Navigator.push(context, MaterialPageRoute(builder: (_) => const MedicalNewsView()));
         },
       },
       {
         'title': 'Liên hệ',
-        'iconWidget': _buildSingleIcon(Icons.phone_in_talk_rounded, color: const Color(0xFF0284C7)),
+        'iconId': AppServiceIconId.contact,
         'onTap': () {
           _showContactModal();
         },
@@ -946,23 +872,11 @@ class _HomeViewState extends State<HomeView> {
                 borderRadius: BorderRadius.circular(16),
                 child: Column(
                   children: [
-                    Container(
-                      width: 58,
-                      height: 58,
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: const Color(0xFFBAE6FD).withValues(alpha: 0.7)),
-                        boxShadow: [
-                          BoxShadow(
-                            color: const Color(0xFF0F172A).withValues(alpha: 0.03),
-                            blurRadius: 8,
-                            offset: const Offset(0, 3),
-                          ),
-                        ],
-                      ),
-                      alignment: Alignment.center,
-                      child: item['iconWidget'] as Widget,
+                    ServiceCardIconTile(
+                      id: item['iconId'] as AppServiceIconId,
+                      boxSize: 58,
+                      iconSize: 36,
+                      borderRadius: 17,
                     ),
                     const SizedBox(height: 8),
                     Expanded(
@@ -990,40 +904,6 @@ class _HomeViewState extends State<HomeView> {
   }
 
   // ── Helper Widgets ─────────────────────────────────────────────
-  Widget _buildDualIcon(
-    IconData mainIcon, {
-    required IconData badgeIcon,
-    required Color iconColor,
-    required Color badgeColor,
-  }) {
-    return SizedBox(
-      width: 36,
-      height: 36,
-      child: Stack(
-        clipBehavior: Clip.none,
-        alignment: Alignment.center,
-        children: [
-          Icon(mainIcon, color: iconColor, size: 28),
-          Positioned(
-            right: -4,
-            bottom: -4,
-            child: Container(
-              padding: const EdgeInsets.all(2),
-              decoration: const BoxDecoration(
-                color: Colors.white,
-                shape: BoxShape.circle,
-              ),
-              child: Icon(badgeIcon, color: badgeColor, size: 14),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSingleIcon(IconData icon, {required Color color}) {
-    return Icon(icon, color: color, size: 28);
-  }
 
   void _showServiceModal(String title, String description) {
     showModalBottomSheet(

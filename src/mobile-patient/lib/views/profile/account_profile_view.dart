@@ -378,7 +378,7 @@ class _AccountProfileViewState extends State<AccountProfileView> {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'Hệ thống Y tế Quốc tế D-Medical • v1.0.0',
+                    'Bệnh viện Đa khoa D-Medical • v1.0.0',
                     style: GoogleFonts.inter(
                       fontSize: 11.5,
                       fontWeight: FontWeight.w500,

@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
@@ -1523,7 +1522,7 @@ class _QueueStatusViewState extends State<QueueStatusView> with SingleTickerProv
                 size: 190,
                 backgroundColor: Colors.white,
                 eyeStyle: const QrEyeStyle(eyeShape: QrEyeShape.square, color: Color(0xFF0F172A)),
-                dataModuleStyle: const QrDataModuleStyle(dataModuleShape: QrDataModuleStyle.square, color: Color(0xFF0F172A)),
+                dataModuleStyle: const QrDataModuleStyle(dataModuleShape: QrDataModuleShape.square, color: Color(0xFF0F172A)),
               ),
               const SizedBox(height: 12),
               Container(

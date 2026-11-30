@@ -743,7 +743,7 @@ class _MedicalHistoryViewState extends State<MedicalHistoryView> {
                       child: Column(
                         children: [
                           Text(
-                            'BỆNH VIỆN ĐA KHOA QUỐC TẾ D-MEDICAL',
+                            'BỆNH VIỆN ĐA KHOA D-MEDICAL',
                             style: GoogleFonts.sora(fontSize: 15, fontWeight: FontWeight.w800, color: const Color(0xFF0369A1)),
                             textAlign: TextAlign.center,
                           ),

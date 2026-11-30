@@ -1,4 +1,4 @@
-// Danh mục Thuốc & Dược phẩm Bệnh viện Đa khoa Quốc tế D-Medical (180+ Dược phẩm chuẩn)
+// Danh mục Thuốc & Dược phẩm Bệnh viện Đa khoa D-Medical (180+ Dược phẩm chuẩn)
 export interface HospitalDrugItem {
   id: string;
   code: string;

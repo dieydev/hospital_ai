@@ -172,27 +172,24 @@ class AuthProvider extends ChangeNotifier {
       }
     } catch (_) {}
 
-      final regRes = await _apiService.register({
-        'username': phoneNumber,
-        'phoneNumber': phoneNumber,
-        'password': password,
-        'fullName': fullName.trim(),
-        'identityCardNumber': identityCardNumber.trim(),
-        'dateOfBirth': dob?.toIso8601String(),
-        'gender': gender,
-        'address': address.trim(),
-        'role': 'Patient',
-        if (otpCode != null && otpCode.isNotEmpty) 'otpCode': otpCode,
-      });
-      if (regRes.isNotEmpty) {
-        _user = PatientModel.fromJson(regRes);
-        await _persistUser(_user!);
-        notifyListeners();
-      }
-      await login(phoneNumber, password);
-    } catch (e) {
-      rethrow;
+    final regRes = await _apiService.register({
+      'username': phoneNumber,
+      'phoneNumber': phoneNumber,
+      'password': password,
+      'fullName': fullName.trim(),
+      'identityCardNumber': identityCardNumber.trim(),
+      'dateOfBirth': dob?.toIso8601String(),
+      'gender': gender,
+      'address': address.trim(),
+      'role': 'Patient',
+      if (otpCode != null && otpCode.isNotEmpty) 'otpCode': otpCode,
+    });
+    if (regRes.isNotEmpty) {
+      _user = PatientModel.fromJson(regRes);
+      await _persistUser(_user!);
+      notifyListeners();
     }
+    await login(phoneNumber, password);
   }
 
   /// Đăng ký tài khoản với Số điện thoại + Mật khẩu (sau khi xác thực OTP thành công)

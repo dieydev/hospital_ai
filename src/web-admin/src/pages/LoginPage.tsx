@@ -1805,7 +1805,7 @@ export const LoginPage: React.FC = () => {
             Tổng đài Hỗ trợ Y tế & Cấp cứu 24/7: <strong style={{ color: '#0284c7' }}>1900 6868</strong>
           </div>
           <Text type="secondary" style={{ fontSize: 11.5, color: '#94a3b8' }}>
-            © 2026 Bệnh viện Đa khoa Quốc tế D-Medical • Nền tảng Y tế Số Thông minh
+            © 2026 Bệnh viện Đa khoa D-Medical • Nền tảng Y tế Số Thông minh
           </Text>
         </div>
       </Card>

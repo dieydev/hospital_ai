@@ -2,7 +2,7 @@ import 'dart:io' show Platform;
 
 class AppConstants {
   static const String appName = 'D-Medical';
-  static const String hospitalFullName = 'Hệ thống Y tế Quốc tế D-Medical';
+  static const String hospitalFullName = 'Bệnh viện Đa khoa D-Medical';
   static const String slogan = 'Healthcare Connected';
   // Domain máy chủ Production chính thức
   static const String productionApiUrl = 'https://dmedical.site/api';

@@ -1422,7 +1422,7 @@ export const MedicalRecordsPage: React.FC = () => {
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', borderBottom: '2px solid #0284c7', paddingBottom: 12, marginBottom: 16 }}>
               <div>
                 <div style={{ fontSize: 11, fontWeight: 'bold', textTransform: 'uppercase', color: '#64748b' }}>SỞ Y TẾ TỈNH BÌNH DƯƠNG</div>
-                <div style={{ fontSize: 13, fontWeight: 'bold', textTransform: 'uppercase', color: '#0369a1' }}>BỆNH VIỆN ĐA KHOA QUỐC TẾ D-MEDICAL</div>
+                <div style={{ fontSize: 13, fontWeight: 'bold', textTransform: 'uppercase', color: '#0369a1' }}>BỆNH VIỆN ĐA KHOA D-MEDICAL</div>
                 <div style={{ fontSize: 11, color: '#64748b' }}>Khoa: <strong>{currentExam.departmentName}</strong></div>
               </div>
 
@@ -1594,7 +1594,7 @@ export const MedicalRecordsPage: React.FC = () => {
                   }}
                 >
                   <div style={{ fontSize: 7, fontWeight: 800, textTransform: 'uppercase', letterSpacing: 0.2, lineHeight: 1.1 }}>
-                    BV ĐK QUỐC TẾ D-MEDICAL
+                    BV ĐA KHOA D-MEDICAL
                   </div>
                   <div style={{ fontSize: 11, margin: '1px 0' }}>★</div>
                   <div style={{ fontSize: 8, fontWeight: 900, textTransform: 'uppercase', color: '#b91c1c', borderTop: '1px solid #dc2626', borderBottom: '1px solid #dc2626', padding: '1px 0', width: '92%' }}>

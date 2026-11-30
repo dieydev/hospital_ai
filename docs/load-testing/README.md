@@ -1,5 +1,5 @@
 # HƯỚNG DẪN KIỂM THỬ HIỆU NĂNG (LOAD TESTING) & CHỨNG MINH TẢI HỆ THỐNG
-**Đề tài:** Hệ thống Quản lý KCB & Hồ sơ Bệnh án Điện tử (EMR) Tích hợp AI - BV Đa khoa Quốc tế D-Medical  
+**Đề tài:** Hệ thống Quản lý KCB & Hồ sơ Bệnh án Điện tử (EMR) Tích hợp AI - BV Đa khoa D-Medical  
 **Tác giả:** Nguyễn Thành Duy  
 
 ---
@@ -54,4 +54,4 @@ Khi thầy cô trong Hội đồng hỏi:
 **Bạn tự tin trả lời theo 3 luận điểm:**
 1. **Kiến trúc phân tán Microservices & Gateway YARP:** Request được Gateway định tuyến trực tiếp vào `QueueService` độc lập. Dù lượng bốc số tăng đột biến thì các dịch vụ khác như `IdentityService` hay `PatientService` vẫn hoàn toàn không bị ảnh hưởng tài nguyên.
 2. **Xử lý bất đồng bộ (Asynchronous C# .NET 9):** Toàn bộ Controller và Service sử dụng `async / await` kết hợp Connection Pooling của SQL Server và WebSocket của SignalR, tối ưu hóa triệt để Thread Pool của hệ điều hành.
-3. **Kết quả kiểm thử thực tế:** Em đã tiến hành Stress Test với công cụ **Apache JMeter mô phỏng 1.000 yêu cầu đồng thời**. Kết quả đạt thông lượng **> 300 - 500 TPS**, độ trễ $P_{95}$ dưới **200 ms** và tỷ lệ lỗi là **0%**, chứng minh hệ thống đáp ứng xuất sắc nhu cầu hoạt động thực tiễn của Bệnh viện Quốc tế D-Medical.
+3. **Kết quả kiểm thử thực tế:** Em đã tiến hành Stress Test với công cụ **Apache JMeter mô phỏng 1.000 yêu cầu đồng thời**. Kết quả đạt thông lượng **> 300 - 500 TPS**, độ trễ $P_{95}$ dưới **200 ms** và tỷ lệ lỗi là **0%**, chứng minh hệ thống đáp ứng xuất sắc nhu cầu hoạt động thực tiễn của Bệnh viện Đa khoa D-Medical.

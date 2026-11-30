@@ -1,4 +1,4 @@
-# 🏥 Hospital AI System - Bệnh viện Đa khoa Quốc tế D-Medical
+# 🏥 Hospital AI System - Bệnh viện Đa khoa D-Medical
 > **Hệ thống Quản lý Quá trình Khám chữa bệnh & Hồ sơ Bệnh án Điện tử (EMR) Tích hợp Trí tuệ Nhân tạo (Clinical AI)**
 
 [![.NET 9](https://img.shields.io/badge/.NET-9.0-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
@@ -15,7 +15,7 @@
 
 ## 📌 Giới thiệu Đề tài
 
-**Hospital AI System** là giải pháp chuyển đổi số toàn diện cho Bệnh viện Đa khoa Quốc tế D-Medical, giải quyết trọn vẹn chu trình khám chữa bệnh từ khâu tiếp đón, phân luồng hàng chờ tự động, khám bệnh theo chuẩn lâm sàng quốc tế SOAP, kê đơn thuốc điện tử, quản lý hồ sơ bệnh án EMR trọn đời, đến thanh toán viện phí trực tuyến và hỗ trợ ra quyết định lâm sàng bằng Trí tuệ nhân tạo (Clinical AI).
+**Hospital AI System** là giải pháp chuyển đổi số toàn diện cho Bệnh viện Đa khoa D-Medical, giải quyết trọn vẹn chu trình khám chữa bệnh từ khâu tiếp đón, phân luồng hàng chờ tự động, khám bệnh theo chuẩn lâm sàng quốc tế SOAP, kê đơn thuốc điện tử, quản lý hồ sơ bệnh án EMR trọn đời, đến thanh toán viện phí trực tuyến và hỗ trợ ra quyết định lâm sàng bằng Trí tuệ nhân tạo (Clinical AI).
 
 ### 🎯 Mục tiêu cốt lõi:
 1. **Xóa bỏ ùn tắc & Tối ưu hàng chờ:** Bệnh nhân bốc số trực tuyến hoặc tại quầy kiosk, theo dõi số thứ tự thời gian thực qua điện thoại di động, giảm 70% thời gian chờ đợi.
@@ -29,7 +29,7 @@
 ## 📊 BÁO CÁO TIẾN ĐỘ ĐỀ TÀI TỐT NGHIỆP (BCTN STATUS REPORT)
 
 > **Thông tin đề tài:**
-> - **Đề tài:** Hệ thống Quản lý Quá trình Khám chữa bệnh & Hồ sơ Bệnh án Điện tử (EMR) Tích hợp Trí tuệ Nhân tạo (Clinical AI) cho Bệnh viện Đa khoa Quốc tế D-Medical
+> - **Đề tài:** Hệ thống Quản lý Quá trình Khám chữa bệnh & Hồ sơ Bệnh án Điện tử (EMR) Tích hợp Trí tuệ Nhân tạo (Clinical AI) cho Bệnh viện Đa khoa D-Medical
 > - **Sinh viên thực hiện:** Nguyễn Thành Duy (Mã đề tài: 15)
 > - **Thời điểm cập nhật:** Tháng 10/2026
 > - **Đánh giá tổng quan:** **Hoàn thành ~99% khối lượng công việc** *(Phần mềm hoàn tất 100%, Kiểm thử hệ thống QA 100% [35/35 Test Cases PASS], Quyển báo cáo Word đạt ~92%)*
@@ -436,12 +436,12 @@ Tất cả các tài khoản nhân viên y tế đã được khởi tạo sẵn
 ## 👨‍💻 Thông tin Tác giả & Đề tài Tốt nghiệp
 
 - **Họ và tên:** Nguyễn Thanh Duy
-- **Đề tài:** *Hệ thống Quản lý Quá trình Khám chữa bệnh & Hồ sơ Bệnh án Điện tử (EMR) Tích hợp Trí tuệ Nhân tạo cho Bệnh viện Đa khoa Quốc tế D-Medical*
+- **Đề tài:** *Hệ thống Quản lý Quá trình Khám chữa bệnh & Hồ sơ Bệnh án Điện tử (EMR) Tích hợp Trí tuệ Nhân tạo cho Bệnh viện Đa khoa D-Medical*
 - **Khoa:** Công nghệ Thông tin
 - **Năm thực hiện:** 2026
 
 ---
 
 <p align="center">
-  <b>© 2026 Hospital AI System • Bệnh viện Đa khoa Quốc tế D-Medical. All Rights Reserved.</b>
+  <b>© 2026 Hospital AI System • Bệnh viện Đa khoa D-Medical. All Rights Reserved.</b>
 </p>

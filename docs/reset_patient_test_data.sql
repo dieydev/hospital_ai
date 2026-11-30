@@ -1,5 +1,5 @@
 -- ======================================================================
--- BỆNH VIỆN ĐA KHOA QUỐC TẾ D-MEDICAL
+-- BỆNH VIỆN ĐA KHOA D-MEDICAL
 -- SCRIPT RESET DỮ LIỆU BỆNH NHÂN & TÀI KHOẢN PHỤC VỤ TEST TỪ ĐẦU
 -- Cách dùng: Chạy trong SQL Server Management Studio (SSMS) hoặc qua docker exec
 -- ======================================================================
