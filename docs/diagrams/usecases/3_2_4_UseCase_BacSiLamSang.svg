@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="736" height="618" viewBox="0 0 736 618">
+  <rect x="0" y="0" width="736" height="618" fill="#ffffff" />
+
+  <!-- System Boundary -->
+  <rect x="225" y="24" width="475" height="570" fill="#ffffff" stroke="#111111" stroke-width="2" />
+  <text x="462.5" y="53" text-anchor="middle" font-family="'Segoe UI', 'Arial', sans-serif" font-size="15.5" font-weight="700" fill="#111111">CHỨC NĂNG BÁC SĨ LÂM SÀNG</text>
+
+  <!-- Actor Stick Figure -->
+  <g stroke="#111111" stroke-width="2" fill="#ffffff" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="88" cy="275" r="13" />
+    <line x1="88" y1="288" x2="88" y2="317" />
+    <line x1="65" y1="299" x2="111" y2="299" />
+    <line x1="88" y1="317" x2="71" y2="341" />
+    <line x1="88" y1="317" x2="105" y2="341" />
+  </g>
+  <text x="88" y="359" text-anchor="middle" font-family="'Segoe UI', 'Arial', sans-serif" font-size="14" fill="#1f2937">Bác sĩ</text>
+  <text x="88" y="377" text-anchor="middle" font-family="'Segoe UI', 'Arial', sans-serif" font-size="14" fill="#1f2937">lâm sàng</text>
+
+  <!-- Associations -->
+  <line x1="122" y1="297" x2="257.5" y2="96" stroke="#4b5563" stroke-width="1.25" />
+  <line x1="122" y1="297" x2="257.5" y2="146" stroke="#4b5563" stroke-width="1.25" />
+  <line x1="122" y1="297" x2="257.5" y2="196" stroke="#4b5563" stroke-width="1.25" />
+  <line x1="122" y1="297" x2="257.5" y2="246" stroke="#4b5563" stroke-width="1.25" />
+  <line x1="122" y1="297" x2="257.5" y2="296" stroke="#4b5563" stroke-width="1.25" />
+  <line x1="122" y1="297" x2="257.5" y2="346" stroke="#4b5563" stroke-width="1.25" />
+  <line x1="122" y1="297" x2="257.5" y2="396" stroke="#4b5563" stroke-width="1.25" />
+  <line x1="122" y1="297" x2="257.5" y2="446" stroke="#4b5563" stroke-width="1.25" />
+  <line x1="122" y1="297" x2="257.5" y2="496" stroke="#4b5563" stroke-width="1.25" />
+  <line x1="122" y1="297" x2="257.5" y2="546" stroke="#4b5563" stroke-width="1.25" />
+
+  <!-- Use Cases -->
+  <ellipse cx="462.5" cy="96" rx="205" ry="20" fill="#eaf2fb" stroke="#4d6c88" stroke-width="1.2" /><text x="462.5" y="101" text-anchor="middle" font-family="'Segoe UI', 'Arial', sans-serif" font-size="13.5" fill="#1f2937">Đăng nhập / Đăng xuất</text>
+  <ellipse cx="462.5" cy="146" rx="205" ry="20" fill="#eaf2fb" stroke="#4d6c88" stroke-width="1.2" /><text x="462.5" y="151" text-anchor="middle" font-family="'Segoe UI', 'Arial', sans-serif" font-size="13.5" fill="#1f2937">Gọi bệnh nhân và theo dõi hàng chờ</text>
+  <ellipse cx="462.5" cy="196" rx="205" ry="20" fill="#eaf2fb" stroke="#4d6c88" stroke-width="1.2" /><text x="462.5" y="201" text-anchor="middle" font-family="'Segoe UI', 'Arial', sans-serif" font-size="13.5" fill="#1f2937">Xem lịch hẹn và ca trực bác sĩ</text>
+  <ellipse cx="462.5" cy="246" rx="205" ry="20" fill="#eaf2fb" stroke="#4d6c88" stroke-width="1.2" /><text x="462.5" y="251" text-anchor="middle" font-family="'Segoe UI', 'Arial', sans-serif" font-size="13.5" fill="#1f2937">Tra cứu sinh hiệu và hồ sơ EMR cũ</text>
+  <ellipse cx="462.5" cy="296" rx="205" ry="20" fill="#eaf2fb" stroke="#4d6c88" stroke-width="1.2" /><text x="462.5" y="301" text-anchor="middle" font-family="'Segoe UI', 'Arial', sans-serif" font-size="13.5" fill="#1f2937">Khám lâm sàng SOAP và chẩn đoán ICD-10</text>
+  <ellipse cx="462.5" cy="346" rx="205" ry="20" fill="#eaf2fb" stroke="#4d6c88" stroke-width="1.2" /><text x="462.5" y="351" text-anchor="middle" font-family="'Segoe UI', 'Arial', sans-serif" font-size="13.5" fill="#1f2937">Chỉ định và đọc kết quả cận lâm sàng</text>
+  <ellipse cx="462.5" cy="396" rx="205" ry="20" fill="#eaf2fb" stroke="#4d6c88" stroke-width="1.2" /><text x="462.5" y="401" text-anchor="middle" font-family="'Segoe UI', 'Arial', sans-serif" font-size="13.5" fill="#1f2937">Tham vấn AI Y tế, AI Vision &amp; cảnh báo thuốc</text>
+  <ellipse cx="462.5" cy="446" rx="205" ry="20" fill="#eaf2fb" stroke="#4d6c88" stroke-width="1.2" /><text x="462.5" y="451" text-anchor="middle" font-family="'Segoe UI', 'Arial', sans-serif" font-size="13.5" fill="#1f2937">Kê đơn thuốc điện tử ngoại trú</text>
+  <ellipse cx="462.5" cy="496" rx="205" ry="20" fill="#eaf2fb" stroke="#4d6c88" stroke-width="1.2" /><text x="462.5" y="501" text-anchor="middle" font-family="'Segoe UI', 'Arial', sans-serif" font-size="13.5" fill="#1f2937">Ký số EMR, hẹn tái khám và in hồ sơ</text>
+  <ellipse cx="462.5" cy="546" rx="205" ry="20" fill="#eaf2fb" stroke="#4d6c88" stroke-width="1.2" /><text x="462.5" y="551" text-anchor="middle" font-family="'Segoe UI', 'Arial', sans-serif" font-size="13.5" fill="#1f2937">Xem thống kê lượt khám</text>
+</svg>

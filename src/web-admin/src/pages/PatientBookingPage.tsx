@@ -69,7 +69,6 @@ import { RequireLoginModal } from '../components/RequireLoginModal';
 import { PatientPortalHeader } from '../components/PatientPortalHeader';
 import { PatientPortalFooter } from '../components/PatientPortalFooter';
 import { isPatientProfileComplete, isPatientUser } from '../utils/authHelper';
-import { AIChatDrawer } from '../components/AIChatDrawer';
 import { billingService, BillingStatusSummary, PaymentQrPublicConfig } from '../services/billingService';
 import { DepartmentIcon } from '../components/DepartmentIcon';
 import {
@@ -101,7 +100,6 @@ export const PatientBookingPage: React.FC = () => {
   const [selectedPackage, setSelectedPackage] = useState<HealthPackageOption | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<'vnpay' | 'vietqr' | 'kiosk'>('vnpay');
   const [hasBhyt, setHasBhyt] = useState(true);
-  const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
 
   // Cách 1: Chỉ Gói khám định giá sẵn & Tái khám đúng chuyên khoa mới thanh toán trước Online;
   // Khám lần đầu (theo chuyên khoa dự kiến / bác sĩ / triệu chứng) hoãn thu phí tới sau khi Nhân viên Sàng lọc phân khoa.
@@ -1070,11 +1068,11 @@ export const PatientBookingPage: React.FC = () => {
                   : 'Tra cứu lịch hẹn'}
               </Button>
               <Button
-                icon={<ThunderboltOutlined />}
+                icon={<SafetyCertificateOutlined />}
                 style={{ borderColor: '#bae6fd', color: '#0284c7', fontWeight: 700, borderRadius: 8, height: 42, padding: '0 18px', backgroundColor: '#f0f9ff' }}
-                onClick={() => setAiDrawerOpen(true)}
+                onClick={() => navigate('/guide')}
               >
-                Tư vấn AI Triage
+                Hướng dẫn đặt khám
               </Button>
             </div>
           </div>
@@ -4396,8 +4394,7 @@ export const PatientBookingPage: React.FC = () => {
         )}
       </Modal>
 
-      {/* AI Drawer, Login, Profile */}
-      <AIChatDrawer open={aiDrawerOpen} onClose={() => setAiDrawerOpen(false)} />
+      {/* Login, Profile */}
       <RequireLoginModal
         open={requireLoginModalOpen}
         onCancel={() => setRequireLoginModalOpen(false)}

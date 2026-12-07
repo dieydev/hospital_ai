@@ -25,63 +25,59 @@ namespace HospitalAI.Tests;
 public class RealSqlServerValidationTests
 {
     private readonly ITestOutputHelper _output;
-    private const string WorkingConn = "Server=localhost\\SQLEXPRESS;Database=HospitalAI_DB;Integrated Security=True;TrustServerCertificate=True;MultipleActiveResultSets=true;";
     private static bool _schemaAligned = false;
     private static readonly object _alignLock = new();
 
-    private static void EnsureSchemaAligned()
+    private static string GetValidatedConnectionString()
     {
-        if (_schemaAligned) return;
+        return IsolatedSqlTestConnectionGuard.ResolveAndValidate();
+    }
+
+    private static string EnsureIsolatedSchemaReady()
+    {
+        var connStr = GetValidatedConnectionString();
+        if (_schemaAligned) return connStr;
+
         lock (_alignLock)
         {
-            if (_schemaAligned) return;
-            try
-            {
-                using var conn = new SqlConnection(WorkingConn);
-                conn.Open();
-                using var cmd = conn.CreateCommand();
-                cmd.CommandText = @"
-                    IF NOT EXISTS (SELECT * FROM sys.columns WHERE object_id = OBJECT_ID('dbo.BenhNhan') AND name = 'NgheNghiep')
-                        ALTER TABLE dbo.BenhNhan ADD NgheNghiep NVARCHAR(100) NULL;
-                    IF NOT EXISTS (SELECT * FROM sys.columns WHERE object_id = OBJECT_ID('dbo.BenhNhan') AND name = 'DiaChiNguoiThan')
-                        ALTER TABLE dbo.BenhNhan ADD DiaChiNguoiThan NVARCHAR(255) NULL;
-                    IF NOT EXISTS (SELECT * FROM sys.columns WHERE object_id = OBJECT_ID('dbo.BenhNhan') AND name = 'TenNguoiThan')
-                        ALTER TABLE dbo.BenhNhan ADD TenNguoiThan NVARCHAR(100) NULL;
-                    IF NOT EXISTS (SELECT * FROM sys.columns WHERE object_id = OBJECT_ID('dbo.BenhNhan') AND name = 'QuanHeNguoiThan')
-                        ALTER TABLE dbo.BenhNhan ADD QuanHeNguoiThan NVARCHAR(50) NULL;
-                    IF NOT EXISTS (SELECT * FROM sys.columns WHERE object_id = OBJECT_ID('dbo.BenhNhan') AND name = 'SoDienThoaiNguoiThan')
-                        ALTER TABLE dbo.BenhNhan ADD SoDienThoaiNguoiThan VARCHAR(20) NULL;
+            if (_schemaAligned) return connStr;
 
-                    IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('dbo.HoSoNhanVien') AND name = 'PracticeLicenseNumber')
-                    BEGIN
-                        ALTER TABLE dbo.HoSoNhanVien ADD
-                            PracticeLicenseNumber NVARCHAR(50) NULL,
-                            PracticeLicenseDate NVARCHAR(20) NULL,
-                            PracticeLicenseIssuer NVARCHAR(150) NULL,
-                            ScopeOfPractice NVARCHAR(255) NULL,
-                            NationalPractitionerId NVARCHAR(50) NULL,
-                            DegreeLevel NVARCHAR(50) NULL,
-                            PracticeStatus NVARCHAR(30) NULL DEFAULT 'Active';
-                    END;
-                ";
-                cmd.ExecuteNonQuery();
-                _schemaAligned = true;
-            }
-            catch { }
+            using var verifyConn = new SqlConnection(connStr);
+            verifyConn.Open();
+            IsolatedSqlTestConnectionGuard.VerifyConnectedTargetBeforeWrite(verifyConn);
+
+            var options = new DbContextOptionsBuilder<HospitalDbContext>()
+                .UseSqlServer(connStr)
+                .Options;
+
+            using var schemaContext = new HospitalDbContext(options);
+            schemaContext.Database.EnsureCreated();
+            DataSeeder.EnsureSchemaUpdatedAsync(schemaContext).GetAwaiter().GetResult();
+
+            _schemaAligned = true;
+            return connStr;
         }
+    }
+
+    private static SqlConnection OpenVerifiedSqlConnection(string connStr)
+    {
+        var conn = new SqlConnection(connStr);
+        conn.Open();
+        IsolatedSqlTestConnectionGuard.VerifyConnectedTargetBeforeWrite(conn);
+        return conn;
     }
 
     public RealSqlServerValidationTests(ITestOutputHelper output)
     {
         _output = output;
-        EnsureSchemaAligned();
     }
 
     [Fact]
     public async Task TestAdoNetSpGetAppLock_InsideEfCoreTransaction()
     {
+        var connStr = EnsureIsolatedSchemaReady();
         var options = new DbContextOptionsBuilder<HospitalDbContext>()
-            .UseSqlServer(WorkingConn)
+            .UseSqlServer(connStr)
             .Options;
 
         using var dbContext = new HospitalDbContext(options);
@@ -92,10 +88,9 @@ public class RealSqlServerValidationTests
 
         // 2. Enlist ADO.NET Command in EF Core Transaction
         var connection = dbContext.Database.GetDbConnection();
-        if (connection.State != ConnectionState.Open)
-        {
-            await connection.OpenAsync();
-        }
+        IsolatedSqlTestConnectionGuard.VerifyConnectedTargetBeforeWrite(
+            connection,
+            dbContext.Database.CurrentTransaction?.GetDbTransaction());
 
         using var cmd = connection.CreateCommand();
         cmd.Transaction = dbContext.Database.CurrentTransaction?.GetDbTransaction();
@@ -144,10 +139,10 @@ public class RealSqlServerValidationTests
     [Fact]
     public async Task RealSqlServer_SpGetAppLock_LockContention_ReturnsTimeoutCode()
     {
+        var connStr = EnsureIsolatedSchemaReady();
         var lockResource = $"ContentionTest_{Guid.NewGuid()}";
 
-        using var conn1 = new SqlConnection(WorkingConn);
-        await conn1.OpenAsync();
+        using var conn1 = OpenVerifiedSqlConnection(connStr);
         using var tx1 = conn1.BeginTransaction(IsolationLevel.Serializable);
 
         // Conn1 acquires Exclusive lock
@@ -165,8 +160,7 @@ public class RealSqlServerValidationTests
         Assert.True(code1 >= 0, $"Conn1 failed to acquire lock: code {code1}");
 
         // Conn2 attempts to acquire same Exclusive lock with 500ms timeout
-        using var conn2 = new SqlConnection(WorkingConn);
-        await conn2.OpenAsync();
+        using var conn2 = OpenVerifiedSqlConnection(connStr);
         using var tx2 = conn2.BeginTransaction(IsolationLevel.Serializable);
 
         using var cmd2 = conn2.CreateCommand();
@@ -194,39 +188,10 @@ public class RealSqlServerValidationTests
     [Fact]
     public async Task RealSqlServer_TwoConcurrentAppointments_ContendingForLastSlot_MustPreventOverbooking()
     {
-        // Align DB schema columns if missing in older DB version
-        using (var alignConn = new SqlConnection(WorkingConn))
-        {
-            await alignConn.OpenAsync();
-            using var alignCmd = alignConn.CreateCommand();
-            alignCmd.CommandText = @"
-                IF NOT EXISTS (SELECT * FROM sys.columns WHERE object_id = OBJECT_ID('dbo.BenhNhan') AND name = 'NgheNghiep')
-                    ALTER TABLE dbo.BenhNhan ADD NgheNghiep NVARCHAR(100) NULL;
-                IF NOT EXISTS (SELECT * FROM sys.columns WHERE object_id = OBJECT_ID('dbo.BenhNhan') AND name = 'DiaChiNguoiThan')
-                    ALTER TABLE dbo.BenhNhan ADD DiaChiNguoiThan NVARCHAR(255) NULL;
-                IF NOT EXISTS (SELECT * FROM sys.columns WHERE object_id = OBJECT_ID('dbo.BenhNhan') AND name = 'TenNguoiThan')
-                    ALTER TABLE dbo.BenhNhan ADD TenNguoiThan NVARCHAR(100) NULL;
-                IF NOT EXISTS (SELECT * FROM sys.columns WHERE object_id = OBJECT_ID('dbo.BenhNhan') AND name = 'QuanHeNguoiThan')
-                    ALTER TABLE dbo.BenhNhan ADD QuanHeNguoiThan NVARCHAR(50) NULL;
-                IF NOT EXISTS (SELECT * FROM sys.columns WHERE object_id = OBJECT_ID('dbo.BenhNhan') AND name = 'SoDienThoaiNguoiThan')
-                    ALTER TABLE dbo.BenhNhan ADD SoDienThoaiNguoiThan VARCHAR(20) NULL;
-                IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('dbo.HoSoNhanVien') AND name = 'PracticeLicenseNumber')
-                BEGIN
-                    ALTER TABLE dbo.HoSoNhanVien ADD
-                        PracticeLicenseNumber NVARCHAR(50) NULL,
-                        PracticeLicenseDate NVARCHAR(20) NULL,
-                        PracticeLicenseIssuer NVARCHAR(150) NULL,
-                        ScopeOfPractice NVARCHAR(255) NULL,
-                        NationalPractitionerId NVARCHAR(50) NULL,
-                        DegreeLevel NVARCHAR(50) NULL,
-                        PracticeStatus NVARCHAR(30) NULL DEFAULT 'Active';
-                END;
-            ";
-            await alignCmd.ExecuteNonQueryAsync();
-        }
+        var connStr = EnsureIsolatedSchemaReady();
 
         var options = new DbContextOptionsBuilder<HospitalDbContext>()
-            .UseSqlServer(WorkingConn)
+            .UseSqlServer(connStr)
             .Options;
 
         // Ensure unique test environment
@@ -366,8 +331,9 @@ public class RealSqlServerValidationTests
     [Fact]
     public async Task MultiProcess_TwoIndependentBackendProcesses_ContendingForSingleSlot_MustPreventOverbooking()
     {
+        var connStr = EnsureIsolatedSchemaReady();
         var options = new DbContextOptionsBuilder<HospitalDbContext>()
-            .UseSqlServer(WorkingConn)
+            .UseSqlServer(connStr)
             .Options;
 
         // 1. Setup DoctorSchedule in SQL Server with MaxPatients = 1 on a clean date
@@ -382,12 +348,54 @@ public class RealSqlServerValidationTests
                 targetDate = targetDate.AddDays(1);
             }
             var dept = await setupContext.Departments.FirstOrDefaultAsync();
+            if (dept == null)
+            {
+                dept = new Department
+                {
+                    Id = Guid.NewGuid(),
+                    DepartmentName = "Khoa Test MultiProc",
+                    Location = "Tang 1",
+                    RoomType = "KhamLamSang"
+                };
+                setupContext.Departments.Add(dept);
+                await setupContext.SaveChangesAsync();
+            }
+
             var staff = await setupContext.StaffProfiles.FirstOrDefaultAsync();
+            if (staff == null)
+            {
+                var user = await setupContext.Users.FirstOrDefaultAsync();
+                if (user == null)
+                {
+                    user = new User
+                    {
+                        Id = Guid.NewGuid(),
+                        Username = $"multiproc_staff_{Guid.NewGuid():N}",
+                        PasswordHash = "synthetic-hash",
+                        PhoneNumber = "0900000001",
+                        FullName = "Bac Si Test MultiProc"
+                    };
+                    setupContext.Users.Add(user);
+                    await setupContext.SaveChangesAsync();
+                }
+
+                staff = new StaffProfile
+                {
+                    Id = Guid.NewGuid(),
+                    UserId = user.Id,
+                    DepartmentId = dept.Id,
+                    FullName = "Bac Si Test MultiProc",
+                    Title = "Bac Si Chuyen Khoa"
+                };
+                setupContext.StaffProfiles.Add(staff);
+                await setupContext.SaveChangesAsync();
+            }
+
             var schedule = new DoctorSchedule
             {
                 Id = Guid.NewGuid(),
-                StaffId = staff!.Id,
-                DepartmentId = dept!.Id,
+                StaffId = staff.Id,
+                DepartmentId = dept.Id,
                 WorkDate = targetDate,
                 TimeSlot = testTimeSlot,
                 MaxPatients = 1
@@ -397,7 +405,7 @@ public class RealSqlServerValidationTests
             scheduleId = schedule.Id;
         }
 
-        // 2. Launch 2 independent backend processes
+        // 2. Launch 2 independent backend processes with isolated connection string and distinct DATA_DIR
         var baseDir = AppContext.BaseDirectory;
         while (!Directory.Exists(Path.Combine(baseDir, "src")) && Directory.GetParent(baseDir) != null)
         {
@@ -405,6 +413,13 @@ public class RealSqlServerValidationTests
         }
         var workingDir = Path.Combine(baseDir, "src", "backend", "services", "HospitalAI.QueueService");
         var dllPath = Path.Combine(workingDir, "bin", "Debug", "net9.0", "HospitalAI.QueueService.dll");
+        Assert.True(File.Exists(dllPath), $"Khong tim thay QueueService dll tai '{dllPath}'. Hay build QueueService truoc khi chay test da tien trinh.");
+
+        var childDataDir1 = Path.Combine(Path.GetTempPath(), $"hospitalai_child_alpha_{Guid.NewGuid():N}");
+        var childDataDir2 = Path.Combine(Path.GetTempPath(), $"hospitalai_child_beta_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(childDataDir1);
+        Directory.CreateDirectory(childDataDir2);
+        Assert.NotEqual(childDataDir1, childDataDir2);
 
         var psi1 = new ProcessStartInfo
         {
@@ -415,7 +430,8 @@ public class RealSqlServerValidationTests
             CreateNoWindow = true
         };
         const string multiProcJwtSecret = "TEST_MULTI_PROCESS_JWT_SECRET_KEY_2026_32B";
-        psi1.Environment["ConnectionStrings__DefaultConnection"] = WorkingConn;
+        psi1.Environment["ConnectionStrings__DefaultConnection"] = IsolatedSqlTestConnectionGuard.ResolveAndValidate(connStr);
+        psi1.Environment["DATA_DIR"] = childDataDir1;
         psi1.Environment["ASPNETCORE_ENVIRONMENT"] = "Development";
         psi1.Environment["JwtSettings__SecretKey"] = multiProcJwtSecret;
 
@@ -427,9 +443,13 @@ public class RealSqlServerValidationTests
             UseShellExecute = false,
             CreateNoWindow = true
         };
-        psi2.Environment["ConnectionStrings__DefaultConnection"] = WorkingConn;
+        psi2.Environment["ConnectionStrings__DefaultConnection"] = IsolatedSqlTestConnectionGuard.ResolveAndValidate(connStr);
+        psi2.Environment["DATA_DIR"] = childDataDir2;
         psi2.Environment["ASPNETCORE_ENVIRONMENT"] = "Development";
         psi2.Environment["JwtSettings__SecretKey"] = multiProcJwtSecret;
+
+        _output.WriteLine($"Child Alpha DATA_DIR: {childDataDir1}");
+        _output.WriteLine($"Child Beta  DATA_DIR: {childDataDir2}");
 
         using var proc1 = Process.Start(psi1);
         using var proc2 = Process.Start(psi2);
@@ -564,37 +584,20 @@ public class RealSqlServerValidationTests
         }
         finally
         {
-            try { proc1.Kill(true); } catch { }
-            try { proc2.Kill(true); } catch { }
+            try { if (!proc1.HasExited) { proc1.Kill(true); proc1.WaitForExit(5000); } } catch { }
+            try { if (!proc2.HasExited) { proc2.Kill(true); proc2.WaitForExit(5000); } } catch { }
+            try { if (Directory.Exists(childDataDir1)) Directory.Delete(childDataDir1, true); } catch { }
+            try { if (Directory.Exists(childDataDir2)) Directory.Delete(childDataDir2, true); } catch { }
         }
     }
 
     [Fact]
     public async Task StaffProfile_PracticeLicenseFields_MustBePersistedAndReloadedSuccessfully_WithoutDataLoss()
     {
-        // Align DB schema columns for HoSoNhanVien if missing
-        using (var alignConn = new SqlConnection(WorkingConn))
-        {
-            await alignConn.OpenAsync();
-            using var alignCmd = alignConn.CreateCommand();
-            alignCmd.CommandText = @"
-                IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('dbo.HoSoNhanVien') AND name = 'PracticeLicenseNumber')
-                BEGIN
-                    ALTER TABLE dbo.HoSoNhanVien ADD
-                        PracticeLicenseNumber NVARCHAR(50) NULL,
-                        PracticeLicenseDate NVARCHAR(20) NULL,
-                        PracticeLicenseIssuer NVARCHAR(150) NULL,
-                        ScopeOfPractice NVARCHAR(255) NULL,
-                        NationalPractitionerId NVARCHAR(50) NULL,
-                        DegreeLevel NVARCHAR(50) NULL,
-                        PracticeStatus NVARCHAR(30) NULL DEFAULT 'Active';
-                END;
-            ";
-            await alignCmd.ExecuteNonQueryAsync();
-        }
+        var connStr = EnsureIsolatedSchemaReady();
 
         var options = new DbContextOptionsBuilder<HospitalDbContext>()
-            .UseSqlServer(WorkingConn)
+            .UseSqlServer(connStr)
             .Options;
 
         var staffId = Guid.NewGuid();

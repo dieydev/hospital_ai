@@ -1,0 +1,88 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="3283401b-0a50-48ad-98eb-a2387d3b548f" name="LENOVO@LAPTOP-DIEYDEV 2026-11-26 00:10:43" runUser="LAPTOP-DIEYDEV\LENOVO" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-11-26T00:10:43.6150274+07:00" queuing="2026-11-26T00:10:43.6150278+07:00" start="2026-11-26T00:10:38.3828066+07:00" finish="2026-11-26T00:10:44.5615771+07:00" />
+  <TestSettings name="default" id="1477215b-174a-40a4-8a1b-7e908f53d687">
+    <Deployment runDeploymentRoot="LENOVO_LAPTOP-DIEYDEV_2026-11-26_00_10_43" />
+  </TestSettings>
+  <Results>
+    <UnitTestResult executionId="a844564e-6b5a-4990-bb9b-4ba1c36534ce" testId="7e4846b2-7a36-50b6-f815-4d96f048dba8" testName="HospitalAI.Tests.RealSqlServerValidationTests.StaffProfile_PracticeLicenseFields_MustBePersistedAndReloadedSuccessfully_WithoutDataLoss" computerName="LAPTOP-DIEYDEV" duration="00:00:00.0808222" startTime="2026-11-26T00:10:44.2410256+07:00" endTime="2026-11-26T00:10:44.2410259+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="a844564e-6b5a-4990-bb9b-4ba1c36534ce">
+      <Output>
+        <StdOut>Successfully verified staff profile persistence with license 001963/BD-GPHN</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="c5cde9d5-162c-4706-8f1d-0f1e3c035e0c" testId="b108ab8d-d485-aa23-4857-31aa755a1afe" testName="HospitalAI.Tests.RealSqlServerValidationTests.RealSqlServer_TwoConcurrentAppointments_ContendingForLastSlot_MustPreventOverbooking" computerName="LAPTOP-DIEYDEV" duration="00:00:00.2518888" startTime="2026-11-26T00:10:44.4935322+07:00" endTime="2026-11-26T00:10:44.4935324+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="c5cde9d5-162c-4706-8f1d-0f1e3c035e0c">
+      <Output>
+        <StdOut>Task 1 [Instance-Alpha, PID: 26504, Time: 2026-11-25 17:10:44.323]: Status=BadRequestObjectResult&#xD;
+Task 2 [Instance-Beta, PID: 26504, Time: 2026-11-25 17:10:44.324]: Status=OkObjectResult&#xD;
+Final DB Record Count in SQL Server: 1 (Quota Max: 1)</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="b7536b4b-7292-4d1e-96a3-c2e48bd4173f" testId="d60afa5a-d933-59c9-9ef6-8f2326dcfb8f" testName="HospitalAI.Tests.RealSqlServerValidationTests.RealSqlServer_SpGetAppLock_LockContention_ReturnsTimeoutCode" computerName="LAPTOP-DIEYDEV" duration="00:00:00.5220250" startTime="2026-11-26T00:10:44.1592704+07:00" endTime="2026-11-26T00:10:44.1592707+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="b7536b4b-7292-4d1e-96a3-c2e48bd4173f">
+      <Output>
+        <StdOut>Conn1 Lock Result: 0 (Acquired)&#xD;
+Conn2 Lock Result: -1 (Expected -1 Timeout)</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="f83b3213-bc6c-4d70-8001-9f6ccf11a5a0" testId="af0b3377-8f6e-4c6c-9961-351dbf819355" testName="HospitalAI.Tests.RealSqlServerValidationTests.TestAdoNetSpGetAppLock_InsideEfCoreTransaction" computerName="LAPTOP-DIEYDEV" duration="00:00:00.0373483" startTime="2026-11-26T00:10:43.6358826+07:00" endTime="2026-11-26T00:10:43.6358830+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="f83b3213-bc6c-4d70-8001-9f6ccf11a5a0">
+      <Output>
+        <StdOut>sp_getapplock inside EF Core transaction: retCode = 0</StdOut>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="bbbb2435-2797-4443-b6f3-c394413823fb" testId="5dfe6588-8470-e951-7072-39a7c10c345f" testName="HospitalAI.Tests.RealSqlServerValidationTests.MultiProcess_TwoIndependentBackendProcesses_ContendingForSingleSlot_MustPreventOverbooking" computerName="LAPTOP-DIEYDEV" duration="00:00:04.5903531" startTime="2026-11-26T00:10:43.5819308+07:00" endTime="2026-11-26T00:10:43.5819484+07:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="bbbb2435-2797-4443-b6f3-c394413823fb">
+      <Output>
+        <StdOut>Child Alpha DATA_DIR: C:\Users\LENOVO\AppData\Local\Temp\hospitalai_child_alpha_a3f6d1e48d0746b8aefb3c3463140b46&#xD;
+Child Beta  DATA_DIR: C:\Users\LENOVO\AppData\Local\Temp\hospitalai_child_beta_ec13f043e03f4322b97ba1eedc0a8ac9&#xD;
+Started Instance Alpha: PID 2304 on port 5110&#xD;
+Started Instance Beta: PID 19184 on port 5111&#xD;
+Both backend instances are READY and listening.&#xD;
+Instance Alpha [PID: 2304, URL: http://127.0.0.1:5110, Time: 2026-11-25 17:10:41.674]: HTTP 400 - {"message":"Khung giờ 21:28 - 21:59 vào ngày 2027-10-09 đã đủ số lượng khám (1/1). Quý khách vui lòng chọn khung giờ khác!"}&#xD;
+Instance Beta  [PID: 19184, URL: http://127.0.0.1:5111, Time: 2026-11-25 17:10:41.674]: HTTP 200 - {"id":"1c5714c2-601c-4b30-8c21-81adbe7527bb","patientCode":"BN2026695352","patientName":"Bệnh nhân Process Beta","patientPhone":"0971013489","identityCardNumber":"001587134575","patientGender":"","patientAge":0,"departmentName":"Khoa Test","doctorName":"","roomNumber":"Phòng Khám Chuyên Khoa","appointmentDate":"2027-10-09","appointmentTime":"21:28 - 21:59","symptomsReason":"Tranh chấp đa tiến trình PID 2","status":"Pending","createdAt":"2026-11-25T17:10:42.8396059Z","sourceApp":"Flutter Patient App","qrCode":"MEDQR|1c5714c2-601c-4b30-8c21-81adbe7527bb|BN2026695352","checkInStatus":"PendingQR","checkedInAt":null,"cancelReason":null,"rescheduledAt":null,"appointmentType":"New","previousRecordCode":null,"followUpNotes":null}&#xD;
+Multi-Process Final Count in SQL Server: 1 (Quota: 1)</StdOut>
+      </Output>
+    </UnitTestResult>
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="HospitalAI.Tests.RealSqlServerValidationTests.MultiProcess_TwoIndependentBackendProcesses_ContendingForSingleSlot_MustPreventOverbooking" storage="d:\datn\hospital_ai\tests\hospitalai.tests\bin\debug\net9.0\hospitalai.tests.dll" id="5dfe6588-8470-e951-7072-39a7c10c345f">
+      <Execution id="bbbb2435-2797-4443-b6f3-c394413823fb" />
+      <TestMethod codeBase="D:\DATN\Hospital_AI\tests\HospitalAI.Tests\bin\Debug\net9.0\HospitalAI.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="HospitalAI.Tests.RealSqlServerValidationTests" name="MultiProcess_TwoIndependentBackendProcesses_ContendingForSingleSlot_MustPreventOverbooking" />
+    </UnitTest>
+    <UnitTest name="HospitalAI.Tests.RealSqlServerValidationTests.TestAdoNetSpGetAppLock_InsideEfCoreTransaction" storage="d:\datn\hospital_ai\tests\hospitalai.tests\bin\debug\net9.0\hospitalai.tests.dll" id="af0b3377-8f6e-4c6c-9961-351dbf819355">
+      <Execution id="f83b3213-bc6c-4d70-8001-9f6ccf11a5a0" />
+      <TestMethod codeBase="D:\DATN\Hospital_AI\tests\HospitalAI.Tests\bin\Debug\net9.0\HospitalAI.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="HospitalAI.Tests.RealSqlServerValidationTests" name="TestAdoNetSpGetAppLock_InsideEfCoreTransaction" />
+    </UnitTest>
+    <UnitTest name="HospitalAI.Tests.RealSqlServerValidationTests.RealSqlServer_TwoConcurrentAppointments_ContendingForLastSlot_MustPreventOverbooking" storage="d:\datn\hospital_ai\tests\hospitalai.tests\bin\debug\net9.0\hospitalai.tests.dll" id="b108ab8d-d485-aa23-4857-31aa755a1afe">
+      <Execution id="c5cde9d5-162c-4706-8f1d-0f1e3c035e0c" />
+      <TestMethod codeBase="D:\DATN\Hospital_AI\tests\HospitalAI.Tests\bin\Debug\net9.0\HospitalAI.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="HospitalAI.Tests.RealSqlServerValidationTests" name="RealSqlServer_TwoConcurrentAppointments_ContendingForLastSlot_MustPreventOverbooking" />
+    </UnitTest>
+    <UnitTest name="HospitalAI.Tests.RealSqlServerValidationTests.StaffProfile_PracticeLicenseFields_MustBePersistedAndReloadedSuccessfully_WithoutDataLoss" storage="d:\datn\hospital_ai\tests\hospitalai.tests\bin\debug\net9.0\hospitalai.tests.dll" id="7e4846b2-7a36-50b6-f815-4d96f048dba8">
+      <Execution id="a844564e-6b5a-4990-bb9b-4ba1c36534ce" />
+      <TestMethod codeBase="D:\DATN\Hospital_AI\tests\HospitalAI.Tests\bin\Debug\net9.0\HospitalAI.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="HospitalAI.Tests.RealSqlServerValidationTests" name="StaffProfile_PracticeLicenseFields_MustBePersistedAndReloadedSuccessfully_WithoutDataLoss" />
+    </UnitTest>
+    <UnitTest name="HospitalAI.Tests.RealSqlServerValidationTests.RealSqlServer_SpGetAppLock_LockContention_ReturnsTimeoutCode" storage="d:\datn\hospital_ai\tests\hospitalai.tests\bin\debug\net9.0\hospitalai.tests.dll" id="d60afa5a-d933-59c9-9ef6-8f2326dcfb8f">
+      <Execution id="b7536b4b-7292-4d1e-96a3-c2e48bd4173f" />
+      <TestMethod codeBase="D:\DATN\Hospital_AI\tests\HospitalAI.Tests\bin\Debug\net9.0\HospitalAI.Tests.dll" adapterTypeName="executor://xunit/VsTestRunner2/netcoreapp" className="HospitalAI.Tests.RealSqlServerValidationTests" name="RealSqlServer_SpGetAppLock_LockContention_ReturnsTimeoutCode" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="7e4846b2-7a36-50b6-f815-4d96f048dba8" executionId="a844564e-6b5a-4990-bb9b-4ba1c36534ce" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="b108ab8d-d485-aa23-4857-31aa755a1afe" executionId="c5cde9d5-162c-4706-8f1d-0f1e3c035e0c" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="d60afa5a-d933-59c9-9ef6-8f2326dcfb8f" executionId="b7536b4b-7292-4d1e-96a3-c2e48bd4173f" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="af0b3377-8f6e-4c6c-9961-351dbf819355" executionId="f83b3213-bc6c-4d70-8001-9f6ccf11a5a0" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="5dfe6588-8470-e951-7072-39a7c10c345f" executionId="bbbb2435-2797-4443-b6f3-c394413823fb" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="Results Not in a List" id="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestList name="All Loaded Results" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Completed">
+    <Counters total="5" executed="5" passed="5" failed="0" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+    <Output>
+      <StdOut>[xUnit.net 00:00:00.00] xUnit.net VSTest Adapter v2.8.2+699d445a1a (64-bit .NET 9.0.12)&#xD;
+[xUnit.net 00:00:00.10]   Discovering: HospitalAI.Tests&#xD;
+[xUnit.net 00:00:00.16]   Discovered:  HospitalAI.Tests&#xD;
+[xUnit.net 00:00:00.17]   Starting:    HospitalAI.Tests&#xD;
+[xUnit.net 00:00:05.73]   Finished:    HospitalAI.Tests&#xD;
+</StdOut>
+    </Output>
+  </ResultSummary>
+</TestRun>

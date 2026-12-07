@@ -11,6 +11,33 @@ using System.Text;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// Tiện ích phát triển cục bộ: Nạp GEMINI_API_KEY từ tệp .env ở thư mục gốc nếu chưa thiết lập trong biến môi trường OS
+if (builder.Environment.IsDevelopment() && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("GEMINI_API_KEY")))
+{
+    var dir = new DirectoryInfo(Directory.GetCurrentDirectory());
+    for (int i = 0; i < 6 && dir != null; i++, dir = dir.Parent)
+    {
+        var envFile = Path.Combine(dir.FullName, ".env");
+        if (File.Exists(envFile))
+        {
+            foreach (var rawLine in File.ReadAllLines(envFile))
+            {
+                var line = rawLine.Trim();
+                if (line.StartsWith("GEMINI_API_KEY=", StringComparison.Ordinal))
+                {
+                    var val = line["GEMINI_API_KEY=".Length..].Trim().Trim('"');
+                    if (!string.IsNullOrWhiteSpace(val))
+                    {
+                        Environment.SetEnvironmentVariable("GEMINI_API_KEY", val);
+                    }
+                    break;
+                }
+            }
+            break;
+        }
+    }
+}
+
 // Giới hạn dung lượng tải lên tối đa 25MB (Chống DoS cạn kiệt RAM)
 builder.WebHost.ConfigureKestrel(serverOptions =>
 {

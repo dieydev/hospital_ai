@@ -88,6 +88,9 @@ public class BillingController : ControllerBase
                 MaThanhToan = paymentCode,
                 MaBenhNhan = b.Patient != null ? (!string.IsNullOrWhiteSpace(b.Patient.PatientCode) ? b.Patient.PatientCode : b.Patient.Id.ToString().Substring(0, 8).ToUpper()) : "",
                 TenBenhNhan = b.Patient != null ? b.Patient.FullName : "Khách vãng lai",
+                MaTheBHYT = b.Patient != null ? (b.Patient.HealthInsuranceNumber ?? "") : "",
+                GioiTinh = b.Patient != null ? b.Patient.Gender : "",
+                NgaySinh = b.Patient != null ? b.Patient.DateOfBirth.ToString("yyyy-MM-dd") : "",
                 MaLuotKham = b.ExaminationId != null ? b.ExaminationId.ToString()!.Substring(0, 8).ToUpper() : "",
                 AppointmentId = b.AppointmentId,
                 NgayLap = b.CreatedAt.ToString("yyyy-MM-dd HH:mm"),
@@ -249,5 +252,42 @@ public class BillingController : ControllerBase
             SettlementOutcomeCode.Success => Ok(new { Message = result.Message, Success = true, BillingId = result.Billing!.Id, TransactionRef = result.Billing.TransactionRef, PaymentCode = result.Billing.PaymentCode }),
             _ => StatusCode(500, new { Message = result.Message })
         };
+    }
+
+    /// <summary>
+    /// Lấy danh sách nhật ký đối soát Webhook SePay VietQR cho Thu ngân & Quản trị viên
+    /// </summary>
+    [HttpGet("sepay-logs")]
+    [Authorize(Roles = "Admin,Cashier,Receptionist")]
+    public async Task<IActionResult> GetSepayLogs()
+    {
+        var logs = await _dbContext.SepayWebhookTransactions
+            .Include(l => l.Billing)
+            .ThenInclude(b => b!.Patient)
+            .AsNoTracking()
+            .OrderByDescending(l => l.ReceivedAt)
+            .Take(50)
+            .Select(l => new
+            {
+                Id = l.Id,
+                SepayTransactionId = l.SepayTransactionId,
+                ReferenceCode = l.ReferenceCode,
+                Gateway = l.Gateway,
+                TransactionDate = l.TransactionDate,
+                AccountNumber = l.AccountNumber,
+                TransferAmount = l.TransferAmount,
+                ExpectedAmount = l.ExpectedAmount,
+                DiscrepancyAmount = l.DiscrepancyAmount,
+                PaymentCode = l.PaymentCode,
+                BillingId = l.BillingId,
+                PatientName = l.Billing != null && l.Billing.Patient != null ? l.Billing.Patient.FullName : "Khách vãng lai",
+                PatientCode = l.Billing != null && l.Billing.Patient != null ? l.Billing.Patient.PatientCode : "",
+                ProcessingStatus = l.ProcessingStatus,
+                Note = l.Note,
+                ReceivedAt = l.ReceivedAt
+            })
+            .ToListAsync();
+
+        return Ok(logs);
     }
 }

@@ -81,17 +81,46 @@ export const CatalogsPage: React.FC = () => {
   );
 
   const [servicesData, setServicesData] = useState([
-    { id: '1', maDV: 'DV001', tenDichVu: 'Khám Nội tổng hợp', loai: 'Khám bệnh', donGia: 150000, donGiaBHYT: 42100, khoa: 'Khoa Nội' },
-    { id: '2', maDV: 'DV002', tenDichVu: 'Công thức máu toàn phần (CBC)', loai: 'Xét nghiệm', donGia: 85000, donGiaBHYT: 45000, khoa: 'Khoa Xét nghiệm' },
-    { id: '3', maDV: 'DV003', tenDichVu: 'X-Quang Kỹ thuật số Phổi thẳng', loai: 'Chẩn đoán hình ảnh', donGia: 150000, donGiaBHYT: 68000, khoa: 'Khoa CĐHA' },
+    { id: '1', maDV: 'DV001', tenDichVu: 'Khám chuyên khoa Nội tổng hợp', loai: 'Khám bệnh', donGia: 150000, donGiaBHYT: 42100, khoa: 'Khoa Nội Tổng Hợp' },
+    { id: '2', maDV: 'DV002', tenDichVu: 'Khám Tim mạch & Đánh giá nguy cơ mạch vành', loai: 'Khám bệnh', donGia: 200000, donGiaBHYT: 42100, khoa: 'Khoa Tim Mạch' },
+    { id: '3', maDV: 'DV003', tenDichVu: 'Khám Nhi khoa tổng quát & Hô hấp trẻ em', loai: 'Khám bệnh', donGia: 160000, donGiaBHYT: 42100, khoa: 'Khoa Nhi' },
+    { id: '4', maDV: 'CBC-18', tenDichVu: 'Tổng phân tích tế bào máu ngoại vi (CBC 18 thông số)', loai: 'Xét nghiệm', donGia: 85000, donGiaBHYT: 45000, khoa: 'Khoa Xét Nghiệm' },
+    { id: '5', maDV: 'GLU-01', tenDichVu: 'Định lượng Glucose máu (Đường huyết lúc đói)', loai: 'Xét nghiệm', donGia: 45000, donGiaBHYT: 22000, khoa: 'Khoa Xét Nghiệm' },
+    { id: '6', maDV: 'HBA1C-01', tenDichVu: 'Định lượng HbA1c sắc ký lỏng HPLC', loai: 'Xét nghiệm', donGia: 160000, donGiaBHYT: 82000, khoa: 'Khoa Xét Nghiệm' },
+    { id: '7', maDV: 'LIPID-01', tenDichVu: 'Bộ mỡ máu toàn phần (Cholesterol, Triglycerid, HDL, LDL)', loai: 'Xét nghiệm', donGia: 180000, donGiaBHYT: 88000, khoa: 'Khoa Xét Nghiệm' },
+    { id: '8', maDV: 'LIVER-01', tenDichVu: 'Đo hoạt độ Men gan AST (GOT) & ALT (GPT)', loai: 'Xét nghiệm', donGia: 90000, donGiaBHYT: 42000, khoa: 'Khoa Xét Nghiệm' },
+    { id: '9', maDV: 'KIDNEY-01', tenDichVu: 'Định lượng Ure & Creatinine máu (Chức năng thận)', loai: 'Xét nghiệm', donGia: 80000, donGiaBHYT: 38000, khoa: 'Khoa Xét Nghiệm' },
+    { id: '10', maDV: 'URIC-01', tenDichVu: 'Định lượng Acid Uric máu (Tầm soát Gout)', loai: 'Xét nghiệm', donGia: 50000, donGiaBHYT: 25000, khoa: 'Khoa Xét Nghiệm' },
+    { id: '11', maDV: 'URINE-10', tenDichVu: 'Tổng phân tích nước tiểu 10 thông số tự động', loai: 'Xét nghiệm', donGia: 55000, donGiaBHYT: 28000, khoa: 'Khoa Xét Nghiệm' },
+    { id: '12', maDV: 'XQ-CHEST', tenDichVu: 'Chụp X-Quang Ngực thẳng Kỹ thuật số (Tim phổi)', loai: 'Chẩn đoán hình ảnh', donGia: 150000, donGiaBHYT: 68000, khoa: 'Khoa CĐHA' },
+    { id: '13', maDV: 'XQ-KNEE', tenDichVu: 'Chụp X-Quang Khớp gối thẳng/nghiêng 2 tư thế', loai: 'Chẩn đoán hình ảnh', donGia: 160000, donGiaBHYT: 72000, khoa: 'Khoa CĐHA' },
+    { id: '14', maDV: 'US-ABDOMEN', tenDichVu: 'Siêu âm Ổ bụng tổng quát Doppler màu', loai: 'Chẩn đoán hình ảnh', donGia: 200000, donGiaBHYT: 95000, khoa: 'Khoa CĐHA' },
+    { id: '15', maDV: 'US-HEART', tenDichVu: 'Siêu âm Tim Doppler màu 4D (Vivid E95)', loai: 'Chẩn đoán hình ảnh', donGia: 350000, donGiaBHYT: 175000, khoa: 'Khoa Tim Mạch' },
+    { id: '16', maDV: 'CT-BRAIN', tenDichVu: 'Chụp CT-Scanner Sọ não đa lát cắt', loai: 'Chẩn đoán hình ảnh', donGia: 950000, donGiaBHYT: 520000, khoa: 'Khoa CĐHA' },
+    { id: '17', maDV: 'ECG-12', tenDichVu: 'Ghi Điện tâm đồ (ECG 12 chuyển đạo chuẩn)', loai: 'Thăm dò chức năng', donGia: 75000, donGiaBHYT: 35000, khoa: 'Khoa Tim Mạch' },
+    { id: '18', maDV: 'ENDO-ENT', tenDichVu: 'Nội soi Tai Mũi Họng ống mềm độ phân giải cao', loai: 'Thủ thuật', donGia: 250000, donGiaBHYT: 120000, khoa: 'Khoa Tai Mũi Họng' },
+    { id: '19', maDV: 'ENDO-GI', tenDichVu: 'Nội soi Thực quản - Dạ dày - Tá tràng không đau (NBI)', loai: 'Thủ thuật', donGia: 850000, donGiaBHYT: 420000, khoa: 'Khoa Tiêu Hóa' },
   ]);
 
   const [icd10Data, setIcd10Data] = useState([
     { code: 'J02.9', name: 'Viêm họng cấp tính, không đặc hiệu', category: 'Bệnh hệ hô hấp (J00-J99)' },
     { code: 'J03.9', name: 'Viêm amydal cấp tính, không đặc hiệu', category: 'Bệnh hệ hô hấp (J00-J99)' },
+    { code: 'J06.9', name: 'Nhiễm trùng đường hô hấp trên cấp tính', category: 'Bệnh hệ hô hấp (J00-J99)' },
+    { code: 'J20.9', name: 'Viêm phế quản cấp tính, không đặc hiệu', category: 'Bệnh hệ hô hấp (J00-J99)' },
+    { code: 'J44.9', name: 'Bệnh phổi tắc nghẽn mạn tính (COPD)', category: 'Bệnh hệ hô hấp (J00-J99)' },
+    { code: 'I10', name: 'Tăng huyết áp vô căn (nguyên phát)', category: 'Bệnh hệ tuần hoàn (I00-I99)' },
+    { code: 'I25.9', name: 'Bệnh tim thiếu máu cục bộ mạn tính', category: 'Bệnh hệ tuần hoàn (I00-I99)' },
+    { code: 'I50.9', name: 'Suy tim, không đặc hiệu', category: 'Bệnh hệ tuần hoàn (I00-I99)' },
+    { code: 'K21.0', name: 'Bệnh trào ngược dạ dày - thực quản có viêm thực quản (GERD)', category: 'Bệnh hệ tiêu hóa (K00-K93)' },
     { code: 'K29.7', name: 'Viêm dạ dày, không đặc hiệu', category: 'Bệnh hệ tiêu hóa (K00-K93)' },
-    { code: 'I10', name: 'Bệnh cao huyết áp vô căn (nguyên phát)', category: 'Bệnh hệ tuần hoàn (I00-I99)' },
-    { code: 'E11.9', name: 'Bệnh đái tháo đường tuýp 2 không có biến chứng', category: 'Bệnh nội tiết & chuyển hóa (E00-E90)' },
+    { code: 'K76.0', name: 'Gan thoái hóa mỡ (Gan nhiễm mỡ)', category: 'Bệnh hệ tiêu hóa (K00-K93)' },
+    { code: 'E11.9', name: 'Đái tháo đường tuýp 2 không có biến chứng', category: 'Bệnh nội tiết & chuyển hóa (E00-E90)' },
+    { code: 'E78.0', name: 'Tăng cholesterol máu nguyên phát (Rối loạn lipid máu)', category: 'Bệnh nội tiết & chuyển hóa (E00-E90)' },
+    { code: 'M10.9', name: 'Bệnh Gút (Gout), không đặc hiệu', category: 'Bệnh hệ cơ xương khớp (M00-M99)' },
+    { code: 'M17.9', name: 'Thoái hóa khớp gối, không đặc hiệu', category: 'Bệnh hệ cơ xương khớp (M00-M99)' },
+    { code: 'L20.9', name: 'Viêm da dị ứng (Chàm/Eczema), không đặc hiệu', category: 'Bệnh da & mô dưới da (L00-L99)' },
+    { code: 'H04.1', name: 'Hội chứng khô mắt & rối loạn tuyến lệ', category: 'Bệnh mắt & phần phụ (H00-H59)' },
+    { code: 'Z34.8', name: 'Theo dõi thai kỳ bình thường khác', category: 'Sản phụ khoa & Chăm sóc (Z00-Z99)' },
   ]);
 
   useEffect(() => {

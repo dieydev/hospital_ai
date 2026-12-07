@@ -20,13 +20,16 @@ public class AnalyzeMedicalImageResponseDto
     public List<string> Findings { get; set; } = new();
     public string SuspectedDiagnosis { get; set; } = string.Empty;
     public string SuggestedICD10 { get; set; } = string.Empty;
-    public string SeverityLevel { get; set; } = "NORMAL"; // NORMAL, MILD, MODERATE, SEVERE, CRITICAL
-    public int ConfidenceScore { get; set; } = 85; // 0 - 100%
+    public string SeverityLevel { get; set; } = "INDETERMINATE"; // NORMAL, MILD, MODERATE, SEVERE, CRITICAL, INDETERMINATE
+    public int? ConfidenceScore { get; set; } // Null khi không có mô hình định lượng hiệu chuẩn (không tự bịa số %)
+    public string? ConfidenceBasis { get; set; } // Căn cứ chất lượng hình ảnh & độ rõ dấu hiệu quan sát được
+    public string? Limitations { get; set; } // Giới hạn phân tích ảnh đơn lẻ / thiếu lâm sàng
     public string RecommendedNextSteps { get; set; } = string.Empty;
-    public string Disclaimers { get; set; } = "Kết quả phân tích do AI gợi ý chỉ mang tính chất hỗ trợ quyết định lâm sàng cho Bác sĩ. Quyết định chẩn đoán cuối cùng thuộc về Bác sĩ điều trị theo luật khám chữa bệnh.";
+    public string Disclaimers { get; set; } = "Kết quả phân tích do AI gợi ý chỉ mang tính chất hỗ trợ đội ngũ y tế. Quyết định chẩn đoán cuối cùng thuộc về Bác sĩ điều trị theo Luật Khám bệnh, chữa bệnh.";
     public string ModelUsed { get; set; } = string.Empty;
     public int LatencyMs { get; set; }
-    public bool Success { get; set; } = true;
+    public bool Success { get; set; } = false;
+    public string? ErrorMessage { get; set; }
 }
 
 public class PrescribedMedicineInputDto
@@ -52,6 +55,7 @@ public class DrugInteractionPairDto
     public string Mechanism { get; set; } = string.Empty; // Cơ chế tương tác
     public string ClinicalEffect { get; set; } = string.Empty; // Hậu quả lâm sàng
     public string ManagementAdvice { get; set; } = string.Empty; // Hướng xử trí đề xuất
+    public string Source { get; set; } = "Quy tắc Dược thư Quốc gia"; // Nguồn căn cứ rõ ràng
 }
 
 public class CheckDrugInteractionsResponseDto

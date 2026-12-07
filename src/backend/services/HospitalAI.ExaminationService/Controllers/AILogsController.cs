@@ -30,10 +30,10 @@ public class AILogsController : ControllerBase
     }
 
     /// <summary>
-    /// Ghi nhận nhật ký truy vấn AI (Bác sĩ và Quản trị viên)
+    /// Ghi nhận nhật ký truy vấn AI (Đội ngũ y tế và Quản trị viên)
     /// </summary>
     [HttpPost]
-    [Authorize(Roles = "Doctor,Admin")]
+    [Authorize(Roles = "Doctor,Nurse,Triage,Pharmacy,Admin")]
     public async Task<IActionResult> CreateLog([FromBody] CreateAILogDto dto)
     {
         var log = await _aiLogService.CreateLogAsync(dto);

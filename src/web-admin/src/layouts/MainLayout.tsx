@@ -36,6 +36,9 @@ import { useThemeStore } from '../store/useThemeStore';
 import { isStrictMode, setStrictMode } from '../utils/modeHelper';
 import { showToast } from '../utils/sweetAlert';
 import api from '../services/api';
+import { queueService } from '../services/queueService';
+import { appointmentService } from '../services/appointmentService';
+import { examinationService } from '../services/examinationService';
 import { AIChatDrawer } from '../components/AIChatDrawer';
 
 const { Header, Sider, Content } = Layout;
@@ -50,11 +53,46 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
   const [isGatewayOnline, setIsGatewayOnline] = useState<boolean | null>(null);
   const [strictMode, setStrictModeState] = useState<boolean>(isStrictMode());
   const [isAiDrawerOpen, setIsAiDrawerOpen] = useState(false);
+  const [badgeCounts, setBadgeCounts] = useState({ queue: 20, appointments: 12, exams: 28, emrSigned: 20, cls: 22 });
 
   const navigate = useNavigate();
   const location = useLocation();
   const { user, logout } = useAuthStore();
   const { isDarkMode, toggleTheme } = useThemeStore();
+
+  useEffect(() => {
+    const syncBadges = async () => {
+      try {
+        const [qRes, aRes, eRes] = await Promise.all([
+          queueService.getTodayQueue().catch(() => []),
+          appointmentService.getAppointments().catch(() => []),
+          examinationService.getExaminations().catch(() => []),
+        ]);
+        const todayQueueCnt = Array.isArray(qRes) ? qRes.length : 0;
+        const pendingAptCnt = Array.isArray(aRes)
+          ? aRes.filter((a) => a.status === 'Pending' || a.status === 'Confirmed').length
+          : 0;
+        const examCnt = Array.isArray(eRes) ? eRes.length : 0;
+        const signedCnt = Array.isArray(eRes) ? eRes.filter((e) => e.isDigitallySigned).length : 0;
+        const clsCnt = Array.isArray(eRes)
+          ? eRes.reduce((s, e) => s + (e.serviceOrderDetails?.length || 0), 0)
+          : 0;
+
+        setBadgeCounts({
+          queue: todayQueueCnt,
+          appointments: pendingAptCnt,
+          exams: examCnt,
+          emrSigned: signedCnt,
+          cls: clsCnt,
+        });
+      } catch {
+        // Ignore silent badge refresh error
+      }
+    };
+    syncBadges();
+    const t = setInterval(syncBadges, 20000);
+    return () => clearInterval(t);
+  }, [location.pathname]);
 
   useEffect(() => {
     const checkGatewayHealth = async () => {
@@ -105,24 +143,24 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
     {
       id: 1,
       title: 'Lịch hẹn đặt mới từ Mobile App',
-      description: 'Bệnh nhân Trần Văn Nam vừa đăng ký hẹn khám Khoa Nội lúc 08:30 ngày 09/08',
+      description: 'Bệnh nhân Nguyễn Văn An (BN2026000002) vừa xác nhận tái khám Khoa Nội lúc 08:00 hôm nay',
       time: '5 phút trước',
       type: 'appointment',
       read: false,
     },
     {
       id: 2,
-      title: 'Đã có kết quả Xét nghiệm CBC',
-      description: 'Bệnh nhân BN20260001 (Nguyễn Văn An) đã có kết quả công thức máu',
-      time: '18 phút trước',
+      title: 'Đã có kết quả Xét nghiệm Acid Uric & HbA1c',
+      description: 'Bệnh nhân BN2026000023 & BN2026000011 đã hoàn tất CLS và đồng bộ vào EMR',
+      time: '12 phút trước',
       type: 'lab',
       read: false,
     },
     {
       id: 3,
-      title: 'Bệnh nhân Cấp cứu Ưu tiên',
-      description: 'Tiếp nhận bệnh nhân ưu tiên cao tại Phòng 102 - Khoa Nội',
-      time: '45 phút trước',
+      title: 'Bệnh nhân Cấp cứu Ưu tiên ESI 1-2',
+      description: 'Tiếp nhận bệnh nhân ưu tiên khẩn tại Khoa Cấp Cứu & Hồi Sức (#108, #109)',
+      time: '18 phút trước',
       type: 'emergency',
       read: false,
     },
@@ -196,6 +234,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
   const isPharmacy = checkRole(['Pharmacy', 'Nhà thuốc', 'Dược sĩ']);
   const isNurse = checkRole(['Nurse', 'Y tế', 'Nhân viên y tế']);
   const isCashier = checkRole(['Cashier', 'Thu ngân']);
+  const isClinicalTeam = isAdmin || isDoctor || isNurse || isTriage || isPharmacy;
 
   // Phân quyền danh mục Menu theo đúng 7 Vai trò (RBAC):
   // 1. Admin: Toàn quyền truy cập mọi tính năng
@@ -222,7 +261,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
           label: (
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <span>Tiếp nhận & Cấp số</span>
-              <span className="sidebar-badge">42</span>
+              <span className="sidebar-badge">{badgeCounts.queue}</span>
             </div>
           ),
           allowed: isAdmin || isReceptionist || isTriage || isNurse,
@@ -244,7 +283,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
           label: (
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <span>Lịch hẹn & Khung giờ</span>
-              <span className="sidebar-badge">18 mới</span>
+              <span className="sidebar-badge">{badgeCounts.appointments} chờ</span>
             </div>
           ),
           allowed: isAdmin || isDoctor || isReceptionist || isTriage || isNurse || isCashier,
@@ -278,7 +317,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
           label: (
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <span>Khám bệnh (SOAP)</span>
-              <span className="sidebar-badge">12 ca</span>
+              <span className="sidebar-badge">{badgeCounts.exams} ca</span>
             </div>
           ),
           allowed: isAdmin || isDoctor || isNurse,
@@ -289,7 +328,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
           label: (
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <span>Hồ sơ bệnh án (EMR)</span>
-              <span className="sidebar-badge">9 ký</span>
+              <span className="sidebar-badge">{badgeCounts.emrSigned} ký</span>
             </div>
           ),
           allowed: isAdmin || isDoctor || isNurse,
@@ -300,7 +339,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
           label: (
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <span>Cận lâm sàng (CLS)</span>
-              <span className="sidebar-badge">28</span>
+              <span className="sidebar-badge">{badgeCounts.cls}</span>
             </div>
           ),
           allowed: isAdmin || isDoctor || isNurse,
@@ -349,7 +388,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
               <span className="sidebar-badge">AI 2.0</span>
             </div>
           ),
-          allowed: isAdmin || isDoctor,
+          allowed: isClinicalTeam,
         },
       ],
     },
@@ -858,62 +897,66 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
           </div>
         </Content>
 
-        {/* Floating Action Button (FAB) for Instant AI Chat Drawer */}
-        <div style={{ position: 'fixed', bottom: 28, right: 28, zIndex: 999 }}>
-          <Tooltip title="Trợ lý AI Y tế (Click mở khung chat)" placement="left">
-            <div
-              onClick={() => setIsAiDrawerOpen(true)}
-              className="medical-ai-pulse"
-              style={{
-                width: 60,
-                height: 60,
-                borderRadius: '50%',
-                background: '#ffffff',
-                border: '2.5px solid #0284c7',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                position: 'relative',
-                transition: 'transform 0.2s ease',
-                boxShadow: '0 4px 14px rgba(2, 132, 199, 0.35)',
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.transform = 'translateY(-3px) scale(1.06)';
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.transform = 'translateY(0) scale(1)';
-              }}
-            >
-              <img
-                src="/ai_doctor.png"
-                alt="AI Chatbot Y tế"
-                style={{
-                  width: '100%',
-                  height: '100%',
-                  objectFit: 'cover',
-                  borderRadius: '50%',
-                }}
-              />
-              <span
-                className="status-dot-pulse"
-                style={{
-                  position: 'absolute',
-                  bottom: 2,
-                  right: 2,
-                  width: 13,
-                  height: 13,
-                  borderRadius: '50%',
-                  backgroundColor: '#10b981',
-                  border: '2px solid #ffffff',
-                }}
-              />
+        {/* Floating Action Button (FAB) & Clinical AI Drawer — Chỉ hiển thị cho Đội ngũ Y tế (RBAC) */}
+        {isClinicalTeam && (
+          <>
+            <div style={{ position: 'fixed', bottom: 28, right: 28, zIndex: 999 }}>
+              <Tooltip title="Trợ lý AI Y tế Lâm sàng (Dành cho Đội ngũ Y tế)" placement="left">
+                <div
+                  onClick={() => setIsAiDrawerOpen(true)}
+                  className="medical-ai-pulse"
+                  style={{
+                    width: 60,
+                    height: 60,
+                    borderRadius: '50%',
+                    background: '#ffffff',
+                    border: '2.5px solid #0284c7',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    position: 'relative',
+                    transition: 'transform 0.2s ease',
+                    boxShadow: '0 4px 14px rgba(2, 132, 199, 0.35)',
+                  }}
+                  onMouseEnter={(e) => {
+                    e.currentTarget.style.transform = 'translateY(-3px) scale(1.06)';
+                  }}
+                  onMouseLeave={(e) => {
+                    e.currentTarget.style.transform = 'translateY(0) scale(1)';
+                  }}
+                >
+                  <img
+                    src="/ai_doctor.png"
+                    alt="AI Chatbot Y tế"
+                    style={{
+                      width: '100%',
+                      height: '100%',
+                      objectFit: 'cover',
+                      borderRadius: '50%',
+                    }}
+                  />
+                  <span
+                    className="status-dot-pulse"
+                    style={{
+                      position: 'absolute',
+                      bottom: 2,
+                      right: 2,
+                      width: 13,
+                      height: 13,
+                      borderRadius: '50%',
+                      backgroundColor: '#10b981',
+                      border: '2px solid #ffffff',
+                    }}
+                  />
+                </div>
+              </Tooltip>
             </div>
-          </Tooltip>
-        </div>
 
-        {/* Floating AI Chat Drawer */}
-        <AIChatDrawer open={isAiDrawerOpen} onClose={() => setIsAiDrawerOpen(false)} />
+            {/* Floating AI Chat Drawer */}
+            <AIChatDrawer open={isAiDrawerOpen} onClose={() => setIsAiDrawerOpen(false)} />
+          </>
+        )}
       </Layout>
     </Layout>
   );

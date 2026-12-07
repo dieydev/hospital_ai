@@ -85,7 +85,7 @@ export const AIChatDrawer: React.FC<AIChatDrawerProps> = ({ open, onClose }) => 
   const [messages, setMessages] = useState<Message[]>([
     {
       sender: 'ai',
-      text: 'Xin chào Bác sĩ! Tôi là Trợ lý AI Y tế Lâm sàng (Hospital AI Medical Engine). Tôi sẵn sàng hỗ trợ tra cứu hồ sơ bệnh án EMR, gợi ý mã ICD-10 và rà soát tương tác thuốc chuyên sâu theo phác đồ Bộ Y Tế (tuân thủ bảo mật HIPAA & NĐ 13).',
+      text: 'Xin chào Cán bộ Y tế! Tôi là Trợ lý AI Lâm sàng hỗ trợ riêng cho đội ngũ y tế (Bác sĩ, Y tế, Sàng lọc, Dược sĩ). Tôi hỗ trợ tra cứu phác đồ Bộ Y Tế, gợi ý mã ICD-10 từ dữ liệu ca bệnh và rà soát tương tác thuốc (đã bật khử danh tính PII/PHI).',
       time: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
       piiSanitized: true,
     },
@@ -279,23 +279,23 @@ export const AIChatDrawer: React.FC<AIChatDrawerProps> = ({ open, onClose }) => 
           <Tag
             color="sky"
             style={{ cursor: 'pointer', padding: '4px 8px', fontSize: 11, borderRadius: 6, margin: 0 }}
-            onClick={() => handleSend('Tóm tắt bệnh án gần nhất của bệnh nhân Nguyễn Văn An')}
+            onClick={() => handleSend('Phác đồ chẩn đoán và điều trị Tăng huyết áp vô căn (I10) ở người trưởng thành')}
           >
-            📋 Tóm tắt bệnh án BN20260001
+            🩺 Phác đồ Tăng huyết áp (I10)
           </Tag>
           <Tag
             color="cyan"
             style={{ cursor: 'pointer', padding: '4px 8px', fontSize: 11, borderRadius: 6, margin: 0 }}
-            onClick={() => handleSend('Gợi ý mã chẩn đoán ICD-10 cho trường hợp sốt cao, ho có đờm')}
+            onClick={() => handleSend('Gợi ý chẩn đoán phân biệt theo ICD-10 cho bệnh nhân sốt cao kèm ho khạc đờm đặc')}
           >
-            🔍 Gợi ý mã ICD-10
+            🔍 Phân biệt ICD-10 Hô hấp
           </Tag>
           <Tag
             color="orange"
             style={{ cursor: 'pointer', padding: '4px 8px', fontSize: 11, borderRadius: 6, margin: 0 }}
-            onClick={() => handleSend('Kiểm tra tương tác thuốc giữa Paracetamol 500mg và Augmentin 1g')}
+            onClick={() => handleSend('Cơ chế tương tác thuốc giữa Clopidogrel và nhóm PPI (Omeprazole so với Pantoprazole)')}
           >
-            💊 Tương tác thuốc
+            💊 Tương tác Clopidogrel + PPI
           </Tag>
         </div>
       </div>

@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1180" height="880" viewBox="0 0 1180 880">
+  <rect x="0" y="0" width="1180" height="880" fill="#ffffff" />
+
+  <!-- System Boundary -->
+  <rect x="340" y="24" width="500" height="830" fill="#ffffff" stroke="#111111" stroke-width="2.1" />
+  <text x="590" y="54" text-anchor="middle" font-family="'Segoe UI', 'Arial', sans-serif" font-size="16" font-weight="700" fill="#111111">HỆ THỐNG QUẢN LÝ KHÁM CHỮA BỆNH</text>
+
+  <!-- Association Lines -->
+  <line x1="137" y1="167.6" x2="378" y2="98" stroke="#4b5563" stroke-width="1.15" />
+  <line x1="137" y1="167.6" x2="378" y2="152" stroke="#4b5563" stroke-width="1.15" />
+  <line x1="137" y1="167.6" x2="378" y2="260" stroke="#4b5563" stroke-width="1.15" />
+  <line x1="137" y1="167.6" x2="378" y2="314" stroke="#4b5563" stroke-width="1.15" />
+  <line x1="137" y1="167.6" x2="378" y2="476" stroke="#4b5563" stroke-width="1.15" />
+  <line x1="137" y1="167.6" x2="378" y2="530" stroke="#4b5563" stroke-width="1.15" />
+  <line x1="137" y1="167.6" x2="378" y2="584" stroke="#4b5563" stroke-width="1.15" />
+  <line x1="137" y1="167.6" x2="378" y2="638" stroke="#4b5563" stroke-width="1.15" />
+  <line x1="137" y1="167.6" x2="378" y2="692" stroke="#4b5563" stroke-width="1.15" />
+  <line x1="137" y1="345.8" x2="378" y2="98" stroke="#4b5563" stroke-width="1.15" />
+  <line x1="137" y1="345.8" x2="378" y2="152" stroke="#4b5563" stroke-width="1.15" />
+  <line x1="137" y1="345.8" x2="378" y2="206" stroke="#4b5563" stroke-width="1.15" />
+  <line x1="137" y1="345.8" x2="378" y2="260" stroke="#4b5563" stroke-width="1.15" />
+  <line x1="137" y1="345.8" x2="378" y2="314" stroke="#4b5563" stroke-width="1.15" />
+  <line x1="137" y1="345.8" x2="378" y2="638" stroke="#4b5563" stroke-width="1.15" />
+  <line x1="137" y1="524" x2="378" y2="98" stroke="#4b5563" stroke-width="1.15" />
+  <line x1="137" y1="524" x2="378" y2="206" stroke="#4b5563" stroke-width="1.15" />
+  <line x1="137" y1="524" x2="378" y2="314" stroke="#4b5563" stroke-width="1.15" />
+  <line x1="137" y1="524" x2="378" y2="368" stroke="#4b5563" stroke-width="1.15" />
+  <line x1="137" y1="524" x2="378" y2="422" stroke="#4b5563" stroke-width="1.15" />
+  <line x1="137" y1="707.6" x2="378" y2="98" stroke="#4b5563" stroke-width="1.15" />
+  <line x1="137" y1="707.6" x2="378" y2="152" stroke="#4b5563" stroke-width="1.15" />
+  <line x1="137" y1="707.6" x2="378" y2="314" stroke="#4b5563" stroke-width="1.15" />
+  <line x1="137" y1="707.6" x2="378" y2="422" stroke="#4b5563" stroke-width="1.15" />
+  <line x1="137" y1="707.6" x2="378" y2="476" stroke="#4b5563" stroke-width="1.15" />
+  <line x1="137" y1="707.6" x2="378" y2="530" stroke="#4b5563" stroke-width="1.15" />
+  <line x1="137" y1="707.6" x2="378" y2="584" stroke="#4b5563" stroke-width="1.15" />
+  <line x1="137" y1="707.6" x2="378" y2="692" stroke="#4b5563" stroke-width="1.15" />
+  <line x1="137" y1="707.6" x2="378" y2="800" stroke="#4b5563" stroke-width="1.15" />
+  <line x1="1043" y1="308" x2="802" y2="98" stroke="#4b5563" stroke-width="1.15" />
+  <line x1="1043" y1="308" x2="802" y2="314" stroke="#4b5563" stroke-width="1.15" />
+  <line x1="1043" y1="308" x2="802" y2="422" stroke="#4b5563" stroke-width="1.15" />
+  <line x1="1043" y1="308" x2="802" y2="476" stroke="#4b5563" stroke-width="1.15" />
+  <line x1="1043" y1="308" x2="802" y2="530" stroke="#4b5563" stroke-width="1.15" />
+  <line x1="1043" y1="486.2" x2="802" y2="98" stroke="#4b5563" stroke-width="1.15" />
+  <line x1="1043" y1="486.2" x2="802" y2="638" stroke="#4b5563" stroke-width="1.15" />
+  <line x1="1043" y1="486.2" x2="802" y2="800" stroke="#4b5563" stroke-width="1.15" />
+  <line x1="1043" y1="637.4" x2="802" y2="98" stroke="#4b5563" stroke-width="1.15" />
+  <line x1="1043" y1="637.4" x2="802" y2="692" stroke="#4b5563" stroke-width="1.15" />
+  <line x1="1043" y1="777.8" x2="802" y2="98" stroke="#4b5563" stroke-width="1.15" />
+  <line x1="1043" y1="777.8" x2="802" y2="206" stroke="#4b5563" stroke-width="1.15" />
+  <line x1="1043" y1="777.8" x2="802" y2="746" stroke="#4b5563" stroke-width="1.15" />
+  <line x1="1043" y1="777.8" x2="802" y2="800" stroke="#4b5563" stroke-width="1.15" />
+
+  <!-- Use Cases -->
+  <ellipse cx="590" cy="98" rx="212" ry="20" fill="#eaf2fb" stroke="#4d6c88" stroke-width="1.2" /><text x="590" y="103" text-anchor="middle" font-family="'Segoe UI', 'Arial', sans-serif" font-size="13.5" fill="#1f2937">Đăng nhập / Đăng xuất</text>
+  <ellipse cx="590" cy="152" rx="212" ry="20" fill="#eaf2fb" stroke="#4d6c88" stroke-width="1.2" /><text x="590" y="157" text-anchor="middle" font-family="'Segoe UI', 'Arial', sans-serif" font-size="13.5" fill="#1f2937">Đặt lịch và quản lý lịch hẹn</text>
+  <ellipse cx="590" cy="206" rx="212" ry="20" fill="#eaf2fb" stroke="#4d6c88" stroke-width="1.2" /><text x="590" y="211" text-anchor="middle" font-family="'Segoe UI', 'Arial', sans-serif" font-size="13.5" fill="#1f2937">Tiếp nhận và quản lý hồ sơ bệnh nhân</text>
+  <ellipse cx="590" cy="260" rx="212" ry="20" fill="#eaf2fb" stroke="#4d6c88" stroke-width="1.2" /><text x="590" y="265" text-anchor="middle" font-family="'Segoe UI', 'Arial', sans-serif" font-size="13.5" fill="#1f2937">Check-in QR và cấp số Kiosk</text>
+  <ellipse cx="590" cy="314" rx="212" ry="20" fill="#eaf2fb" stroke="#4d6c88" stroke-width="1.2" /><text x="590" y="319" text-anchor="middle" font-family="'Segoe UI', 'Arial', sans-serif" font-size="13.5" fill="#1f2937">Quản lý và theo dõi hàng chờ</text>
+  <ellipse cx="590" cy="368" rx="212" ry="20" fill="#eaf2fb" stroke="#4d6c88" stroke-width="1.2" /><text x="590" y="373" text-anchor="middle" font-family="'Segoe UI', 'Arial', sans-serif" font-size="13.5" fill="#1f2937">Sàng lọc y tế và phân luồng khoa</text>
+  <ellipse cx="590" cy="422" rx="212" ry="20" fill="#eaf2fb" stroke="#4d6c88" stroke-width="1.2" /><text x="590" y="427" text-anchor="middle" font-family="'Segoe UI', 'Arial', sans-serif" font-size="13.5" fill="#1f2937">Đo và quản lý chỉ số sinh hiệu</text>
+  <ellipse cx="590" cy="476" rx="212" ry="20" fill="#eaf2fb" stroke="#4d6c88" stroke-width="1.2" /><text x="590" y="481" text-anchor="middle" font-family="'Segoe UI', 'Arial', sans-serif" font-size="13.5" fill="#1f2937">Khám bệnh SOAP và hồ sơ EMR</text>
+  <ellipse cx="590" cy="530" rx="212" ry="20" fill="#eaf2fb" stroke="#4d6c88" stroke-width="1.2" /><text x="590" y="535" text-anchor="middle" font-family="'Segoe UI', 'Arial', sans-serif" font-size="13.5" fill="#1f2937">Chỉ định và thực hiện cận lâm sàng</text>
+  <ellipse cx="590" cy="584" rx="212" ry="20" fill="#eaf2fb" stroke="#4d6c88" stroke-width="1.2" /><text x="590" y="589" text-anchor="middle" font-family="'Segoe UI', 'Arial', sans-serif" font-size="13.5" fill="#1f2937">Hỗ trợ khám bệnh bằng AI (Gemini)</text>
+  <ellipse cx="590" cy="638" rx="212" ry="20" fill="#eaf2fb" stroke="#4d6c88" stroke-width="1.2" /><text x="590" y="643" text-anchor="middle" font-family="'Segoe UI', 'Arial', sans-serif" font-size="13.5" fill="#1f2937">Thanh toán viện phí và BHYT</text>
+  <ellipse cx="590" cy="692" rx="212" ry="20" fill="#eaf2fb" stroke="#4d6c88" stroke-width="1.2" /><text x="590" y="697" text-anchor="middle" font-family="'Segoe UI', 'Arial', sans-serif" font-size="13.5" fill="#1f2937">Kê đơn và cấp phát thuốc</text>
+  <ellipse cx="590" cy="746" rx="212" ry="20" fill="#eaf2fb" stroke="#4d6c88" stroke-width="1.2" /><text x="590" y="751" text-anchor="middle" font-family="'Segoe UI', 'Arial', sans-serif" font-size="13.5" fill="#1f2937">Quản trị hệ thống và danh mục</text>
+  <ellipse cx="590" cy="800" rx="212" ry="20" fill="#eaf2fb" stroke="#4d6c88" stroke-width="1.2" /><text x="590" y="805" text-anchor="middle" font-family="'Segoe UI', 'Arial', sans-serif" font-size="13.5" fill="#1f2937">Thống kê và báo cáo BI</text>
+
+  <!-- Actors -->
+  
+  <g stroke="#111111" stroke-width="2" fill="#ffffff" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="105" cy="145.6" r="13" />
+    <line x1="105" y1="158.6" x2="105" y2="187.6" />
+    <line x1="82" y1="169.6" x2="128" y2="169.6" />
+    <line x1="105" y1="187.6" x2="88" y2="211.6" />
+    <line x1="105" y1="187.6" x2="122" y2="211.6" />
+  </g>
+  <text x="105" y="229.6" text-anchor="middle" font-family="'Segoe UI', 'Arial', sans-serif" font-size="14" fill="#1f2937">Bệnh nhân</text>
+  
+  <g stroke="#111111" stroke-width="2" fill="#ffffff" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="105" cy="323.8" r="13" />
+    <line x1="105" y1="336.8" x2="105" y2="365.8" />
+    <line x1="82" y1="347.8" x2="128" y2="347.8" />
+    <line x1="105" y1="365.8" x2="88" y2="389.8" />
+    <line x1="105" y1="365.8" x2="122" y2="389.8" />
+  </g>
+  <text x="105" y="407.8" text-anchor="middle" font-family="'Segoe UI', 'Arial', sans-serif" font-size="14" fill="#1f2937">Nhân viên tiếp nhận</text>
+  
+  <g stroke="#111111" stroke-width="2" fill="#ffffff" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="105" cy="502" r="13" />
+    <line x1="105" y1="515" x2="105" y2="544" />
+    <line x1="82" y1="526" x2="128" y2="526" />
+    <line x1="105" y1="544" x2="88" y2="568" />
+    <line x1="105" y1="544" x2="122" y2="568" />
+  </g>
+  <text x="105" y="586" text-anchor="middle" font-family="'Segoe UI', 'Arial', sans-serif" font-size="14" fill="#1f2937">Nhân viên sàng lọc y tế</text>
+  
+  <g stroke="#111111" stroke-width="2" fill="#ffffff" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="105" cy="685.6" r="13" />
+    <line x1="105" y1="698.6" x2="105" y2="727.6" />
+    <line x1="82" y1="709.6" x2="128" y2="709.6" />
+    <line x1="105" y1="727.6" x2="88" y2="751.6" />
+    <line x1="105" y1="727.6" x2="122" y2="751.6" />
+  </g>
+  <text x="105" y="769.6" text-anchor="middle" font-family="'Segoe UI', 'Arial', sans-serif" font-size="14" fill="#1f2937">Bác sĩ lâm sàng</text>
+  
+  <g stroke="#111111" stroke-width="2" fill="#ffffff" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="1075" cy="286" r="13" />
+    <line x1="1075" y1="299" x2="1075" y2="328" />
+    <line x1="1052" y1="310" x2="1098" y2="310" />
+    <line x1="1075" y1="328" x2="1058" y2="352" />
+    <line x1="1075" y1="328" x2="1092" y2="352" />
+  </g>
+  <text x="1075" y="370" text-anchor="middle" font-family="'Segoe UI', 'Arial', sans-serif" font-size="14" fill="#1f2937">Nhân viên y tế</text>
+  
+  <g stroke="#111111" stroke-width="2" fill="#ffffff" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="1075" cy="464.2" r="13" />
+    <line x1="1075" y1="477.2" x2="1075" y2="506.2" />
+    <line x1="1052" y1="488.2" x2="1098" y2="488.2" />
+    <line x1="1075" y1="506.2" x2="1058" y2="530.2" />
+    <line x1="1075" y1="506.2" x2="1092" y2="530.2" />
+  </g>
+  <text x="1075" y="548.2" text-anchor="middle" font-family="'Segoe UI', 'Arial', sans-serif" font-size="14" fill="#1f2937">Thu ngân</text>
+  
+  <g stroke="#111111" stroke-width="2" fill="#ffffff" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="1075" cy="615.4" r="13" />
+    <line x1="1075" y1="628.4" x2="1075" y2="657.4" />
+    <line x1="1052" y1="639.4" x2="1098" y2="639.4" />
+    <line x1="1075" y1="657.4" x2="1058" y2="681.4" />
+    <line x1="1075" y1="657.4" x2="1092" y2="681.4" />
+  </g>
+  <text x="1075" y="699.4" text-anchor="middle" font-family="'Segoe UI', 'Arial', sans-serif" font-size="14" fill="#1f2937">Nhà thuốc</text>
+  
+  <g stroke="#111111" stroke-width="2" fill="#ffffff" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="1075" cy="755.8" r="13" />
+    <line x1="1075" y1="768.8" x2="1075" y2="797.8" />
+    <line x1="1052" y1="779.8" x2="1098" y2="779.8" />
+    <line x1="1075" y1="797.8" x2="1058" y2="821.8" />
+    <line x1="1075" y1="797.8" x2="1092" y2="821.8" />
+  </g>
+  <text x="1075" y="839.8" text-anchor="middle" font-family="'Segoe UI', 'Arial', sans-serif" font-size="14" fill="#1f2937">Quản trị viên</text>
+</svg>

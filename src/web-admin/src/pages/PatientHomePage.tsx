@@ -52,7 +52,6 @@ import { CompleteProfileModal } from '../components/CompleteProfileModal';
 import { RequireLoginModal } from '../components/RequireLoginModal';
 import { PatientPortalHeader } from '../components/PatientPortalHeader';
 import { PatientPortalFooter } from '../components/PatientPortalFooter';
-import { AIChatDrawer } from '../components/AIChatDrawer';
 import { DepartmentIcon } from '../components/DepartmentIcon';
 import { ServiceCardIcon, ServiceCardIconId } from '../components/ServiceCardIcon';
 import {
@@ -153,7 +152,6 @@ export const PatientHomePage: React.FC = () => {
   // Search omnibar & instant suggestions
   const [searchQuery, setSearchQuery] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
-  const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
   const [marqueeDismissed, setMarqueeDismissed] = useState(false);
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
@@ -873,10 +871,10 @@ export const PatientHomePage: React.FC = () => {
                 },
                 {
                   iconId: 'personal-care',
-                  title: 'Giúp việc cá nhân',
+                  title: 'Gói khám sức khỏe',
                   background: 'linear-gradient(135deg, #ffe4e6 0%, #ffedd5 100%)',
                   borderColor: '#fda4af',
-                  onClick: () => setAiDrawerOpen(true),
+                  onClick: () => navigate('/booking?mode=byPackage'),
                 },
                 {
                   iconId: 'health-cert',
@@ -1333,9 +1331,9 @@ export const PatientHomePage: React.FC = () => {
                     <button
                       type="button"
                       className="carousel-slide-btn"
-                      onClick={() => setAiDrawerOpen(true)}
+                      onClick={() => navigate('/guide')}
                     >
-                      <span>Trò chuyện cùng trợ lý y tế</span>
+                      <span>Hướng dẫn khám bệnh</span>
                       <ArrowRightOutlined />
                     </button>
                     <button
@@ -2916,8 +2914,7 @@ export const PatientHomePage: React.FC = () => {
         </div>
       </Modal>
 
-      {/* AI Drawer, Login, Profile */}
-      <AIChatDrawer open={aiDrawerOpen} onClose={() => setAiDrawerOpen(false)} />
+      {/* Login, Profile */}
       <RequireLoginModal
         open={requireLoginModalOpen}
         onCancel={() => setRequireLoginModalOpen(false)}

@@ -229,7 +229,10 @@ class _HomeViewState extends State<HomeView> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 2,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
@@ -240,19 +243,17 @@ class _HomeViewState extends State<HomeView> {
                         child: Text(
                           'GỢI Ý TÁI KHÁM 1 CHẠM',
                           style: GoogleFonts.inter(
-                            fontSize: 10,
+                            fontSize: 9.5,
                             fontWeight: FontWeight.bold,
                             color: const Color(0xFF0284C7),
                           ),
                         ),
                       ),
-                      if (dateStr.isNotEmpty) ...[
-                        const SizedBox(width: 6),
+                      if (dateStr.isNotEmpty)
                         Text(
                           dateStr,
-                          style: GoogleFonts.inter(fontSize: 11, color: const Color(0xFF64748B), fontWeight: FontWeight.w500),
+                          style: GoogleFonts.inter(fontSize: 10.5, color: const Color(0xFF64748B), fontWeight: FontWeight.w500),
                         ),
-                      ],
                     ],
                   ),
                   const SizedBox(height: 4),
@@ -283,7 +284,9 @@ class _HomeViewState extends State<HomeView> {
               style: ElevatedButton.styleFrom(
                 backgroundColor: const Color(0xFF0284C7),
                 foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                minimumSize: const Size(0, 38),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                 elevation: 0,
               ),
@@ -414,13 +417,9 @@ class _HomeViewState extends State<HomeView> {
         },
       },
       {
-        'title': 'Hỏi - đáp\n(Chatbot)',
-        'iconId': AppServiceIconId.chatbot,
-        'onTap': () {
-          ProfileGuard.check(context, onAllowed: () {
-            _showChatbotModal();
-          });
-        },
+        'title': 'Hỗ trợ &\nLiên hệ',
+        'iconId': AppServiceIconId.customerSupport,
+        'onTap': _showContactModal,
       },
     ];
 
@@ -952,88 +951,6 @@ class _HomeViewState extends State<HomeView> {
                 ),
                 child: const Text('ĐÓNG'),
               ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  void _showChatbotModal() {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.only(
-          left: 20,
-          right: 20,
-          top: 20,
-          bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFEFF6FF),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: const Icon(Icons.smart_toy_rounded, color: AppTheme.primary, size: 24),
-                ),
-                const SizedBox(width: 12),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Trợ lý AI Bệnh viện', style: GoogleFonts.sora(fontSize: 16, fontWeight: FontWeight.bold)),
-                    Text('Sẵn sàng giải đáp 24/7', style: GoogleFonts.inter(fontSize: 12, color: const Color(0xFF10B981))),
-                  ],
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF8FAFC),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
-              ),
-              child: Text(
-                'Xin chào! Tôi là Trợ lý AI Bệnh viện D-Medical. Bạn có câu hỏi nào về quy trình khám bệnh, bảng giá hoặc triệu chứng cần tư vấn?',
-                style: GoogleFonts.inter(fontSize: 13.5, color: const Color(0xFF334155), height: 1.4),
-              ),
-            ),
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    decoration: InputDecoration(
-                      hintText: 'Nhập câu hỏi của bạn...',
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                IconButton.filled(
-                  onPressed: () {
-                    Navigator.pop(ctx);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Câu hỏi đã được gửi đến Trợ lý AI')),
-                    );
-                  },
-                  icon: const Icon(Icons.send_rounded),
-                  style: IconButton.styleFrom(backgroundColor: AppTheme.primary),
-                ),
-              ],
             ),
           ],
         ),

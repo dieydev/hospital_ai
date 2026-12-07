@@ -7,13 +7,11 @@ import {
   Tag,
   Avatar,
   Spin,
-  Divider,
   Row,
   Col,
   Tabs,
   Upload,
   Select,
-  Progress,
   Alert,
 } from 'antd';
 import {
@@ -126,8 +124,8 @@ export const AIAssistantPage: React.FC = () => {
   >([
     {
       sender: 'ai',
-      text: 'Xin chào Bác sĩ! Tôi là Trợ lý Y tế Lâm sàng Hospital AI.\n\nTôi sẵn sàng hỗ trợ tra cứu phác đồ điều trị Bộ Y tế, đối chiếu dược thư, gợi ý mã bệnh ICD-10 và tóm tắt diễn biến ca bệnh. Mọi dữ liệu lâm sàng nhập vào đều được tự động khử danh tính (De-identified) theo chuẩn HIPAA.',
-      time: '08:00',
+      text: 'Xin chào Cán bộ Y tế! Tôi là Trợ lý Y tế Lâm sàng (CDSS) hỗ trợ chuyên môn cho đội ngũ y tế Bệnh viện Hospital AI.\n\nTôi hỗ trợ tra cứu phác đồ Bộ Y Tế, gợi ý chẩn đoán phân biệt ICD-10 và rà soát an toàn dược lâm sàng trên dữ liệu ca bệnh thực tế đã được khử danh tính (PII/PHI). Mọi khuyến nghị chỉ mang tính chất tham khảo hỗ trợ chuyên môn.',
+      time: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
       piiSanitized: true,
     },
   ]);
@@ -160,18 +158,21 @@ export const AIAssistantPage: React.FC = () => {
           sender: 'ai',
           text: response.text,
           time: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
-          sources: response.sources || ['Bộ Y Tế Việt Nam', 'Hospital AI Medical Engine'],
-          piiSanitized: true,
+          sources: response.sources || ['Thông báo hệ thống'],
+          piiSanitized: response.piiSanitized,
         },
       ]);
+      if (response.success === false) {
+        showToast('Dịch vụ AI chưa phản hồi được câu hỏi này — xem chi tiết cảnh báo trong khung chat.', 'warning');
+      }
     } catch {
       setMessages((prev) => [
         ...prev,
         {
           sender: 'ai',
-          text: 'Hệ thống AI Lâm sàng đang xử lý ngoại tuyến: Bệnh nhân cần được kiểm tra sinh hiệu định kỳ và thăm khám thực thể toàn diện trước khi chỉ định y lệnh cuối cùng.',
+          text: 'Không thể kết nối tới dịch vụ AI Lâm sàng trên máy chủ. Hệ thống không tự sinh khuyến nghị điều trị khi thiếu mô hình phân tích.',
           time: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
-          sources: ['Hospital AI Fallback Engine'],
+          sources: ['Thông báo kết nối'],
         },
       ]);
     } finally {
@@ -181,39 +182,12 @@ export const AIAssistantPage: React.FC = () => {
 
   // ── TAB 2: AI VISION X-RAY & LAB ANALYSIS STATE ────────────────────────────
   const [imageModality, setImageModality] = useState<string>('CHEST_XRAY');
-  const [clinicalNote, setClinicalNote] = useState<string>('Ho đờm vàng 4 ngày, sốt nhẹ 38°C, đau tức ngực nhẹ khi hít sâu');
+  const [clinicalNote, setClinicalNote] = useState<string>('');
+  const [visionPatientAge, setVisionPatientAge] = useState<string>('');
+  const [visionPatientGender, setVisionPatientGender] = useState<string>('');
   const [imagePreview, setImagePreview] = useState<string>('');
   const [imageLoading, setImageLoading] = useState<boolean>(false);
   const [imageAnalysisResult, setImageAnalysisResult] = useState<any>(null);
-
-  // Ảnh demo có sẵn
-  const demoImages = [
-    {
-      name: 'X-Quang Ngực Thẳng (Chest X-Ray)',
-      modality: 'CHEST_XRAY',
-      note: 'Bệnh nhân nam 45 tuổi, sốt 38.2°C, ho đờm đục, nghe rales ẩm đáy phổi phải',
-      url: 'https://images.unsplash.com/photo-1516549655169-df83a0774514?auto=format&fit=crop&w=600&q=80',
-    },
-    {
-      name: 'X-Quang Gãy Xương Sườn (Bone Fracture)',
-      modality: 'BONE_XRAY',
-      note: 'Bệnh nhân bị ngã xe đập mạn sườn trái, đau chói khi thở, nghi gãy xương sườn',
-      url: 'https://images.unsplash.com/photo-1530497610245-94d3c16cda28?auto=format&fit=crop&w=600&q=80',
-    },
-    {
-      name: 'Phiếu Xét Nghiệm Hóa Sinh (Lab Test)',
-      modality: 'LAB_TEST',
-      note: 'Kiểm tra chức năng gan thận, đường huyết đói và men gan AST/ALT',
-      url: 'https://images.unsplash.com/photo-1579154204601-01588f351e67?auto=format&fit=crop&w=600&q=80',
-    },
-  ];
-
-  const handleSelectDemoImage = (demo: (typeof demoImages)[0]) => {
-    setImageModality(demo.modality);
-    setClinicalNote(demo.note);
-    setImagePreview(demo.url);
-    setImageAnalysisResult(null);
-  };
 
   const handleCustomImageUpload = (file: File) => {
     const reader = new FileReader();
@@ -222,28 +196,42 @@ export const AIAssistantPage: React.FC = () => {
       setImageAnalysisResult(null);
     };
     reader.readAsDataURL(file);
-    return false; // Chặn auto upload của AntD
+    return false;
   };
 
   const handleAnalyzeImage = async () => {
-    if (!imagePreview) {
-      showToast('Vui lòng chọn hoặc tải lên một hình ảnh cận lâm sàng!', 'warning');
+    if (!imagePreview || !imagePreview.startsWith('data:image/')) {
+      showToast('Vui lòng tải lên tệp hình ảnh cận lâm sàng thực tế (PNG, JPG, WEBP)!', 'warning');
       return;
     }
 
+    const parsedAge = Number(visionPatientAge);
     setImageLoading(true);
     try {
       const res = await geminiService.analyzeMedicalImage({
         imageBase64: imagePreview,
         modality: imageModality,
-        clinicalNote: clinicalNote,
-        patientAge: 42,
-        patientGender: 'Nam',
+        clinicalNote: clinicalNote.trim() || undefined,
+        patientAge: Number.isFinite(parsedAge) && parsedAge > 0 ? parsedAge : undefined,
+        patientGender: visionPatientGender || undefined,
       });
       setImageAnalysisResult(res);
       showToast('Phân tích hình ảnh y khoa hoàn tất!', 'success');
-    } catch {
-      showToast('Lỗi khi phân tích ảnh. Đã kích hoạt chẩn đoán ngoại tuyến.', 'warning');
+    } catch (err: any) {
+      const errBody = err?.response?.data;
+      if (errBody && (errBody.errorMessage || errBody.suspectedDiagnosis)) {
+        setImageAnalysisResult(errBody);
+      } else {
+        setImageAnalysisResult({
+          success: false,
+          severityLevel: 'INDETERMINATE',
+          suspectedDiagnosis: 'Chưa thể phân tích hình ảnh cận lâm sàng.',
+          errorMessage:
+            errBody?.message ||
+            'Dịch vụ AI Vision hiện chưa khả dụng (thiếu GEMINI_API_KEY hoặc mất kết nối). Hệ thống không tạo kết luận chẩn đoán giả định.',
+        });
+      }
+      showToast('Chưa thể phân tích ảnh bằng AI Vision — vui lòng đọc phim trực tiếp trên PACS.', 'warning');
     } finally {
       setImageLoading(false);
     }
@@ -255,6 +243,10 @@ export const AIAssistantPage: React.FC = () => {
     { medicineName: 'Omeprazole 20mg', dosage: '1 viên/ngày trước ăn sáng' },
     { medicineName: 'Aspirin 81mg', dosage: '1 viên/ngày sau ăn no' },
   ]);
+  const [newMedName, setNewMedName] = useState('');
+  const [newMedDosage, setNewMedDosage] = useState('');
+  const [ddiAllergies, setDdiAllergies] = useState('');
+  const [ddiConditions, setDdiConditions] = useState('');
   const [drugLoading, setDrugLoading] = useState(false);
   const [drugResult, setDrugResult] = useState<any>(null);
 
@@ -294,17 +286,21 @@ export const AIAssistantPage: React.FC = () => {
   ];
 
   const handleCheckDrugInteractions = async () => {
+    if (selectedMeds.length === 0) {
+      showToast('Vui lòng thêm ít nhất một thuốc cần kiểm tra!', 'warning');
+      return;
+    }
     setDrugLoading(true);
     try {
       const res = await geminiService.checkDrugInteractions({
         medicines: selectedMeds,
-        patientAllergies: 'Không có dị ứng thuốc đã biết',
-        patientConditions: 'Tăng huyết áp nhẹ, tiền sử dạ dày trào ngược',
+        patientAllergies: ddiAllergies.trim() || undefined,
+        patientConditions: ddiConditions.trim() || undefined,
       });
       setDrugResult(res);
-      showToast('Đã quét ma trận tương tác thuốc thành công!', 'success');
+      showToast('Đã rà soát an toàn tương tác thuốc hoàn tất!', 'success');
     } catch {
-      showToast('Lỗi khi kiểm tra tương tác thuốc.', 'error');
+      showToast('Lỗi khi kết nối dịch vụ kiểm tra tương tác thuốc.', 'error');
     } finally {
       setDrugLoading(false);
     }
@@ -323,17 +319,17 @@ export const AIAssistantPage: React.FC = () => {
         <div>
           <div className="flex items-center gap-2 mb-2">
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-white/20 text-white border border-white/30 backdrop-blur-md">
-              <ThunderboltOutlined className="text-amber-300" /> Clinical AI v3.0 Multi-Modal
+              <ThunderboltOutlined className="text-amber-300" /> Clinical AI CDSS — Dành riêng Đội ngũ Y tế
             </span>
             <Tag color="cyan" className="m-0 font-mono text-xs bg-white/20 text-white border-white/30">
-              HIPAA & NĐ 13/2023/NĐ-CP
+              Luật 91/2025/QH15 & HIPAA
             </Tag>
           </div>
           <Title level={2} style={{ color: '#ffffff', margin: 0, fontWeight: 700 }}>
             Trợ Lý Y Tế AI Lâm Sàng & Chẩn Đoán Hình Ảnh
           </Title>
-          <Paragraph style={{ color: '#e0f2fe', margin: '6px 0 0', maxWidth: 700, fontSize: 14 }}>
-            Hệ thống hỗ trợ ra quyết định lâm sàng (CDSS) tích hợp Trí tuệ Nhân tạo Google Gemini Vision: Đọc ảnh X-Quang, đối chiếu Dược thư Quốc gia, gợi ý mã bệnh ICD-10 và giám sát đơn thuốc an toàn.
+          <Paragraph style={{ color: '#e0f2fe', margin: '6px 0 0', maxWidth: 740, fontSize: 14 }}>
+            Công cụ hỗ trợ đội ngũ y tế tra cứu phác đồ Bộ Y Tế, gợi ý phân biệt ICD-10, đọc phim cận lâm sàng qua Google Gemini Vision và kiểm tra tương tác thuốc theo Dược thư Quốc gia (không thay thế quyết định chuyên môn của Bác sĩ).
           </Paragraph>
         </div>
       </div>
@@ -464,36 +460,20 @@ export const AIAssistantPage: React.FC = () => {
                       className="rounded-xl border border-sky-100"
                     >
                       <div className="mb-4">
-                        <Text strong className="block mb-1">Chọn Ca Mẫu Demo Y Khoa:</Text>
-                        <div className="flex flex-col gap-2">
-                          {demoImages.map((demo, dIdx) => (
-                            <Button
-                              key={dIdx}
-                              onClick={() => handleSelectDemoImage(demo)}
-                              className="text-left flex items-center justify-between rounded-lg h-10 border-sky-200 hover:border-sky-500"
-                            >
-                              <span className="font-medium text-xs truncate">{demo.name}</span>
-                              <Tag color="cyan">{demo.modality}</Tag>
-                            </Button>
-                          ))}
-                        </div>
-                      </div>
-
-                      <Divider style={{ margin: '14px 0' }} />
-
-                      <div className="mb-4">
-                        <Text strong className="block mb-1">Hoặc Tải File Ảnh Từ Máy Tính:</Text>
+                        <Text strong className="block mb-1">Tải File Ảnh Cận Lâm Sàng Thực Tế:</Text>
                         <Upload.Dragger
                           beforeUpload={handleCustomImageUpload}
                           showUploadList={false}
-                          accept="image/*"
+                          accept="image/png,image/jpeg,image/webp"
                           className="p-4 rounded-xl border-dashed border-sky-300"
                         >
                           <p className="ant-upload-drag-icon text-sky-600 text-3xl">
                             <UploadOutlined />
                           </p>
-                          <p className="ant-upload-text font-semibold text-sm">Nhấp hoặc kéo thả ảnh X-Quang / CT vào đây</p>
-                          <p className="ant-upload-hint text-xs text-slate-500">Hỗ trợ định dạng DICOM render, PNG, JPG, WEBP</p>
+                          <p className="ant-upload-text font-semibold text-sm">Nhấp hoặc kéo thả ảnh X-Quang / CT / Phiếu XN vào đây</p>
+                          <p className="ant-upload-hint text-xs text-slate-500">
+                            Chỉ phân tích ảnh Base64 thực tế (PNG, JPG, WEBP) — tuyệt đối không tạo kết quả giả khi chưa có ảnh
+                          </p>
                         </Upload.Dragger>
                       </div>
 
@@ -512,11 +492,40 @@ export const AIAssistantPage: React.FC = () => {
                         />
                       </div>
 
+                      <Row gutter={12} className="mb-4">
+                        <Col span={12}>
+                          <Text strong className="block mb-1 text-xs">Tuổi bệnh nhân (nếu có):</Text>
+                          <Input
+                            type="number"
+                            min={0}
+                            max={130}
+                            placeholder="Không bắt buộc"
+                            value={visionPatientAge}
+                            onChange={(e) => setVisionPatientAge(e.target.value)}
+                          />
+                        </Col>
+                        <Col span={12}>
+                          <Text strong className="block mb-1 text-xs">Giới tính (nếu có):</Text>
+                          <Select
+                            allowClear
+                            placeholder="Không cung cấp"
+                            value={visionPatientGender || undefined}
+                            onChange={(val) => setVisionPatientGender(val || '')}
+                            className="w-full"
+                            options={[
+                              { value: 'Nam', label: 'Nam' },
+                              { value: 'Nữ', label: 'Nữ' },
+                            ]}
+                          />
+                        </Col>
+                      </Row>
+
                       <div className="mb-4">
-                        <Text strong className="block mb-1">Ghi chú triệu chứng lâm sàng:</Text>
+                        <Text strong className="block mb-1">Ghi chú triệu chứng lâm sàng (sẽ tự khử PII):</Text>
                         <TextArea
                           value={clinicalNote}
                           onChange={(e) => setClinicalNote(e.target.value)}
+                          placeholder="Ví dụ: Ho kéo dài 5 ngày, sốt nhẹ về chiều, đau ngực trái khi hít sâu..."
                           rows={2}
                           className="rounded-lg"
                         />
@@ -531,7 +540,7 @@ export const AIAssistantPage: React.FC = () => {
                         loading={imageLoading}
                         className="rounded-xl bg-sky-600 hover:bg-sky-700 font-semibold h-11"
                       >
-                        Chẩn Đoán Bằng AI Gemini Vision
+                        Phân Tích Hình Ảnh Bằng AI Gemini Vision
                       </Button>
                     </Card>
                   </Col>
@@ -562,75 +571,99 @@ export const AIAssistantPage: React.FC = () => {
                       {imageLoading && (
                         <div className="py-12 text-center">
                           <Spin size="large" />
-                          <div className="mt-3 font-semibold text-sky-700">AI Gemini Vision đang bóc tách phân tích giải phẫu...</div>
-                          <div className="text-xs text-slate-500">Đối chiếu cấu trúc phế trường, mô mềm và xương theo chuẩn RSNA</div>
+                          <div className="mt-3 font-semibold text-sky-700">AI Gemini Vision đang phân tích hình ảnh y khoa...</div>
+                          <div className="text-xs text-slate-500">Đánh giá cấu trúc quan sát được và kiểm tra tính đầy đủ dữ liệu</div>
                         </div>
                       )}
 
                       {imageAnalysisResult && !imageLoading && (
                         <div className="space-y-4">
-                          {/* Chẩn đoán chính */}
+                          {imageAnalysisResult.success === false && (
+                            <Alert
+                              type="warning"
+                              showIcon
+                              message="Không thể phân tích hình ảnh bằng AI Vision"
+                              description={
+                                imageAnalysisResult.errorMessage ||
+                                imageAnalysisResult.limitations ||
+                                'Dịch vụ AI Vision chưa sẵn sàng. Hệ thống từ chối đưa ra nhận định giả định.'
+                              }
+                            />
+                          )}
+
+                          {/* Nhận định chính */}
                           <div className="p-4 rounded-xl bg-sky-50 border border-sky-200">
-                            <div className="flex justify-between items-start mb-1">
+                            <div className="flex justify-between items-start mb-1 gap-2 flex-wrap">
                               <span className="text-xs font-bold text-sky-800 uppercase tracking-wide">
-                                Chẩn đoán hình ảnh sơ bộ
+                                Nhận định hình ảnh sơ bộ ({imageAnalysisResult.modelUsed || 'Gemini Vision'})
                               </span>
-                              <Tag color="purple" className="font-mono font-bold">
-                                ICD-10: {imageAnalysisResult.suggestedICD10 || 'J18.9'}
-                              </Tag>
+                              {imageAnalysisResult.suggestedICD10 && (
+                                <Tag color="purple" className="font-mono font-bold">
+                                  ICD-10 tham khảo: {imageAnalysisResult.suggestedICD10}
+                                </Tag>
+                              )}
                             </div>
                             <div className="text-base font-bold text-slate-900">
                               {imageAnalysisResult.suspectedDiagnosis}
                             </div>
                           </div>
 
-                          {/* Điểm tin cậy & Độ nghiêm trọng */}
+                          {/* Mức độ nghiêm trọng & Căn cứ chất lượng ảnh */}
                           <Row gutter={12}>
-                            <Col span={12}>
-                              <div className="p-3 rounded-lg border border-slate-200 bg-white">
-                                <span className="text-xs text-slate-500 block mb-1">Mức độ nghiêm trọng:</span>
+                            <Col span={9}>
+                              <div className="p-3 rounded-lg border border-slate-200 bg-white h-full">
+                                <span className="text-xs text-slate-500 block mb-1">Mức độ ghi nhận:</span>
                                 <Tag
                                   color={
                                     imageAnalysisResult.severityLevel === 'CRITICAL' ? 'red' :
                                     imageAnalysisResult.severityLevel === 'SEVERE' ? 'orange' :
-                                    imageAnalysisResult.severityLevel === 'MODERATE' ? 'gold' : 'green'
+                                    imageAnalysisResult.severityLevel === 'MODERATE' ? 'gold' :
+                                    imageAnalysisResult.severityLevel === 'INDETERMINATE' ? 'default' : 'green'
                                   }
                                   className="font-bold text-xs"
                                 >
-                                  {imageAnalysisResult.severityLevel}
+                                  {imageAnalysisResult.severityLevel || 'INDETERMINATE'}
                                 </Tag>
                               </div>
                             </Col>
-                            <Col span={12}>
-                              <div className="p-3 rounded-lg border border-slate-200 bg-white">
-                                <span className="text-xs text-slate-500 block mb-1">Điểm tin cậy (Confidence):</span>
-                                <Progress
-                                  percent={imageAnalysisResult.confidenceScore || 88}
-                                  size="small"
-                                  strokeColor="#0284c7"
-                                />
+                            <Col span={15}>
+                              <div className="p-3 rounded-lg border border-slate-200 bg-white h-full">
+                                <span className="text-xs text-slate-500 block mb-1">Căn cứ & Chất lượng hình ảnh:</span>
+                                <div className="text-xs text-slate-800">
+                                  {imageAnalysisResult.confidenceBasis || 'Chỉ đánh giá định tính theo vùng quan sát trên ảnh đầu vào.'}
+                                </div>
                               </div>
                             </Col>
                           </Row>
 
                           {/* Mô tả tổn thương */}
-                          <div>
-                            <Text strong className="block mb-1 text-sky-900">Mô tả tổn thương (Findings):</Text>
-                            <ul className="list-disc pl-5 space-y-1 text-xs text-slate-700">
-                              {imageAnalysisResult.findings?.map((f: string, fIdx: number) => (
-                                <li key={fIdx}>{f}</li>
-                              ))}
-                            </ul>
-                          </div>
+                          {Array.isArray(imageAnalysisResult.findings) && imageAnalysisResult.findings.length > 0 && (
+                            <div>
+                              <Text strong className="block mb-1 text-sky-900">Mô tả đặc điểm quan sát được (Findings):</Text>
+                              <ul className="list-disc pl-5 space-y-1 text-xs text-slate-700">
+                                {imageAnalysisResult.findings.map((f: string, fIdx: number) => (
+                                  <li key={fIdx}>{f}</li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
 
                           {/* Đề xuất tiếp theo */}
-                          <Alert
-                            message="Khuyến nghị xử trí cận lâm sàng:"
-                            description={imageAnalysisResult.recommendedNextSteps}
-                            type="info"
-                            showIcon
-                            className="text-xs"
-                          />
+                          {imageAnalysisResult.recommendedNextSteps && (
+                            <Alert
+                              message="Khuyến nghị đối chiếu lâm sàng:"
+                              description={imageAnalysisResult.recommendedNextSteps}
+                              type="info"
+                              showIcon
+                              className="text-xs"
+                            />
+                          )}
+
+                          {imageAnalysisResult.limitations && (
+                            <div className="text-[11px] text-slate-500">
+                              <strong>Giới hạn:</strong> {imageAnalysisResult.limitations}
+                            </div>
+                          )}
 
                           <div className="text-[11px] text-slate-400 italic">
                             * {imageAnalysisResult.disclaimers}
@@ -696,7 +729,55 @@ export const AIAssistantPage: React.FC = () => {
                     }
                     className="rounded-xl border border-sky-100"
                   >
-                    <div className="space-y-2 mb-4">
+                    <div className="space-y-3 mb-4">
+                      <Row gutter={12}>
+                        <Col xs={24} md={10}>
+                          <Input
+                            placeholder="Thêm tên thuốc / hoạt chất (ví dụ: Warfarin 5mg)"
+                            value={newMedName}
+                            onChange={(e) => setNewMedName(e.target.value)}
+                          />
+                        </Col>
+                        <Col xs={24} md={9}>
+                          <Input
+                            placeholder="Liều dùng (ví dụ: 1 viên/ngày)"
+                            value={newMedDosage}
+                            onChange={(e) => setNewMedDosage(e.target.value)}
+                          />
+                        </Col>
+                        <Col xs={24} md={5}>
+                          <Button
+                            block
+                            onClick={() => {
+                              if (!newMedName.trim()) return;
+                              setSelectedMeds([...selectedMeds, { medicineName: newMedName.trim(), dosage: newMedDosage.trim() || undefined }]);
+                              setNewMedName('');
+                              setNewMedDosage('');
+                              setDrugResult(null);
+                            }}
+                          >
+                            + Thêm thuốc
+                          </Button>
+                        </Col>
+                      </Row>
+
+                      <Row gutter={12}>
+                        <Col xs={24} md={12}>
+                          <Input
+                            placeholder="Tiền sử dị ứng thuốc (ví dụ: Penicillin, Aspirin)"
+                            value={ddiAllergies}
+                            onChange={(e) => setDdiAllergies(e.target.value)}
+                          />
+                        </Col>
+                        <Col xs={24} md={12}>
+                          <Input
+                            placeholder="Bệnh nền lâm sàng (ví dụ: Hen suyễn, Suy thận mạn, Loét dạ dày)"
+                            value={ddiConditions}
+                            onChange={(e) => setDdiConditions(e.target.value)}
+                          />
+                        </Col>
+                      </Row>
+
                       {selectedMeds.map((m, mIdx) => (
                         <div
                           key={mIdx}
@@ -704,7 +785,7 @@ export const AIAssistantPage: React.FC = () => {
                         >
                           <div>
                             <strong className="text-slate-900">{m.medicineName}</strong>
-                            <span className="text-xs text-slate-500 block">Liều: {m.dosage}</span>
+                            <span className="text-xs text-slate-500 block">Liều: {m.dosage || 'Chưa ghi rõ'}</span>
                           </div>
                           <Button
                             type="text"
@@ -720,6 +801,9 @@ export const AIAssistantPage: React.FC = () => {
 
                     {drugResult && (
                       <div className="mt-6 space-y-4 border-t pt-4">
+                        <div className="text-xs text-slate-500">
+                          <strong>Nguồn đối chiếu:</strong> {drugResult.modelUsed || 'Dược thư Quốc gia'}
+                        </div>
                         {/* Banner tổng quan */}
                         <div
                           className={`p-4 rounded-xl border flex items-center justify-between ${
@@ -760,13 +844,16 @@ export const AIAssistantPage: React.FC = () => {
                                 key={pIdx}
                                 className="p-4 rounded-xl border border-red-200 bg-red-50/30 space-y-2"
                               >
-                                <div className="flex justify-between items-center">
+                                <div className="flex justify-between items-center gap-2 flex-wrap">
                                   <span className="font-bold text-red-700 text-sm">
                                     {pair.drugA} ⟷ {pair.drugB}
                                   </span>
-                                  <Tag color={pair.severity === 'CONTRAINDICATED' ? 'red' : 'orange'}>
-                                    {pair.severity}
-                                  </Tag>
+                                  <div className="flex gap-1.5 items-center">
+                                    {pair.source && <Tag color="blue">{pair.source}</Tag>}
+                                    <Tag color={pair.severity === 'CONTRAINDICATED' ? 'red' : 'orange'}>
+                                      {pair.severity}
+                                    </Tag>
+                                  </div>
                                 </div>
                                 <div className="text-xs text-slate-800">
                                   <strong>Cơ chế dược lực:</strong> {pair.mechanism}

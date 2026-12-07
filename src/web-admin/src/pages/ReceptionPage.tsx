@@ -342,7 +342,7 @@ export const ReceptionPage: React.FC = () => {
       const [deptRes, queueRes, patientRes] = await Promise.all([
         queueService.getDepartments(),
         queueService.getTodayQueue(selectedDeptId),
-        patientService.getPatients(),
+        patientService.getPatients('', 1, 100),
       ]);
       setDepartments(deptRes);
       setQueueList(queueRes);

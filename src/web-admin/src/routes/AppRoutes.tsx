@@ -136,7 +136,13 @@ export const AppRoutes: React.FC = () => {
                   />
                   <Route
                     path="/ai-assistant"
-                    element={isAdmin || isDoctor ? <AIAssistantPage /> : <Navigate to="/dashboard" replace />}
+                    element={
+                      isAdmin || isDoctor || isNurse || isTriage || isPharmacy ? (
+                        <AIAssistantPage />
+                      ) : (
+                        <Navigate to="/dashboard" replace />
+                      )
+                    }
                   />
 
                   {/* Dược & Nhà thuốc BV: Admin, Nhà thuốc, Bác sĩ, Y tế */}

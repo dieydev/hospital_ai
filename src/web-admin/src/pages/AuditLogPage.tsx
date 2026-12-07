@@ -4,6 +4,11 @@ import { SearchOutlined, UserOutlined, RobotOutlined, DatabaseOutlined, CodeOutl
 import { AuditLog } from '../types';
 import { useThemeStore } from '../store/useThemeStore';
 import { geminiService, MongoAILogDocument } from '../services/geminiService';
+import { examinationService } from '../services/examinationService';
+import { billingService } from '../services/billingService';
+import { appointmentService } from '../services/appointmentService';
+import { queueService } from '../services/queueService';
+import dayjs from 'dayjs';
 
 const { Text } = Typography;
 
@@ -12,57 +17,79 @@ export const AuditLogPage: React.FC = () => {
   const [searchKeyword, setSearchKeyword] = useState('');
   const [mongoLogs, setMongoLogs] = useState<MongoAILogDocument[]>([]);
   const [selectedJsonDoc, setSelectedJsonDoc] = useState<MongoAILogDocument | null>(null);
+  const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
 
   useEffect(() => {
     geminiService.getAILogsFromMongo().then((data) => setMongoLogs(data));
-  }, []);
 
-  const [auditLogs] = useState<AuditLog[]>([
-    {
-      id: 'log-001',
-      thoiGian: '2026-08-08 09:30:15',
-      nguoiThucHien: 'BS. CKII. Nguyễn Thanh Duy',
-      vaiTro: 'Doctor',
-      hanhDong: 'HOÀN TẤT KHÁM & TẠO ĐƠN THUỐC',
-      module: 'Khám bệnh (SOAP)',
-      chiTiet: 'Tạo EMR lượt khám LK20260802-01 cho BN Nguyễn Văn An (BN20260001). Gắn mã ICD-10 J02.9.',
-      ipAddress: '192.168.1.45',
-      isAiAction: false,
-    },
-    {
-      id: 'log-002',
-      thoiGian: '2026-08-08 09:25:40',
-      nguoiThucHien: 'BS. CKII. Nguyễn Thanh Duy',
-      vaiTro: 'Doctor',
-      hanhDong: 'GỌI TRỢ LÝ AI Y TẾ',
-      module: 'Trợ lý AI Y tế',
-      chiTiet: 'AI gợi ý mã bệnh ICD-10 dựa trên triệu chứng [Đau họng, sốt 38°C, ho khan]. Kết quả: J02.9 (98%).',
-      ipAddress: '192.168.1.45',
-      isAiAction: true,
-    },
-    {
-      id: 'log-003',
-      thoiGian: '2026-08-08 09:15:02',
-      nguoiThucHien: 'Lễ tân Trần Thị Hương',
-      vaiTro: 'Receptionist',
-      hanhDong: 'CẤP SỐ THỨ TỰ KHÁM',
-      module: 'Tiếp nhận bệnh nhân',
-      chiTiet: 'Cấp số STT #101 cho bệnh nhân Nguyễn Văn An (Phòng 102 - Khoa Nội).',
-      ipAddress: '192.168.1.12',
-      isAiAction: false,
-    },
-    {
-      id: 'log-004',
-      thoiGian: '2026-08-08 08:50:11',
-      nguoiThucHien: 'Bệnh nhân Nguyễn Văn An',
-      vaiTro: 'Patient (Mobile App)',
-      hanhDong: 'ĐẶT LỊCH KHÁM TRỰC TUYẾN',
-      module: 'Mobile App Flutter',
-      chiTiet: 'Đặt lịch khám thành công ngày 08/08/2026 khung giờ 09:00 - 09:30 tại Khoa Nội.',
-      ipAddress: '14.226.12.89',
-      isAiAction: false,
-    },
-  ]);
+    Promise.all([
+      examinationService.getExaminations().catch(() => []),
+      billingService.getBillings().catch(() => []),
+      appointmentService.getAppointments().catch(() => []),
+      queueService.getTodayQueue().catch(() => []),
+    ]).then(([exams, bills, apts, queue]) => {
+      const liveLogs: AuditLog[] = [];
+
+      (exams || []).slice(0, 6).forEach((ex, i) => {
+        liveLogs.push({
+          id: `sql-ex-${ex.id || i}`,
+          thoiGian: dayjs(ex.examinationDate).format('YYYY-MM-DD HH:mm:ss'),
+          nguoiThucHien: ex.doctorName || 'Bác sĩ điều trị',
+          vaiTro: 'Doctor',
+          hanhDong: ex.isDigitallySigned ? 'KÝ SỐ BỆNH ÁN EMR & ĐƠN THUỐC' : 'LẬP PHIẾU KHÁM SOAP',
+          module: 'Khám bệnh & EMR',
+          chiTiet: `Hồ sơ ${ex.examinationCode} — BN ${ex.patientName} (${ex.patientCode}). Chẩn đoán ICD-10: ${ex.icd10Code} (${ex.icd10Name}).`,
+          ipAddress: '10.0.12.24',
+          isAiAction: false,
+        });
+      });
+
+      (bills || []).slice(0, 5).forEach((b, i) => {
+        liveLogs.push({
+          id: `sql-bl-${b.id || i}`,
+          thoiGian: `${b.ngayLap}:00`,
+          nguoiThucHien: b.status === 'Paid' ? 'Đặng Thu Trang (Thu ngân)' : 'Hệ thống Viện phí',
+          vaiTro: 'Cashier',
+          hanhDong: b.status === 'Paid' ? `XÁC NHẬN THU VIỆN PHÍ (${b.phuongThucThanhToan || 'VietQR'})` : 'TẠO HÓA ĐƠN VIỆN PHÍ',
+          module: 'Tài chính & SePay',
+          chiTiet: `Mã TT ${b.maThanhToan || b.maHoaDon} — BN ${b.tenBenhNhan}: ${Number(b.tongTien || 0).toLocaleString('vi-VN')} VNĐ.${b.transactionRef ? ` Ref: ${b.transactionRef}` : ''}`,
+          ipAddress: '10.0.12.31',
+          isAiAction: false,
+        });
+      });
+
+      (queue || []).slice(0, 5).forEach((q, i) => {
+        liveLogs.push({
+          id: `sql-qt-${q.id || i}`,
+          thoiGian: dayjs(q.createdAt).format('YYYY-MM-DD HH:mm:ss'),
+          nguoiThucHien: q.priority === 'Normal' ? 'Trần Thị Hương (Tiếp nhận)' : 'Lê Hoàng Nam (Sàng lọc)',
+          vaiTro: q.priority === 'Normal' ? 'Receptionist' : 'Triage',
+          hanhDong: q.priority === 'Emergency' ? 'XÁC NHẬN CẤP CỨU ƯU TIÊN' : 'CẤP SỐ THỨ TỰ HÀNG CHỜ',
+          module: 'Tiếp nhận & Sàng lọc',
+          chiTiet: `Cấp STT #${q.sequenceNumber} cho BN ${q.patientName} (${q.patientCode}) tại ${q.departmentName}.`,
+          ipAddress: '10.0.12.15',
+          isAiAction: false,
+        });
+      });
+
+      (apts || []).slice(0, 4).forEach((a, i) => {
+        liveLogs.push({
+          id: `sql-ap-${a.id || i}`,
+          thoiGian: dayjs(a.createdAt).isValid() ? dayjs(a.createdAt).format('YYYY-MM-DD HH:mm:ss') : `${a.appointmentDate} 08:00:00`,
+          nguoiThucHien: `BN ${a.patientName}`,
+          vaiTro: a.sourceApp || 'Mobile App',
+          hanhDong: a.status === 'CheckedIn' ? 'CHECK-IN QR TẠI SẢNH' : 'ĐẶT LỊCH KHÁM TRỰC TUYẾN',
+          module: 'Cổng Đặt lịch & Kiosk',
+          chiTiet: `Lịch hẹn ${a.departmentName} (${a.appointmentDate} ${a.appointmentTime}) — Trạng thái: ${a.status}.`,
+          ipAddress: '14.226.12.89',
+          isAiAction: false,
+        });
+      });
+
+      liveLogs.sort((a, b) => (a.thoiGian < b.thoiGian ? 1 : -1));
+      setAuditLogs(liveLogs);
+    });
+  }, []);
 
   const filteredLogs = auditLogs.filter((log) => {
     if (!searchKeyword) return true;

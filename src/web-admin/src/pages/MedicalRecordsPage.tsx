@@ -167,7 +167,7 @@ export const MedicalRecordsPage: React.FC = () => {
   const loadInitialData = async () => {
     try {
       const [patientRes, examRes] = await Promise.all([
-        patientService.getPatients(),
+        patientService.getPatients('', 1, 100),
         examinationService.getExaminations(),
       ]);
 

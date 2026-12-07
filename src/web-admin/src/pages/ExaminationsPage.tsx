@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
+import { useLocation } from 'react-router-dom';
 import { geminiService, ICD10SuggestionItem } from '../services/geminiService';
 import { QRCodeSVG } from 'qrcode.react';
 import '../styles/prescriptionPrint.css';
@@ -281,6 +282,7 @@ const ICD10_CATALOG: ICD10OptionItem[] = [
 ];
 
 export const ExaminationsPage: React.FC = () => {
+  const location = useLocation();
   const { isDarkMode } = useThemeStore();
   const { user } = useAuthStore();
 
@@ -326,7 +328,13 @@ export const ExaminationsPage: React.FC = () => {
   // CLS Return / Re-enter queue state (Mắt xích 6: Quét QR quay lại đọc kết quả CLS)
   const [isClsReturnModalOpen, setIsClsReturnModalOpen] = useState(false);
   const [clsReturnInputCode, setClsReturnInputCode] = useState('');
-  const [clsFilterTab, setClsFilterTab] = useState<'all' | 'new' | 'cls'>('all');
+  const [clsFilterTab, setClsFilterTab] = useState<'all' | 'new' | 'cls'>(
+    location.pathname === '/cls-pacs' ? 'cls' : 'all'
+  );
+
+  useEffect(() => {
+    setClsFilterTab(location.pathname === '/cls-pacs' ? 'cls' : 'all');
+  }, [location.pathname]);
 
   // Prescriptions & Services lists in Modal
   const [prescriptions, setPrescriptions] = useState<PrescriptionDetailItem[]>([
@@ -410,7 +418,7 @@ export const ExaminationsPage: React.FC = () => {
     try {
       const [examRes, patientRes, queueRes] = await Promise.all([
         examinationService.getExaminations(searchText),
-        patientService.getPatients(),
+        patientService.getPatients('', 1, 100),
         queueService.getTodayQueue(), // Bỏ mock department, load hàng chờ theo thực tế
       ]);
       setExaminations(examRes);
@@ -471,13 +479,13 @@ export const ExaminationsPage: React.FC = () => {
         patientCode: patient?.maBenhNhan,
       });
       setAiSuggestions(suggestions);
-      showToast('Trợ lý AI Y tế Lâm sàng đã phân tích và đề xuất mã ICD-10!', 'success');
-    } catch {
-      setAiSuggestions([
-        { code: 'J02.9', name: 'Viêm họng cấp tính, không đặc hiệu', match: '98% Phù hợp', category: 'CHÍNH', rationale: 'Đau rát họng, niêm mạc sung huyết' },
-        { code: 'J03.9', name: 'Viêm amydal cấp tính, không đặc hiệu', match: '85% Phù hợp', category: 'PHÂN_BIỆT', rationale: 'Cần khám hạch cổ và amidan phì đại' },
-        { code: 'J06.9', name: 'Nhiễm trùng đường hô hấp trên cấp tính', match: '72% Phù hợp', category: 'PHÂN_BIỆT', rationale: 'Kèm sốt nhẹ và chảy dịch mũi' },
-      ]);
+      showToast('Trợ lý AI Y tế Lâm sàng đã phân tích và đề xuất mã ICD-10 tham khảo!', 'success');
+    } catch (err: any) {
+      setAiSuggestions([]);
+      showToast(
+        err?.message || 'Chưa kết nối được dịch vụ AI gợi ý ICD-10. Bác sĩ vui lòng chọn trực tiếp từ danh mục ICD-10 chuẩn Bộ Y Tế.',
+        'warning'
+      );
     } finally {
       setAiLoading(false);
     }

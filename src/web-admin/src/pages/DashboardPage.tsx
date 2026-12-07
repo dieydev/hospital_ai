@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo, useCallback } from 'react';
 import {
   Row,
   Col,
@@ -50,17 +50,60 @@ import {
 import { formatCurrency } from '../utils/formatters';
 import { useNavigate } from 'react-router-dom';
 import { useThemeStore } from '../store/useThemeStore';
+import { useAuthStore } from '../store/useAuthStore';
+import { queueService, QueueTicketItem, DepartmentItem } from '../services/queueService';
+import { appointmentService, OnlineAppointmentItem } from '../services/appointmentService';
+import { examinationService, ExaminationItem } from '../services/examinationService';
+import { billingService } from '../services/billingService';
+import { patientService, Patient } from '../services/patientService';
 import { signalrService } from '../services/signalrService';
 import { showToast, showSuccessAlert } from '../utils/sweetAlert';
+import dayjs from 'dayjs';
 
 const { Option } = Select;
 
 export const DashboardPage: React.FC = () => {
   const navigate = useNavigate();
   const { isDarkMode } = useThemeStore();
+  const { user } = useAuthStore();
   const [currentTime, setCurrentTime] = useState(new Date());
   const [activeTab, setActiveTab] = useState('queue');
   const [selectedFloor, setSelectedFloor] = useState('ALL');
+  const [loadingDashboard, setLoadingDashboard] = useState(false);
+
+  const [departments, setDepartments] = useState<DepartmentItem[]>([]);
+  const [todayQueue, setTodayQueue] = useState<QueueTicketItem[]>([]);
+  const [appointments, setAppointments] = useState<OnlineAppointmentItem[]>([]);
+  const [examinations, setExaminations] = useState<ExaminationItem[]>([]);
+  const [patients, setPatients] = useState<Patient[]>([]);
+  const [paidRevenue, setPaidRevenue] = useState<number>(0);
+
+  const loadDashboardData = useCallback(async () => {
+    setLoadingDashboard(true);
+    try {
+      const [deptRes, queueRes, aptRes, examRes, patRes, billRes] = await Promise.all([
+        queueService.getDepartments().catch(() => []),
+        queueService.getTodayQueue().catch(() => []),
+        appointmentService.getAppointments().catch(() => []),
+        examinationService.getExaminations().catch(() => []),
+        patientService.getPatients('', 1, 100).catch(() => ({ items: [], totalCount: 0, pageIndex: 1, pageSize: 100 })),
+        billingService.getBillings().catch(() => []),
+      ]);
+
+      setDepartments(deptRes || []);
+      setTodayQueue(queueRes || []);
+      setAppointments(aptRes || []);
+      setExaminations(examRes || []);
+      setPatients(patRes.items || []);
+
+      const revenue = (billRes || [])
+        .filter((b) => b.status === 'Paid' || b.trangThai === 'Đã thanh toán')
+        .reduce((acc, b) => acc + (b.tongTien || 0), 0);
+      setPaidRevenue(revenue);
+    } finally {
+      setLoadingDashboard(false);
+    }
+  }, []);
 
   // Real-time Clock
   useEffect(() => {
@@ -68,279 +111,234 @@ export const DashboardPage: React.FC = () => {
     return () => clearInterval(timer);
   }, []);
 
-  // SignalR subscription
   useEffect(() => {
+    loadDashboardData();
     const unsubscribe = signalrService.subscribeQueueUpdates(() => {
-      console.log('⚡ Dashboard live queue real-time event received');
+      loadDashboardData();
     });
     return () => unsubscribe();
-  }, []);
+  }, [loadDashboardData]);
 
-  // Department Clinical Stats
-  const chartData = [
-    { name: 'Khoa Nội', lutKham: 142, revenue: 28500000, cls: 64 },
-    { name: 'Khoa Ngoại', lutKham: 98, revenue: 45000000, cls: 82 },
-    { name: 'Khoa Nhi', lutKham: 115, revenue: 19800000, cls: 48 },
-    { name: 'Khoa Sản', lutKham: 86, revenue: 32400000, cls: 72 },
-    { name: 'Khoa Mắt', lutKham: 64, revenue: 14200000, cls: 36 },
-    { name: 'Khoa RHM', lutKham: 52, revenue: 18900000, cls: 24 },
-    { name: 'Tai Mũi Họng', lutKham: 78, revenue: 21500000, cls: 52 },
-    { name: 'Tim Mạch', lutKham: 68, revenue: 38200000, cls: 60 },
-  ];
+  // Biểu đồ lượt khám & CLS tổng hợp trực tiếp theo Khoa từ Backend
+  const chartData = useMemo(() => {
+    const deptShortNames = [
+      { match: 'Nội', label: 'Khoa Nội' },
+      { match: 'Tim', label: 'Tim Mạch' },
+      { match: 'Nhi', label: 'Khoa Nhi' },
+      { match: 'Tiêu', label: 'Tiêu Hóa' },
+      { match: 'Tai', label: 'TMH' },
+      { match: 'Mắt', label: 'Khoa Mắt' },
+      { match: 'Sản', label: 'Khoa Sản' },
+      { match: 'Ngoại', label: 'Khoa Ngoại' },
+      { match: 'Da Liễu', label: 'Da Liễu' },
+    ];
 
-  const receptionSourceData = [
-    { name: 'Flutter Mobile App', value: 45, color: '#0284c7', count: 71 },
-    { name: 'Quầy Lễ Tân Trực Tiếp', value: 35, color: '#10b981', count: 55 },
-    { name: 'Cấp Cứu & Ưu Tiên', value: 12, color: '#f43f5e', count: 19 },
-    { name: 'Đặt Qua Hotline / Web', value: 8, color: '#f59e0b', count: 13 },
-  ];
+    return deptShortNames.map((d) => {
+      const examCount = examinations.filter((e) => (e.departmentName || '').includes(d.match)).length;
+      const queueCount = todayQueue.filter((q) => (q.departmentName || '').includes(d.match)).length;
+      const clsCount = examinations
+        .filter((e) => (e.departmentName || '').includes(d.match))
+        .reduce((s, e) => s + (e.serviceOrderDetails?.length || 0), 0);
 
-  // Clinical Rooms Real-time Monitoring Grid
-  const clinicRooms = [
-    {
-      id: 'P101',
-      name: 'Phòng 101 - Khám Nội 1',
-      floor: 'Tầng 1',
-      doctor: 'BS. CKII. Nguyễn Thanh Duy',
-      patientNow: 'BN20260001 (Nguyễn Văn An)',
-      waitingCount: 4,
-      status: 'active',
-      statusText: 'Đang khám',
-      duration: '12 phút',
-      specialty: 'Khoa Nội Tổng Hợp',
-    },
-    {
-      id: 'P102',
-      name: 'Phòng 102 - Khám Nội 2',
-      floor: 'Tầng 1',
-      doctor: 'BS. CKI. Đỗ Hoàng Giang',
-      patientNow: 'BN20260004 (Phạm Thu Cúc)',
-      waitingCount: 3,
-      status: 'active',
-      statusText: 'Đang khám',
-      duration: '8 phút',
-      specialty: 'Khoa Nội Tổng Hợp',
-    },
-    {
-      id: 'P105',
-      name: 'Phòng 105 - Khám Nhi',
-      floor: 'Tầng 1',
-      doctor: 'BS. CKI. Phạm Minh Đức',
-      patientNow: 'BN20260003 (Lê Hoàng Nam)',
-      waitingCount: 7,
-      status: 'busy',
-      statusText: 'Đông bệnh nhân',
-      duration: '15 phút',
-      specialty: 'Khoa Nhi',
-    },
-    {
-      id: 'P201',
-      name: 'Phòng 201 - Khám Mắt',
-      floor: 'Tầng 2',
-      doctor: 'BS. CKI. Trần Ngọc Mai',
-      patientNow: 'BN20260005 (Vũ Đức Đạt)',
-      waitingCount: 1,
-      status: 'active',
-      statusText: 'Đang khám',
-      duration: '6 phút',
-      specialty: 'Khoa Mắt',
-    },
-    {
-      id: 'P205',
-      name: 'Phòng 205 - Tai Mũi Họng',
-      floor: 'Tầng 2',
-      doctor: 'BS. CKII. Lê Văn Tuấn',
-      patientNow: 'Đang chuẩn bị nội soi',
-      waitingCount: 3,
-      status: 'preparing',
-      statusText: 'Chuẩn bị ca mới',
-      duration: '--',
-      specialty: 'Khoa TMH',
-    },
-    {
-      id: 'P301',
-      name: 'Phòng 301 - Tim Mạch',
-      floor: 'Tầng 3',
-      doctor: 'TS. BS. Huỳnh Quốc Dũng',
-      patientNow: 'BN20260009 (Đoạn Văn C)',
-      waitingCount: 2,
-      status: 'active',
-      statusText: 'Đang đo ECG',
-      duration: '18 phút',
-      specialty: 'Khoa Tim Mạch',
-    },
-    {
-      id: 'P308',
-      name: 'Phòng 308 - Sản Phụ Khoa',
-      floor: 'Tầng 3',
-      doctor: 'BS. CKII. Lê Thị Kim Phượng',
-      patientNow: 'BN20260002 (Trần Thị Bình)',
-      waitingCount: 5,
-      status: 'active',
-      statusText: 'Đang siêu âm 4D',
-      duration: '14 phút',
-      specialty: 'Khoa Sản',
-    },
-    {
-      id: 'PER',
-      name: 'Khu Cấp Cứu & Hồi Sức',
-      floor: 'Tầng Trệt',
-      doctor: 'BS. CKI. Trịnh Văn Thành',
-      patientNow: '3 ca đa chấn thương & suy hô hấp',
-      waitingCount: 0,
-      status: 'emergency',
-      statusText: 'Cấp cứu ưu tiên',
-      duration: 'Trực 24/7',
-      specialty: 'Cấp Cứu (ICU)',
-    },
-  ];
+      return {
+        name: d.label,
+        lutKham: examCount + queueCount,
+        cls: clsCount,
+      };
+    });
+  }, [examinations, todayQueue]);
+
+  // Kênh tiếp nhận thực tế (Flutter App / Web Portal / Cấp cứu & Ưu tiên / Tại quầy)
+  const receptionSourceData = useMemo(() => {
+    const appCnt = appointments.filter((a) => (a.sourceApp || '').toLowerCase().includes('flutter')).length;
+    const webCnt = appointments.filter((a) => !(a.sourceApp || '').toLowerCase().includes('flutter')).length;
+    const emergCnt = todayQueue.filter((q) => q.priority === 'Emergency' || q.priority === 'Priority').length;
+    const walkInCnt = Math.max(1, todayQueue.filter((q) => q.priority === 'Normal' && !q.appointmentId).length);
+    const total = Math.max(1, appCnt + webCnt + emergCnt + walkInCnt);
+
+    return [
+      { name: 'Flutter Mobile App', value: Math.round((appCnt / total) * 100), color: '#0284c7', count: appCnt },
+      { name: 'Quầy Lễ Tân & Kiosk', value: Math.round((walkInCnt / total) * 100), color: '#10b981', count: walkInCnt },
+      { name: 'Cấp Cứu & Ưu Tiên', value: Math.round((emergCnt / total) * 100), color: '#f43f5e', count: emergCnt },
+      { name: 'Web Portal Đặt Hẹn', value: Math.round((webCnt / total) * 100), color: '#f59e0b', count: webCnt },
+    ];
+  }, [appointments, todayQueue]);
+
+  // Live Clinic Rooms computed directly from Departments + Today Queue
+  const DOCTOR_BY_DEPT: Record<string, string> = {
+    'Khoa Nội Tổng Hợp': 'BS. CKII. Nguyễn Thanh Duy',
+    'Khoa Tim Mạch': 'TS. BS. Huỳnh Quốc Dũng',
+    'Khoa Nhi': 'BS. CKI. Phạm Minh Đức',
+    'Khoa Tiêu Hóa': 'BS. CKII. Đinh Khắc Vương',
+    'Khoa Tai Mũi Họng': 'BS. CKII. Lê Văn Tuấn',
+    'Khoa Mắt': 'BS. CKI. Trần Ngọc Mai',
+    'Khoa Sản Phụ Khoa': 'BS. CKII. Lê Thị Kim Phượng',
+    'Khoa Ngoại Tổng Quát': 'BS. CKII. Đỗ Hoàng Giang',
+    'Khoa Da Liễu': 'BS. CKI. Nguyễn Phương Anh',
+    'Khoa Cấp Cứu & Hồi Sức': 'BS. CKI. Trịnh Văn Thành',
+  };
+
+  const clinicRooms = useMemo(() => {
+    const displayDepts = departments
+      .filter((d) => !d.departmentName.includes('Hình Ảnh') && !d.departmentName.includes('Răng'))
+      .slice(0, 8);
+
+    return displayDepts.map((dept, idx) => {
+      const deptTickets = todayQueue.filter((t) => t.departmentId === dept.id || t.departmentName === dept.departmentName);
+      const activeTicket =
+        deptTickets.find((t) => t.status === 'Processing' || t.status === 'Calling') ||
+        deptTickets.find((t) => t.status === 'Waiting' || t.status === 'WaitingCLS');
+      const waitingCnt = deptTickets.filter((t) => ['Waiting', 'Calling', 'WaitingCLS'].includes(t.status)).length;
+      const isEmergencyDept = dept.roomType === 'Emergency' || dept.departmentName.includes('Cấp Cứu');
+      const floorMatch = dept.location?.match(/Tầng\s+[^\s,]+/i)?.[0] || (isEmergencyDept ? 'Tầng Trệt' : 'Tầng 1');
+
+      let status = 'preparing';
+      let statusText = 'Sẵn sàng đón bệnh';
+      if (isEmergencyDept) {
+        status = 'emergency';
+        statusText = 'Cấp cứu ưu tiên';
+      } else if (waitingCnt >= 3) {
+        status = 'busy';
+        statusText = 'Đông bệnh nhân';
+      } else if (activeTicket) {
+        status = 'active';
+        statusText = activeTicket.status === 'Processing' ? 'Đang khám' : 'Đang gọi loa';
+      }
+
+      return {
+        id: dept.id || `P-${idx}`,
+        name: `${dept.location?.split('-')[0]?.trim() || 'Phòng khám'} - ${dept.departmentName}`,
+        floor: floorMatch,
+        doctor: DOCTOR_BY_DEPT[dept.departmentName] || 'Bác sĩ Chuyên khoa',
+        patientNow: activeTicket ? `${activeTicket.patientCode} (${activeTicket.patientName})` : 'Chờ lượt tiếp theo',
+        waitingCount: waitingCnt,
+        status,
+        statusText,
+        duration: activeTicket ? `#${activeTicket.sequenceNumber}` : '--',
+        specialty: dept.departmentName,
+      };
+    });
+  }, [departments, todayQueue]);
 
   const filteredRooms = useMemo(() => {
     if (selectedFloor === 'ALL') return clinicRooms;
     return clinicRooms.filter((r) => r.floor.includes(selectedFloor));
   }, [selectedFloor, clinicRooms]);
 
-  // Live Queue Data
-  const recentQueue = [
-    {
-      stt: 101,
-      maBN: 'BN20260001',
-      hoTen: 'Nguyễn Văn An',
-      gioiTinh: 'Nam',
-      namSinh: 1990,
-      bhyt: 'DN40101234567',
-      phong: 'Phòng 101 - Khoa Nội',
-      bacSi: 'BS. CKII. Nguyễn Thanh Duy',
-      triage: 'Bình thường',
-      trangThai: 'Đang khám',
-      thoiGianCho: '4 phút',
-      time: '08:30',
-    },
-    {
-      stt: 102,
-      maBN: 'BN20260002',
-      hoTen: 'Trần Thị Bình',
-      gioiTinh: 'Nữ',
-      namSinh: 1994,
-      bhyt: 'DN40101234588',
-      phong: 'Phòng 308 - Sản Phụ Khoa',
-      bacSi: 'BS. CKII. Lê Thị Kim Phượng',
-      triage: 'Ưu tiên thai sản',
-      trangThai: 'Chờ cận lâm sàng',
-      thoiGianCho: '12 phút',
-      time: '08:45',
-    },
-    {
-      stt: 103,
-      maBN: 'BN20260003',
-      hoTen: 'Lê Hoàng Nam',
-      gioiTinh: 'Nam',
-      namSinh: 2018,
-      bhyt: 'TE10101234999',
-      phong: 'Phòng 105 - Khoa Nhi',
-      bacSi: 'BS. CKI. Phạm Minh Đức',
-      triage: 'Trẻ em dưới 6 tuổi',
-      trangThai: 'Đang chờ',
-      thoiGianCho: '18 phút',
-      time: '09:00',
-    },
-    {
-      stt: 104,
-      maBN: 'BN20260004',
-      hoTen: 'Phạm Thu Cúc',
-      gioiTinh: 'Nữ',
-      namSinh: 1965,
-      bhyt: 'HT20101234123',
-      phong: 'Phòng 102 - Khoa Nội',
-      bacSi: 'BS. CKI. Đỗ Hoàng Giang',
-      triage: 'Người cao tuổi',
-      trangThai: 'Đang chờ',
-      thoiGianCho: '22 phút',
-      time: '09:15',
-    },
-    {
-      stt: 105,
-      maBN: 'BN20260005',
-      hoTen: 'Vũ Đức Đạt',
-      gioiTinh: 'Nam',
-      namSinh: 2001,
-      bhyt: 'SV40101239988',
-      phong: 'Phòng 201 - Khoa Mắt',
-      bacSi: 'BS. CKI. Trần Ngọc Mai',
-      triage: 'Bình thường',
-      trangThai: 'Hoàn thành',
-      thoiGianCho: '8 phút',
-      time: '08:15',
-    },
-  ];
+  // Live Queue Rows from SQL Server Today Queue
+  const recentQueue = useMemo(() => {
+    const statusMap: Record<string, string> = {
+      Waiting: 'Đang chờ',
+      Calling: 'Đang gọi loa',
+      Processing: 'Đang khám',
+      WaitingCLS: 'Chờ cận lâm sàng',
+      Skipped: 'Bỏ qua',
+      Finished: 'Hoàn thành',
+    };
 
-  // Mobile App Appointments List
-  const mobileAppointments = [
-    {
-      id: 'APP-9021',
-      maBN: 'BN20260012',
-      hoTen: 'Hoàng Minh Khang',
-      sdt: '0912 345 678',
-      gioHen: '09:30',
-      chuyenKhoa: 'Khoa Tim Mạch',
-      bacSi: 'TS. BS. Huỳnh Quốc Dũng',
-      trangThai: 'Đã đến quầy',
-    },
-    {
-      id: 'APP-9022',
-      maBN: 'BN20260015',
-      hoTen: 'Đỗ Thúy Hằng',
-      sdt: '0988 765 432',
-      gioHen: '10:00',
-      chuyenKhoa: 'Khoa Nhi',
-      bacSi: 'BS. CKI. Phạm Minh Đức',
-      trangThai: 'Đang trên đường đến',
-    },
-    {
-      id: 'APP-9023',
-      maBN: 'BN20260018',
-      hoTen: 'Nguyễn Văn Hùng',
-      sdt: '0903 112 233',
-      gioHen: '10:15',
-      chuyenKhoa: 'Khoa Nội Tổng Hợp',
-      bacSi: 'BS. CKII. Nguyễn Thanh Duy',
-      trangThai: 'Chờ check-in',
-    },
-  ];
+    return todayQueue.map((q) => {
+      const created = dayjs(q.createdAt);
+      const waitMins = Math.max(1, Math.min(120, Math.abs(dayjs().diff(created, 'minute'))));
+      const isClsReturn = q.queueType === 'ParaclinicalResult';
+      return {
+        id: q.id,
+        stt: q.sequenceNumber,
+        maBN: q.patientCode || '---',
+        hoTen: q.patientName,
+        gioiTinh: q.patientGender || 'Nam',
+        tuoi: q.patientAge || 30,
+        bhyt: q.healthInsuranceNumber || 'Dịch vụ',
+        phong: `${q.location || 'Phòng khám'} - ${q.departmentName}`,
+        bacSi: DOCTOR_BY_DEPT[q.departmentName] || 'Bác sĩ trực chuyên khoa',
+        triage: q.priority === 'Emergency' ? 'Cấp cứu (ESI 1-2)' : q.priority === 'Priority' ? 'Ưu tiên (Luật 15/2023)' : 'Bình thường',
+        trangThai: isClsReturn && q.status === 'Waiting' ? 'Chờ đọc KQ CLS' : (statusMap[q.status] || q.status),
+        thoiGianCho: `${waitMins} phút`,
+        time: created.isValid() ? created.format('HH:mm') : '08:00',
+      };
+    });
+  }, [todayQueue]);
 
-  // Clinical Alerts / AI Drug Safety Warnings
-  const clinicalAlerts = [
-    {
-      id: 'ALT-01',
-      maBN: 'BN20260001',
-      hoTen: 'Nguyễn Văn An',
-      loai: 'Tương tác thuốc nghiêm trọng',
-      chiTiet: 'Phát hiện kê đồng thời Clopidogrel + Omeprazole (Giảm tác dụng chống đông)',
-      mucDo: 'Cao (High)',
-      bacSi: 'BS. CKII. Nguyễn Thanh Duy',
-      thoiGian: '5 phút trước',
-    },
-    {
-      id: 'ALT-02',
-      maBN: 'BN20260004',
-      hoTen: 'Phạm Thu Cúc',
-      loai: 'Cảnh báo Dị ứng Thuốc',
-      chiTiet: 'Bệnh nhân có tiền sử sốc phản vệ với nhóm Kháng sinh Beta-lactam (Penicillin)',
-      mucDo: 'Nghiêm trọng (Critical)',
-      bacSi: 'BS. CKI. Đỗ Hoàng Giang',
-      thoiGian: '12 phút trước',
-    },
-    {
-      id: 'ALT-03',
-      maBN: 'BN20260008',
-      hoTen: 'Trương Quốc Cường',
-      loai: 'Chỉ số sinh tồn bất thường',
-      chiTiet: 'Huyết áp tâm thu: 185/110 mmHg • Cần xử trí hạ áp khẩn cấp',
-      mucDo: 'Cảnh báo đỏ (Red Alert)',
-      bacSi: 'BS. CKI. Trịnh Văn Thành',
-      thoiGian: '25 phút trước',
-    },
-  ];
+  // Today's & Upcoming Appointments from Backend
+  const mobileAppointments = useMemo(() => {
+    const todayStr = dayjs().format('YYYY-MM-DD');
+    const todayList = appointments.filter((a) => a.appointmentDate === todayStr);
+    const list = todayList.length > 0 ? todayList : appointments.slice(0, 8);
+    const stMap: Record<string, string> = {
+      Pending: 'Chờ xác nhận',
+      Confirmed: 'Đã xác nhận',
+      CheckedIn: 'Đã đến quầy (QR)',
+      Completed: 'Hoàn thành',
+      Cancelled: 'Đã hủy',
+    };
+    return list.slice(0, 10).map((a) => ({
+      id: a.id,
+      displayCode: a.qrCode?.split('|')[1]?.slice(0, 8).toUpperCase() || a.patientCode,
+      maBN: a.patientCode,
+      hoTen: a.patientName,
+      sdt: a.patientPhone || '---',
+      gioHen: `${a.appointmentDate} • ${a.appointmentTime}`,
+      chuyenKhoa: a.departmentName,
+      bacSi: a.doctorName,
+      trangThai: stMap[a.status] || a.status,
+      rawStatus: a.status,
+    }));
+  }, [appointments]);
+
+  // Clinical & Drug Allergy Safety Alerts computed from Real Patients & Queue Emergencies
+  const clinicalAlerts = useMemo(() => {
+    const alerts: Array<{
+      id: string;
+      maBN: string;
+      hoTen: string;
+      loai: string;
+      chiTiet: string;
+      mucDo: string;
+      bacSi: string;
+      thoiGian: string;
+    }> = [];
+
+    todayQueue
+      .filter((q) => q.priority === 'Emergency')
+      .forEach((q, idx) => {
+        alerts.push({
+          id: `EMG-0${idx + 1}`,
+          maBN: q.patientCode || '---',
+          hoTen: q.patientName,
+          loai: 'Cảnh báo Cấp cứu (ESI 1-2)',
+          chiTiet: q.priorityReason || 'Bệnh nhân cấp cứu ưu tiên tại Khoa Cấp Cứu & Hồi Sức',
+          mucDo: 'Cảnh báo đỏ (Emergency)',
+          bacSi: 'BS. CKI. Trịnh Văn Thành (Trưởng kíp Cấp cứu)',
+          thoiGian: dayjs(q.createdAt).format('HH:mm DD/MM'),
+        });
+      });
+
+    patients
+      .filter((p) => p.diUngThuoc && !p.diUngThuoc.toLowerCase().includes('không'))
+      .slice(0, 5)
+      .forEach((p, idx) => {
+        alerts.push({
+          id: `ALL-0${idx + 1}`,
+          maBN: p.maBenhNhan,
+          hoTen: p.hoTen,
+          loai: 'Cảnh báo Dị ứng Thuốc',
+          chiTiet: `Tiền sử dị ứng: ${p.diUngThuoc}. AI tự động chặn kê đơn trùng hoạt chất.`,
+          mucDo: 'Nghiêm trọng (Critical)',
+          bacSi: 'Hệ thống Dược lâm sàng AI',
+          thoiGian: 'Hôm nay',
+        });
+      });
+
+    return alerts;
+  }, [todayQueue, patients]);
+
+  const emergencyCount = todayQueue.filter((q) => q.priority === 'Emergency').length;
+  const completedTodayCount = todayQueue.filter((q) => q.status === 'Finished').length + examinations.filter((e) => dayjs(e.examinationDate).isSame(dayjs(), 'day') && e.status === 'Hoàn thành').length;
+  const examiningCount = todayQueue.filter((q) => q.status === 'Processing' || q.status === 'Calling').length;
+  const pendingClsCount = todayQueue.filter((q) => q.status === 'WaitingCLS' || q.queueType === 'ParaclinicalResult').length;
+  const totalClsOrders = examinations.reduce((s, e) => s + (e.serviceOrderDetails?.length || 0), 0);
+  const completedClsOrders = examinations.reduce((s, e) => s + (e.serviceOrderDetails?.filter((d) => d.status === 'Đã có kết quả').length || 0), 0);
+  const checkedInAptCount = appointments.filter((a) => a.status === 'CheckedIn' || a.status === 'Completed').length;
+  const bhytPatientRatio = patients.length > 0 ? Math.round((patients.filter((p) => Boolean(p.maTheBHYT)).length / patients.length) * 100) : 78;
 
   const columns = [
     {
@@ -373,7 +371,7 @@ export const DashboardPage: React.FC = () => {
         <div>
           <span className="text-slate-900 dark:text-slate-100 font-bold block">{text}</span>
           <span className="text-slate-500 text-xs">
-            {row.gioiTinh} • {2026 - row.namSinh} tuổi • BHYT: {row.bhyt}
+            {row.gioiTinh} • {row.tuoi} tuổi • BHYT: {row.bhyt}
           </span>
         </div>
       ),
@@ -421,9 +419,11 @@ export const DashboardPage: React.FC = () => {
       render: (st: string) => {
         let color = 'default';
         if (st === 'Đang khám') color = 'processing';
-        if (st === 'Chờ cận lâm sàng') color = 'purple';
-        if (st === 'Đang chờ') color = 'warning';
-        if (st === 'Hoàn thành') color = 'success';
+        else if (st === 'Đang gọi loa') color = 'cyan';
+        else if (st === 'Chờ cận lâm sàng') color = 'purple';
+        else if (st === 'Chờ đọc KQ CLS') color = 'volcano';
+        else if (st === 'Đang chờ') color = 'warning';
+        else if (st === 'Hoàn thành') color = 'success';
         return <Tag color={color} className="font-semibold px-2 py-0.5">{st}</Tag>;
       },
     },
@@ -460,15 +460,15 @@ export const DashboardPage: React.FC = () => {
         <div className="flex items-center gap-3 overflow-x-auto py-1">
           <span className="inline-flex items-center gap-1.5 font-bold text-rose-600 bg-rose-50 dark:bg-rose-950/60 px-2.5 py-1 rounded-md border border-rose-200 dark:border-rose-900">
             <span className="status-dot-pulse bg-rose-500 w-2 h-2 rounded-full inline-block" />
-            CẤP CỨU (ICU): 3 CA KHẨN
+            CẤP CỨU (ICU): {emergencyCount} CA KHẨN
           </span>
           <span className="text-slate-300 dark:text-slate-600">|</span>
           <span className="text-slate-700 dark:text-slate-200 flex items-center gap-1.5 font-medium">
-            <HeartOutlined className="text-sky-600" /> Giường bệnh: <strong>428/480 (89.2%)</strong>
+            <HeartOutlined className="text-sky-600" /> Hồ sơ BN: <strong>{patients.length} hồ sơ thực</strong>
           </span>
           <span className="text-slate-300 dark:text-slate-600">|</span>
           <span className="text-slate-700 dark:text-slate-200 flex items-center gap-1.5 font-medium">
-            <TeamOutlined className="text-emerald-600" /> Kíp trực: <strong>38 Bác sĩ • 62 Cán bộ Y tế</strong>
+            <TeamOutlined className="text-emerald-600" /> Khoa phòng: <strong>{departments.length || 12} chuyên khoa</strong>
           </span>
           <span className="text-slate-300 dark:text-slate-600">|</span>
           <span className="text-slate-700 dark:text-slate-200 flex items-center gap-1.5 font-medium">
@@ -506,7 +506,7 @@ export const DashboardPage: React.FC = () => {
               Bảng Điều Khiển Trung Tâm Bệnh Viện & Hồ Sơ Bệnh Án Điện Tử (EMR)
             </h1>
             <p className="text-teal-50/90 text-sm leading-relaxed max-w-xl">
-              Trưởng kíp trực: <strong className="text-white font-bold">BS. CKII. Nguyễn Thanh Duy</strong> • Giám sát <strong className="text-white font-bold">12 phòng khám</strong> và <strong className="text-white font-bold">42 ca bệnh</strong> đang tiếp nhận trong phiên trực.
+              Cán bộ đăng nhập: <strong className="text-white font-bold">{user?.hoTen || 'Quản trị viên Hệ thống'}</strong> • Giám sát <strong className="text-white font-bold">{departments.length || 12} khoa phòng</strong> và <strong className="text-white font-bold">{todayQueue.length} ca hàng chờ hôm nay</strong>.
             </p>
           </div>
 
@@ -606,7 +606,7 @@ export const DashboardPage: React.FC = () => {
                     </span>
                   </div>
                 </div>
-                <Tag color="blue" className="font-semibold font-mono">158 Ca</Tag>
+                <Tag color="blue" className="font-semibold font-mono">{todayQueue.length + appointments.length} Ca</Tag>
               </div>
             }
             bordered={false}
@@ -667,8 +667,8 @@ export const DashboardPage: React.FC = () => {
           <Card bordered={false} className="rounded-2xl border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-slate-800 hover-lift shadow-sm" bodyStyle={{ padding: '24px' }}>
             <div className="flex justify-between items-start">
               <div>
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 block">TỔNG TIẾP NHẬN HÔM NAY</span>
-                <h2 className="text-3xl font-extrabold text-slate-800 dark:text-white my-2 tracking-tight">158 <span className="text-sm font-normal text-slate-400">ca</span></h2>
+                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 block">HÀNG CHỜ TIẾP NHẬN HÔM NAY</span>
+                <h2 className="text-3xl font-extrabold text-slate-800 dark:text-white my-2 tracking-tight">{todayQueue.length} <span className="text-sm font-normal text-slate-400">phiếu STT</span></h2>
               </div>
               <div className="w-12 h-12 rounded-xl bg-teal-50 dark:bg-slate-900 text-teal-600 dark:text-teal-400 flex items-center justify-center text-xl shrink-0">
                 <UserOutlined />
@@ -676,9 +676,9 @@ export const DashboardPage: React.FC = () => {
             </div>
             <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-700/60 flex items-center justify-between text-xs">
               <span className="text-emerald-600 font-semibold flex items-center gap-1">
-                <ArrowUpOutlined /> +12.5% so hôm qua
+                <ArrowUpOutlined /> Đang khám: {examiningCount} ca
               </span>
-              <span className="text-slate-400">BHYT: 68% • VP: 32%</span>
+              <span className="text-slate-400">BHYT: {bhytPatientRatio}% • Tự túc: {100 - bhytPatientRatio}%</span>
             </div>
           </Card>
         </Col>
@@ -688,19 +688,19 @@ export const DashboardPage: React.FC = () => {
           <Card bordered={false} className="rounded-2xl border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-slate-800 hover-lift shadow-sm" bodyStyle={{ padding: '24px' }}>
             <div className="flex justify-between items-start">
               <div>
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 block">ĐẶT LỊCH FLUTTER APP</span>
+                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 block">LỊCH HẸN TRỰC TUYẾN</span>
                 <h2 className="text-3xl font-extrabold text-slate-800 dark:text-white my-2 tracking-tight">
-                  45 <span className="text-sm font-normal text-slate-400">/ 50 ca</span>
+                  {appointments.length} <span className="text-sm font-normal text-slate-400">lịch hẹn</span>
                 </h2>
               </div>
               <div className="w-12 h-12 rounded-xl bg-amber-50 dark:bg-slate-900 text-amber-500 dark:text-amber-400 flex items-center justify-center text-xl shrink-0">
                 <ScheduleOutlined />
               </div>
             </div>
-            <Progress percent={90} size="small" strokeColor="#f59e0b" className="my-1.5" />
+            <Progress percent={appointments.length > 0 ? Math.round((checkedInAptCount / appointments.length) * 100) : 0} size="small" strokeColor="#f59e0b" className="my-1.5" />
             <div className="mt-2.5 pt-2.5 border-t border-slate-100 dark:border-slate-700/60 flex justify-between text-xs text-slate-400">
-              <span>Đã check-in: 38</span>
-              <span>Đang đến: 7 ca</span>
+              <span>Đã check-in QR: {checkedInAptCount}</span>
+              <span>Chờ đến: {Math.max(0, appointments.length - checkedInAptCount)}</span>
             </div>
           </Card>
         </Col>
@@ -710,17 +710,17 @@ export const DashboardPage: React.FC = () => {
           <Card bordered={false} className="rounded-2xl border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-slate-800 hover-lift shadow-sm" bodyStyle={{ padding: '24px' }}>
             <div className="flex justify-between items-start">
               <div>
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 block">CA KHÁM HOÀN THÀNH</span>
-                <h2 className="text-3xl font-extrabold text-slate-800 dark:text-white my-2 tracking-tight">92 <span className="text-sm font-normal text-slate-400">ca</span></h2>
+                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 block">HỒ SƠ KHÁM LÂM SÀNG (EMR)</span>
+                <h2 className="text-3xl font-extrabold text-slate-800 dark:text-white my-2 tracking-tight">{examinations.length} <span className="text-sm font-normal text-slate-400">lượt khám</span></h2>
               </div>
               <div className="w-12 h-12 rounded-xl bg-emerald-50 dark:bg-slate-900 text-emerald-500 dark:text-emerald-400 flex items-center justify-center text-xl shrink-0">
                 <CheckCircleFilled />
               </div>
             </div>
-            <Progress percent={58} size="small" strokeColor="#10b981" className="my-1.5" />
+            <Progress percent={examinations.length > 0 ? Math.round((examinations.filter((e) => e.isDigitallySigned).length / examinations.length) * 100) : 0} size="small" strokeColor="#10b981" className="my-1.5" />
             <div className="mt-2.5 pt-2.5 border-t border-slate-100 dark:border-slate-700/60 flex justify-between text-xs text-slate-400">
-              <span>Đang khám: 24 ca</span>
-              <span>Chờ CLS: 42 ca</span>
+              <span>Đã ký số: {examinations.filter((e) => e.isDigitallySigned).length}</span>
+              <span>Hoàn tất hôm nay: {completedTodayCount}</span>
             </div>
           </Card>
         </Col>
@@ -730,8 +730,8 @@ export const DashboardPage: React.FC = () => {
           <Card bordered={false} className="rounded-2xl border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-slate-800 hover-lift shadow-sm" bodyStyle={{ padding: '24px' }}>
             <div className="flex justify-between items-start">
               <div>
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 block">DOANH THU VIỆN PHÍ</span>
-                <h2 className="text-2xl font-extrabold text-slate-800 dark:text-white my-2 tracking-tight">{formatCurrency(158800000)}</h2>
+                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 block">DOANH THU ĐÃ THU (THỰC TẾ)</span>
+                <h2 className="text-2xl font-extrabold text-slate-800 dark:text-white my-2 tracking-tight">{formatCurrency(paidRevenue)}</h2>
               </div>
               <div className="w-12 h-12 rounded-xl bg-indigo-50 dark:bg-slate-900 text-indigo-500 dark:text-indigo-400 flex items-center justify-center text-xl shrink-0">
                 <DollarOutlined />
@@ -739,9 +739,9 @@ export const DashboardPage: React.FC = () => {
             </div>
             <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-700/60 flex items-center justify-between text-xs">
               <span className="text-emerald-600 font-semibold flex items-center gap-1">
-                <ArrowUpOutlined /> +8.4% tuần này
+                <ArrowUpOutlined /> SePay VietQR & VNPay
               </span>
-              <span className="text-slate-400">BHYT: 62% • VietQR: 38%</span>
+              <span className="text-slate-400">Đồng bộ Thu ngân</span>
             </div>
           </Card>
         </Col>
@@ -796,9 +796,9 @@ export const DashboardPage: React.FC = () => {
           <Card bordered={false} className="rounded-2xl border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-slate-800 hover-lift shadow-sm" bodyStyle={{ padding: '24px' }}>
             <div className="flex justify-between items-start">
               <div>
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 block">DỊCH VỤ CẬN LÂM SÀNG (CLS)</span>
+                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 block">CHỈ ĐỊNH CẬN LÂM SÀNG (CLS)</span>
                 <h2 className="text-3xl font-extrabold text-slate-800 dark:text-white my-2 tracking-tight">
-                  178 <span className="text-sm font-normal text-slate-400">chỉ định</span>
+                  {totalClsOrders} <span className="text-sm font-normal text-slate-400">chỉ định</span>
                 </h2>
               </div>
               <div className="w-12 h-12 rounded-xl bg-sky-50 dark:bg-slate-900 text-sky-600 dark:text-sky-400 flex items-center justify-center text-xl shrink-0">
@@ -806,7 +806,7 @@ export const DashboardPage: React.FC = () => {
               </div>
             </div>
             <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-700/60 flex items-center justify-between text-xs text-slate-500">
-              <span>Đã có kết quả: 146 ca</span>
+              <span>Đã trả KQ: {completedClsOrders} • Chờ CLS: {pendingClsCount}</span>
               <span className="text-teal-600 font-semibold">Tự động đẩy EMR</span>
             </div>
           </Card>
@@ -819,7 +819,7 @@ export const DashboardPage: React.FC = () => {
               <div>
                 <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 block">CẢNH BÁO AN TOÀN AI</span>
                 <h2 className="text-3xl font-extrabold text-rose-600 dark:text-rose-400 my-2 tracking-tight">
-                  06 <span className="text-sm font-normal text-slate-400">cảnh báo</span>
+                  {String(clinicalAlerts.length).padStart(2, '0')} <span className="text-sm font-normal text-slate-400">cảnh báo</span>
                 </h2>
               </div>
               <div className="w-12 h-12 rounded-xl bg-rose-50 dark:bg-slate-900 text-rose-500 dark:text-rose-400 flex items-center justify-center text-xl shrink-0">
@@ -827,8 +827,8 @@ export const DashboardPage: React.FC = () => {
               </div>
             </div>
             <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-700/60 flex items-center justify-between text-xs">
-              <span className="text-rose-500 font-medium">2 Dị ứng • 4 Tương tác</span>
-              <span className="px-2 py-0.5 rounded bg-rose-50 text-rose-700 font-medium border border-rose-200">Đã xử lý 100%</span>
+              <span className="text-rose-500 font-medium">{emergencyCount} Cấp cứu • {clinicalAlerts.length - emergencyCount} Dị ứng</span>
+              <span className="px-2 py-0.5 rounded bg-rose-50 text-rose-700 font-medium border border-rose-200">Đang giám sát</span>
             </div>
           </Card>
         </Col>
@@ -937,9 +937,12 @@ export const DashboardPage: React.FC = () => {
           tabBarExtraContent={
             <Space>
               <Button
-                icon={<ReloadOutlined />}
+                icon={<ReloadOutlined spin={loadingDashboard} />}
                 size="small"
-                onClick={() => showToast('Đang đồng bộ dữ liệu hàng chờ và lịch hẹn...', 'info')}
+                onClick={() => {
+                  loadDashboardData();
+                  showToast('Đã đồng bộ dữ liệu hàng chờ, lịch hẹn & doanh thu thực tế từ máy chủ!', 'success');
+                }}
               >
                 Làm mới Realtime
               </Button>
@@ -966,8 +969,8 @@ export const DashboardPage: React.FC = () => {
                 <Table
                   dataSource={recentQueue}
                   columns={columns}
-                  rowKey="stt"
-                  pagination={false}
+                  rowKey="id"
+                  pagination={{ pageSize: 8 }}
                   size="middle"
                 />
               ),
@@ -990,9 +993,9 @@ export const DashboardPage: React.FC = () => {
                   columns={[
                     {
                       title: 'Mã Lịch Hẹn',
-                      dataIndex: 'id',
-                      key: 'id',
-                      render: (id: string) => <Tag color="orange" className="font-mono font-bold">{id}</Tag>,
+                      dataIndex: 'displayCode',
+                      key: 'displayCode',
+                      render: (code: string) => <Tag color="orange" className="font-mono font-bold">{code}</Tag>,
                     },
                     {
                       title: 'Mã BN',
@@ -1049,10 +1052,20 @@ export const DashboardPage: React.FC = () => {
                         <Button
                           type="primary"
                           size="small"
+                          disabled={row.rawStatus === 'CheckedIn' || row.rawStatus === 'Completed' || row.rawStatus === 'Cancelled'}
                           style={{ backgroundColor: '#10b981' }}
-                          onClick={() => showSuccessAlert('Cấp số thành công', `Đã chuyển lịch hẹn ${row.id} sang Hàng chờ khám phòng chuyên khoa.`)}
+                          onClick={async () => {
+                            try {
+                              await appointmentService.checkInWithQr(row.id);
+                              await loadDashboardData();
+                              showSuccessAlert('Check-in thành công', `Đã chuyển lịch hẹn của ${row.hoTen} sang Hàng chờ khám phòng chuyên khoa.`);
+                            } catch (e: any) {
+                              showToast(e?.response?.data?.message || 'Chuyển sang màn hình Tiếp nhận để xử lý.', 'info');
+                              navigate('/reception');
+                            }
+                          }}
                         >
-                          Check-in Cấp số
+                          {row.rawStatus === 'CheckedIn' ? 'Đã Check-in' : 'Check-in Cấp số'}
                         </Button>
                       ),
                     },

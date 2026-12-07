@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { useLocation } from 'react-router-dom';
 import {
   Card,
   Table,
@@ -16,6 +17,7 @@ import {
   Alert,
   Tooltip,
   Spin,
+  Tabs,
   message,
 } from 'antd';
 import {
@@ -28,6 +30,8 @@ import {
   SyncOutlined,
   WarningOutlined,
   CopyOutlined,
+  DownloadOutlined,
+  AuditOutlined,
 } from '@ant-design/icons';
 import { Invoice } from '../types';
 import { formatCurrency, getStatusTagColor } from '../utils/formatters';
@@ -37,12 +41,17 @@ import {
   billingService,
   BillingStatusSummary,
   PaymentQrPublicConfig,
+  SepayWebhookLogItem,
 } from '../services/billingService';
 
 const { Title, Text } = Typography;
 const { Option } = Select;
 
 export const BillingPage: React.FC = () => {
+  const location = useLocation();
+  const [activeTab, setActiveTab] = useState<'invoices' | 'bhyt79a' | 'sepay'>(
+    location.pathname === '/insurance' ? 'bhyt79a' : 'invoices'
+  );
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
   const [isQrModalOpen, setIsQrModalOpen] = useState(false);
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
@@ -52,17 +61,26 @@ export const BillingPage: React.FC = () => {
   const { isDarkMode } = useThemeStore();
 
   const [invoices, setInvoices] = useState<Invoice[]>([]);
+  const [sepayLogs, setSepayLogs] = useState<SepayWebhookLogItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [qrConfig, setQrConfig] = useState<PaymentQrPublicConfig | null>(null);
   const [liveBillingStatus, setLiveBillingStatus] = useState<BillingStatusSummary | null>(null);
   const [manualTxnRef, setManualTxnRef] = useState('');
   const [submittingPayment, setSubmittingPayment] = useState(false);
 
+  useEffect(() => {
+    setActiveTab(location.pathname === '/insurance' ? 'bhyt79a' : 'invoices');
+  }, [location.pathname]);
+
   const fetchBillings = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await billingService.getBillings(statusFilter, typeFilter);
+      const [data, logs] = await Promise.all([
+        billingService.getBillings(statusFilter, typeFilter),
+        billingService.getSepayLogs().catch(() => []),
+      ]);
       setInvoices(data);
+      setSepayLogs(logs);
     } catch (error: any) {
       console.error('Failed to fetch billings:', error);
       message.error(error?.response?.data?.message || 'Lỗi khi tải danh sách hóa đơn từ máy chủ');
@@ -212,7 +230,48 @@ export const BillingPage: React.FC = () => {
     .reduce((sum, i) => sum + (i.tongTien || 0), 0);
 
   const pendingCount = invoices.filter((i) => i.trangThai === 'Chưa thanh toán' || i.status === 'Unpaid').length;
-  const bhytEstimated = Math.round(totalRevenue * 0.7);
+
+  const bhyt79aRecords = useMemo(() => {
+    return invoices
+      .filter((i) => Boolean(i.maTheBHYT && i.maTheBHYT.trim().length > 0) && i.status !== 'Cancelled')
+      .map((i) => {
+        const card = (i.maTheBHYT || '').trim().toUpperCase();
+        const benefitRate = card.startsWith('TE') || card.startsWith('HT') ? 100 : 80;
+        const bhytCover = Math.round((i.tongTien || 0) * (benefitRate / 100));
+        const patientCopay = Math.max(0, (i.tongTien || 0) - bhytCover);
+        return {
+          ...i,
+          benefitRate,
+          bhytCover,
+          patientCopay,
+        };
+      });
+  }, [invoices]);
+
+  const bhytEstimated = bhyt79aRecords.reduce((sum, r) => sum + r.bhytCover, 0);
+
+  const handleExportBhyt79a = () => {
+    const header = ['MaHoSo', 'MaBenhNhan', 'HoTen', 'SoTheBHYT', 'NgayLap', 'LoaiChiPhi', 'MucHuong(%)', 'TongChiPhi', 'QuyBHYTChiTra', 'NguoiBenhDongChiTra', 'TrangThai'];
+    const rows = bhyt79aRecords.map((r) => [
+      r.maThanhToan || r.maHoaDon,
+      r.maBenhNhan,
+      `"${r.tenBenhNhan}"`,
+      r.maTheBHYT || '',
+      r.ngayLap,
+      r.loaiHoaDon,
+      r.benefitRate,
+      r.tongTien,
+      r.bhytCover,
+      r.patientCopay,
+      `"${r.trangThai}"`,
+    ].join(','));
+    const csv = 'data:text/csv;charset=utf-8,\uFEFF' + encodeURIComponent([header.join(','), ...rows].join('\n'));
+    const a = document.createElement('a');
+    a.href = csv;
+    a.download = `GiamDinh_BHYT_79a_${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    showSuccessAlert('Xuất Bảng kê BHYT 79a-HD thành công!', `Đã xuất ${bhyt79aRecords.length} hồ sơ BHYT hợp lệ.`);
+  };
 
   const columns = [
     {
@@ -397,11 +456,131 @@ export const BillingPage: React.FC = () => {
       </Row>
 
       <Card
-        title={<span className="font-semibold text-slate-800 dark:text-slate-100 text-base">Danh sách Hóa đơn Chi phí Khám chữa bệnh</span>}
         bordered={false}
         className="rounded-xl bg-white dark:bg-slate-800 hover-lift"
       >
-        <Table dataSource={filteredInvoices} columns={columns} rowKey="id" loading={loading} />
+        <Tabs
+          activeKey={activeTab}
+          onChange={(k) => setActiveTab(k as any)}
+          items={[
+            {
+              key: 'invoices',
+              label: (
+                <span className="font-semibold">
+                  <DollarOutlined /> Hóa đơn Viện phí ({filteredInvoices.length})
+                </span>
+              ),
+              children: (
+                <Table
+                  dataSource={filteredInvoices}
+                  columns={columns}
+                  rowKey="id"
+                  loading={loading}
+                  pagination={{ pageSize: 10, showTotal: (t) => `Tổng ${t} hóa đơn` }}
+                />
+              ),
+            },
+            {
+              key: 'bhyt79a',
+              label: (
+                <span className="font-semibold">
+                  <SafetyCertificateOutlined /> Giám định BHYT Mẫu 79a-HD ({bhyt79aRecords.length})
+                </span>
+              ),
+              children: (
+                <div>
+                  <div className="flex flex-wrap justify-between items-center gap-3 mb-4">
+                    <div>
+                      <Text strong className="text-base text-sky-700 dark:text-sky-300 block">
+                        Bảng kê Thanh toán Chi phí KCB Ngoại trú BHYT (Mẫu C79a-HD)
+                      </Text>
+                      <Text type="secondary" style={{ fontSize: 12.5 }}>
+                        Tổng hợp trực tiếp từ dữ liệu hóa đơn & mã thẻ BHYT người bệnh trong CSDL SQL Server.
+                      </Text>
+                    </div>
+                    <Button
+                      type="primary"
+                      icon={<DownloadOutlined />}
+                      style={{ backgroundColor: '#0284c7' }}
+                      onClick={handleExportBhyt79a}
+                    >
+                      Xuất Bảng kê 79a-HD (CSV)
+                    </Button>
+                  </div>
+                  <Table
+                    dataSource={bhyt79aRecords}
+                    rowKey="id"
+                    loading={loading}
+                    pagination={{ pageSize: 10 }}
+                    columns={[
+                      { title: 'Mã Hồ sơ', dataIndex: 'maThanhToan', key: 'maThanhToan', render: (v: string, r: any) => <Tag color="blue" className="font-mono">{v || r.maHoaDon}</Tag> },
+                      {
+                        title: 'Người bệnh',
+                        key: 'patient',
+                        render: (_: any, r: any) => (
+                          <div>
+                            <Text strong>{r.tenBenhNhan}</Text>
+                            <div className="text-xs text-slate-500">{r.maBenhNhan} • {r.gioiTinh || 'Nam'}</div>
+                          </div>
+                        ),
+                      },
+                      { title: 'Mã thẻ BHYT', dataIndex: 'maTheBHYT', key: 'maTheBHYT', render: (c: string) => <Tag color="green" className="font-mono font-semibold">{c}</Tag> },
+                      { title: 'Mức hưởng', dataIndex: 'benefitRate', key: 'benefitRate', render: (rate: number) => <Tag color={rate === 100 ? 'purple' : 'cyan'}>{rate}%</Tag> },
+                      { title: 'Tổng chi phí', dataIndex: 'tongTien', key: 'tongTien', render: (v: number) => formatCurrency(v) },
+                      { title: 'Quỹ BHYT chi trả', dataIndex: 'bhytCover', key: 'bhytCover', render: (v: number) => <Text strong style={{ color: '#10b981' }}>{formatCurrency(v)}</Text> },
+                      { title: 'BN đồng chi trả', dataIndex: 'patientCopay', key: 'patientCopay', render: (v: number) => <Text strong style={{ color: '#f43f5e' }}>{formatCurrency(v)}</Text> },
+                      { title: 'Trạng thái', dataIndex: 'trangThai', key: 'trangThai', render: (st: string) => <Tag color={getStatusTagColor(st)}>{st}</Tag> },
+                    ]}
+                  />
+                </div>
+              ),
+            },
+            {
+              key: 'sepay',
+              label: (
+                <span className="font-semibold">
+                  <AuditOutlined /> Nhật ký Đối soát SePay VietQR ({sepayLogs.length})
+                </span>
+              ),
+              children: (
+                <Table
+                  dataSource={sepayLogs}
+                  rowKey="id"
+                  loading={loading}
+                  pagination={{ pageSize: 10 }}
+                  columns={[
+                    { title: 'SePay Txn ID', dataIndex: 'sepayTransactionId', key: 'sepayTransactionId', render: (v: number) => <Tag color="blue" className="font-mono">#{v}</Tag> },
+                    { title: 'Mã Thanh toán', dataIndex: 'paymentCode', key: 'paymentCode', render: (v: string) => <Text strong className="font-mono text-sky-600">{v}</Text> },
+                    {
+                      title: 'Bệnh nhân',
+                      key: 'patient',
+                      render: (_: any, r: SepayWebhookLogItem) => (
+                        <div>
+                          <Text strong>{r.patientName}</Text>
+                          <div className="text-xs text-slate-500 font-mono">{r.patientCode}</div>
+                        </div>
+                      ),
+                    },
+                    { title: 'Ngân hàng / Ref', key: 'bank', render: (_: any, r: SepayWebhookLogItem) => <span>{r.gateway || 'MBBank'} • <code className="text-xs">{r.referenceCode}</code></span> },
+                    { title: 'Số tiền nhận', dataIndex: 'transferAmount', key: 'transferAmount', render: (v: number) => <Text strong style={{ color: '#0284c7' }}>{formatCurrency(v)}</Text> },
+                    { title: 'Phải thu', dataIndex: 'expectedAmount', key: 'expectedAmount', render: (v?: number) => formatCurrency(v || 0) },
+                    {
+                      title: 'Trạng thái đối soát',
+                      dataIndex: 'processingStatus',
+                      key: 'processingStatus',
+                      render: (s: string) => (
+                        <Tag color={s === 'Matched' ? 'success' : s === 'AmountMismatch' ? 'warning' : 'default'}>
+                          {s === 'Matched' ? 'Khớp thành công' : s === 'AmountMismatch' ? 'Lệch số tiền' : s}
+                        </Tag>
+                      ),
+                    },
+                    { title: 'Ghi chú đối soát', dataIndex: 'note', key: 'note', ellipsis: true },
+                  ]}
+                />
+              ),
+            },
+          ]}
+        />
       </Card>
 
       {/* Modal QR Chuyển khoản SePay VietQR + Auto-Poll + Đối soát thủ công */}

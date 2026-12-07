@@ -189,6 +189,9 @@ export interface Invoice {
   maThanhToan?: string;
   maBenhNhan: string;
   tenBenhNhan: string;
+  maTheBHYT?: string;
+  gioiTinh?: string;
+  ngaySinh?: string;
   maLuotKham: string;
   appointmentId?: string;
   ngayLap: string;

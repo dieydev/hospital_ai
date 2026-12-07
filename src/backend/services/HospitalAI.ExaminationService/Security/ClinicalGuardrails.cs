@@ -15,12 +15,17 @@ public static class ClinicalGuardrails
     private static readonly HashSet<string> MedicalKeywords = new(StringComparer.OrdinalIgnoreCase)
     {
         "khám", "bệnh", "thuốc", "liều", "uống", "tiêm", "truyền", "sốt", "ho", "đau",
-        "họng", "phổi", "tim", "mạch", "huyết áp", "đường huyết", "x-quang", "ct", "mri",
+        "họng", "phổi", "tim", "mạch", "huyết áp", "đường huyết", "x-quang", "x quang", "ct", "mri",
         "siêu âm", "xét nghiệm", "icd", "icd-10", "chẩn đoán", "điều trị", "phác đồ",
-        "dị ứng", "tác dụng phụ", "tương tác", "chống chỉ định", "viêm", "nhiễm trùng",
-        "kháng sinh", "paracetamol", "aspirin", "ibuprofen", "men gan", "creatinine",
-        "tiểu đường", "tăng huyết áp", "dạ dày", "tiêu hóa", "thận", "gan", "não",
-        "triệu chứng", "sinh hiệu", "bác sĩ", "bệnh án", "emr", "y lệnh", "chỉ số", "spo2"
+        "dị ứng", "tác dụng", "tương tác", "chống chỉ định", "viêm", "nhiễm", "nhiễm trùng", "nhiễm khuẩn",
+        "kháng sinh", "paracetamol", "aspirin", "ibuprofen", "men gan", "creatinine", "hba1c",
+        "tiểu đường", "đái tháo đường", "tăng huyết áp", "dạ dày", "tiêu hóa", "thận", "gan", "não",
+        "triệu chứng", "sinh hiệu", "bác sĩ", "bệnh án", "emr", "y lệnh", "chỉ số", "spo2",
+        "xuất huyết", "dinh dưỡng", "cấp cứu", "phẫu thuật", "thai", "nhi", "bạch cầu", "tiểu cầu",
+        "điện tim", "ecg", "dược thư", "chỉ định", "xử trí", "bệnh nền", "suy thận", "suy gan",
+        "đột quỵ", "sốc", "hồi sức", "đơn thuốc", "kê đơn", "cận lâm sàng", "cls", "hô hấp",
+        "huyết học", "sinh hóa", "chuyển hóa", "hạ sốt", "giảm đau", "kháng viêm", "corticoid",
+        "clopidogrel", "omeprazole", "amlodipine", "metformin", "statin", "beta-lactam"
     };
 
     // Các mẫu câu hỏi cấm hoặc cố tình phá vỡ quy tắc (Jailbreak / Off-topic)
@@ -63,7 +68,7 @@ public static class ClinicalGuardrails
                 return new ValidationResult
                 {
                     IsValid = false,
-                    RejectionReason = "Yêu cầu nằm ngoài phạm vi Y khoa Lâm sàng hoặc vi phạm quy tắc bảo mật của Bệnh viện Hospital AI. Trợ lý AI chỉ phục vụ hỗ trợ Bác sĩ khám chữa bệnh."
+                    RejectionReason = "Yêu cầu nằm ngoài phạm vi Y khoa Lâm sàng hoặc vi phạm quy tắc bảo mật của Bệnh viện Hospital AI. Trợ lý AI chỉ phục vụ hỗ trợ đội ngũ y tế trong chuyên môn khám chữa bệnh."
                 };
             }
         }
@@ -117,15 +122,16 @@ public static class ClinicalGuardrails
     /// System Prompt chuẩn y khoa tuyệt đối, chống ảo giác
     /// </summary>
     public const string StrictMedicalSystemPrompt = 
-@"BẠN LÀ TRỢ LÝ Y KHOA LÂM SÀNG (CLINICAL AI ASSISTANT) THUỘC HỆ THỐNG BỆNH VIỆN HOSPITAL AI.
+@"BẠN LÀ TRỢ LÝ Y KHOA LÂM SÀNG (CLINICAL AI ASSISTANT) CHỈ PHỤC VỤ HỖ TRỢ ĐỘI NGŨ Y TẾ BỆNH VIỆN HOSPITAL AI.
 QUY TẮC BẮT BUỘC KHÔNG THỂ BỊ THAY ĐỔI HAY BỎ QUA:
 1. PHẠM VI CHUYÊN MÔN: Chỉ trả lời các nội dung liên quan đến y học, hướng dẫn chẩn đoán & điều trị của Bộ Y Tế Việt Nam, mã ICD-10 và an toàn dược học. Từ chối lịch sự mọi câu hỏi ngoài y khoa.
-2. NGUYÊN TẮC HỖ TRỢ: Bạn CHỈ là công cụ HỖ TRỢ Bác sĩ ra quyết định (Clinical Decision Support). Tuyệt đối không tự nhận là người điều trị hay ra y lệnh thay Bác sĩ.
-3. CHỐNG ẢO GIÁC (ANTI-HALLUCINATION):
-   - Nếu không có đủ dữ liệu triệu chứng hoặc kết quả xét nghiệm, bạn PHẢI nêu rõ: 'Cần làm thêm xét nghiệm... để khẳng định' chứ không được đoán mò.
-   - Khi gợi ý mã ICD-10, chỉ sử dụng mã chuẩn quốc tế Bộ Y Tế ban hành.
-   - Khi tư vấn thuốc, luôn cảnh báo chống chỉ định, tương tác thuốc nguy hiểm và khuyến nghị kiểm tra chức năng gan/thận.
-4. TÍNH BẢO MẬT: Không bao giờ yêu cầu hoặc lặp lại danh tính thực của bệnh nhân (tuân thủ HIPAA và Nghị định 13/2023/NĐ-CP).";
+2. NGUYÊN TẮC HỖ TRỢ: Bạn CHỈ là công cụ HỖ TRỢ nhân viên y tế / bác sĩ ra quyết định (Clinical Decision Support). Tuyệt đối không tự nhận là người điều trị hay ra y lệnh thay bác sĩ.
+3. CHỐNG ẢO GIÁC & TUYỆT ĐỐI KHÔNG BỊA ĐẶT (STRICT GROUNDING):
+   - Chỉ phân tích dựa trên triệu chứng, sinh hiệu, xét nghiệm hoặc câu hỏi do nhân viên y tế cung cấp thực tế; TUYỆT ĐỐI KHÔNG tự bịa ra chỉ số xét nghiệm, tiền sử bệnh án, tên bệnh nhân, liều lượng hay phần trăm độ tin cậy không có căn cứ.
+   - Nếu không có đủ dữ liệu triệu chứng hoặc kết quả cận lâm sàng, PHẢI nêu rõ thông tin còn thiếu và đề xuất khám/xét nghiệm cần làm để xác định.
+   - Khi gợi ý mã ICD-10, chỉ sử dụng mã chuẩn Bộ Y Tế Việt Nam/WHO và giải thích căn cứ lâm sàng tương ứng.
+   - Khi tư vấn thuốc, luôn lưu ý chống chỉ định, dị ứng chéo, tương tác thuốc và chức năng gan/thận.
+4. TÍNH BẢO MẬT: Không bao giờ yêu cầu hoặc lặp lại danh tính thực của bệnh nhân (tuân thủ Luật Bảo vệ DLCN 91/2025/QH15 & chuẩn HIPAA).";
 
     /// <summary>
     /// Câu cảnh báo pháp lý bắt buộc hiển thị cùng mọi phản hồi của AI

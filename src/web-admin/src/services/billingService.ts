@@ -40,11 +40,35 @@ export interface BillingStatusSummary {
   recentWebhookEvents: SepayDiscrepancyLog[];
 }
 
+export interface SepayWebhookLogItem {
+  id: string;
+  sepayTransactionId: number;
+  referenceCode?: string;
+  gateway?: string;
+  transactionDate?: string;
+  accountNumber?: string;
+  transferAmount: number;
+  expectedAmount?: number;
+  discrepancyAmount?: number;
+  paymentCode?: string;
+  billingId?: string;
+  patientName: string;
+  patientCode: string;
+  processingStatus: string;
+  note?: string;
+  receivedAt: string;
+}
+
 export const billingService = {
   getBillings: async (status?: string, type?: string): Promise<Invoice[]> => {
     const response = await api.get('/billing', {
       params: { status: status === 'ALL' ? undefined : status, type: type === 'ALL' ? undefined : type },
     });
+    return Array.isArray(response.data) ? response.data : [];
+  },
+
+  getSepayLogs: async (): Promise<SepayWebhookLogItem[]> => {
+    const response = await api.get<SepayWebhookLogItem[]>('/billing/sepay-logs');
     return Array.isArray(response.data) ? response.data : [];
   },
 

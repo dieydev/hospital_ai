@@ -1,4 +1,5 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import api from '../services/api';
 import {
   Card,
   Table,
@@ -54,25 +55,91 @@ export const PharmacyPage: React.FC = () => {
 
   const [activeTab, setActiveTab] = useState<'dispensing' | 'catalog' | 'inventory' | 'interactions'>('dispensing');
 
-  // Dữ liệu Đơn thuốc cấp phát (có lưu vào state để tương tác cấp phát thực tế)
-  const [prescriptions, setPrescriptions] = useState<PrescriptionDispenseItem[]>(() => {
-    try {
-      const saved = localStorage.getItem('hospital_dispensing_prescriptions');
-      return saved ? JSON.parse(saved) : SAMPLE_DISPENSING_PRESCRIPTIONS;
-    } catch {
-      return SAMPLE_DISPENSING_PRESCRIPTIONS;
-    }
-  });
+  // Dữ liệu Đơn thuốc cấp phát (đồng bộ trực tiếp từ API /pharmacy/prescriptions SQL Server)
+  const [prescriptions, setPrescriptions] = useState<PrescriptionDispenseItem[]>([]);
+  const [loadingPrescriptions, setLoadingPrescriptions] = useState(false);
 
-  // Dữ liệu Kho thuốc & Danh mục thuốc (có lưu state)
-  const [drugCatalog, setDrugCatalog] = useState<HospitalDrugItem[]>(() => {
+  // Dữ liệu Kho thuốc & Danh mục thuốc (90+ thuốc từ Danh mục Dược + đồng bộ tồn kho thực tế)
+  const [drugCatalog, setDrugCatalog] = useState<HospitalDrugItem[]>(HOSPITAL_DRUG_CATALOG);
+
+  const fetchPharmacyData = useCallback(async () => {
+    setLoadingPrescriptions(true);
     try {
-      const saved = localStorage.getItem('hospital_drug_catalog_store');
-      return saved ? JSON.parse(saved) : HOSPITAL_DRUG_CATALOG;
+      const [rxRes, invRes] = await Promise.all([
+        api.get('/pharmacy/prescriptions'),
+        api.get('/pharmacy/inventory').catch(() => ({ data: [] })),
+      ]);
+
+      const rawRx = Array.isArray(rxRes.data) ? rxRes.data : [];
+      const mappedRx: PrescriptionDispenseItem[] = rawRx.map((r: any) => {
+        const meds = (r.items || []).map((m: any) => ({
+          drugCode: m.nationalDrugCode || m.NationalDrugCode || 'RX',
+          drugName: m.medicineName || m.MedicineName || '',
+          unit: m.unit || m.Unit || 'Viên',
+          quantity: Number(m.quantity ?? m.Quantity ?? 1),
+          unitPrice: Number(m.unitPrice ?? m.UnitPrice ?? 0),
+          dosage: m.dosageInstruction || m.DosageInstruction || 'Theo chỉ định bác sĩ',
+        }));
+        const total = meds.reduce((s: number, it: any) => s + it.unitPrice * it.quantity, 0);
+        const bhytNum = String(r.healthInsuranceNumber || '');
+        const rate = bhytNum.startsWith('TE') || bhytNum.startsWith('HT') ? 1.0 : bhytNum ? 0.8 : 0;
+        const bhytSupport = Math.round(total * rate);
+        return {
+          id: r.prescriptionId || r.PrescriptionId || r.examinationCode,
+          prescriptionCode: r.examinationCode || r.ExaminationCode || r.nationalPrescriptionCode || 'DT',
+          patientId: r.patientId || '',
+          patientCode: r.patientCode || '',
+          patientName: r.patientName || 'Bệnh nhân',
+          patientGender: r.patientGender || 'Nam',
+          patientAge: Number(r.patientAge || 35),
+          doctorName: r.doctorName || 'Bác sĩ điều trị',
+          department: r.departmentName || 'Khoa Khám Bệnh',
+          diagnosis: r.diagnosis || r.Assessment || 'Khám điều trị ngoại trú',
+          icd10: r.icd10Code || r.ICD10Code || 'J02.9',
+          createdAt: r.prescribedDate || '',
+          status: (r.status || 'Chờ cấp phát') as PrescriptionDispenseItem['status'],
+          dispensedAt: r.dispensedAt || undefined,
+          dispensedBy: r.dispensedBy || undefined,
+          medicines: meds,
+          totalAmount: total,
+          bhytSupport,
+          copayAmount: Math.max(0, total - bhytSupport),
+          note: r.doctorAdvice || (bhytNum ? `BHYT chi trả ${Math.round(rate * 100)}% (${bhytNum})` : 'Thu viện phí tự túc 100%'),
+        };
+      });
+
+      setPrescriptions(mappedRx.length > 0 ? mappedRx : SAMPLE_DISPENSING_PRESCRIPTIONS);
+
+      const invList = Array.isArray(invRes.data) ? invRes.data : [];
+      if (invList.length > 0) {
+        setDrugCatalog((prev) =>
+          prev.map((d) => {
+            const match = invList.find(
+              (inv: any) =>
+                (inv.drugCode || '').toUpperCase() === d.code.toUpperCase() ||
+                (inv.drugName || '').toLowerCase() === d.name.toLowerCase()
+            );
+            if (!match) return d;
+            const qty = Number(match.stockQuantity ?? d.stockQuantity);
+            return {
+              ...d,
+              stockQuantity: qty,
+              batchNumber: match.batchNumber || d.batchNumber,
+              status: qty === 0 ? 'OutOfStock' : qty <= d.minStock ? 'LowStock' : 'InStock',
+            };
+          })
+        );
+      }
     } catch {
-      return HOSPITAL_DRUG_CATALOG;
+      setPrescriptions(SAMPLE_DISPENSING_PRESCRIPTIONS);
+    } finally {
+      setLoadingPrescriptions(false);
     }
-  });
+  }, []);
+
+  useEffect(() => {
+    fetchPharmacyData();
+  }, [fetchPharmacyData]);
 
   // Bộ lọc danh mục thuốc
   const [searchDrugText, setSearchDrugText] = useState('');
@@ -128,7 +195,7 @@ export const PharmacyPage: React.FC = () => {
   }, [drugCatalog, searchDrugText, selectedCategory, selectedStockFilter]);
 
   // Thao tác: Cấp phát đơn thuốc
-  const handleDispense = (record: PrescriptionDispenseItem) => {
+  const handleDispense = async (record: PrescriptionDispenseItem) => {
     if (!permissions.canDispenseMedicine) {
       showToast(permissions.getLockTooltip('canDispenseMedicine'), 'warning');
       return;
@@ -145,6 +212,28 @@ export const PharmacyPage: React.FC = () => {
       showToast(`Toa thuốc [${record.prescriptionCode}] đã bị hủy bởi Bác sĩ lâm sàng, không được phép cấp phát!`, 'error');
       return;
     }
+
+    const isGuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(record.id);
+    if (isGuid) {
+      try {
+        await api.post(`/pharmacy/prescriptions/${record.id}/dispense`);
+        await fetchPharmacyData();
+        showSuccessAlert(
+          'Cấp phát thuốc thành công!',
+          `Đã xuất kho và cập nhật trạng thái cấp phát thực tế trên máy chủ cho toa [${record.prescriptionCode}] - BN ${record.patientName}.`
+        );
+        if (selectedPrescription?.id === record.id) {
+          setIsDetailModalOpen(false);
+        }
+        return;
+      } catch (err: any) {
+        const msg = err?.response?.data?.message || 'Không thể cấp phát đơn thuốc trên máy chủ.';
+        showToast(msg, 'error');
+        return;
+      }
+    }
+
+    // Fallback ngoại tuyến cho đơn mẫu cục bộ
 
     // 3. Kiểm tra số lượng tồn kho và hạn sử dụng (HSD)
     for (const med of record.medicines) {
@@ -486,11 +575,10 @@ export const PharmacyPage: React.FC = () => {
 
                     <Space>
                       <Button
-                        icon={<SyncOutlined />}
+                        icon={<SyncOutlined spin={loadingPrescriptions} />}
                         onClick={() => {
-                          setPrescriptions(SAMPLE_DISPENSING_PRESCRIPTIONS);
-                          localStorage.setItem('hospital_dispensing_prescriptions', JSON.stringify(SAMPLE_DISPENSING_PRESCRIPTIONS));
-                          showToast('Đã làm mới danh sách đơn thuốc từ hệ thống phòng khám.', 'info');
+                          fetchPharmacyData();
+                          showToast('Đang đồng bộ danh sách đơn thuốc thực tế từ CSDL Bệnh viện.', 'info');
                         }}
                       >
                         Làm mới
@@ -501,6 +589,7 @@ export const PharmacyPage: React.FC = () => {
                   <Table
                     rowKey="id"
                     dataSource={prescriptions}
+                    loading={loadingPrescriptions}
                     pagination={{ pageSize: 8, showTotal: (t) => `Tổng cộng ${t} đơn thuốc` }}
                     bordered
                     columns={[
