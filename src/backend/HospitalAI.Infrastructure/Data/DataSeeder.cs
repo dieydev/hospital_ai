@@ -35,10 +35,13 @@ public static class DataSeeder
         var cashierRole = await context.Roles.FirstAsync(r => r.Name == "Cashier");
         var patientRole = await context.Roles.FirstAsync(r => r.Name == "Patient");
 
-        // 2. Seed Default Accounts (Sử dụng mật khẩu cấu hình từ biến môi trường; trong môi trường Production không tạo tài khoản mật khẩu mặc định yếu)
+        // 2. Seed Default Accounts (Sử dụng mật khẩu cấu hình từ biến môi trường; trong môi trường Production không tạo tài khoản mật khẩu mặc định yếu hoặc placeholder)
         var seedEnv = Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT");
         var configuredSeedPwd = Environment.GetEnvironmentVariable("SEED_DEFAULT_PASSWORD");
-        var canSeedAccounts = !string.Equals(seedEnv, "Production", StringComparison.OrdinalIgnoreCase) || !string.IsNullOrWhiteSpace(configuredSeedPwd);
+        var hasValidProdPwd = !string.IsNullOrWhiteSpace(configuredSeedPwd) &&
+                              !configuredSeedPwd.Contains("CHANGE_ME", StringComparison.OrdinalIgnoreCase) &&
+                              configuredSeedPwd.Length >= 10;
+        var canSeedAccounts = !string.Equals(seedEnv, "Production", StringComparison.OrdinalIgnoreCase) || hasValidProdPwd;
         var initialSeedPassword = !string.IsNullOrWhiteSpace(configuredSeedPwd) ? configuredSeedPwd : "HospitalAI@2026!";
 
         if (canSeedAccounts && !await context.Users.AnyAsync(u => u.Username == "admin"))

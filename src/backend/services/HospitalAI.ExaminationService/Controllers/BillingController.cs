@@ -1,4 +1,5 @@
 using HospitalAI.Application.DTOs;
+using HospitalAI.Application.Interfaces;
 using HospitalAI.Infrastructure.Data;
 using HospitalAI.Infrastructure.Services;
 using Microsoft.AspNetCore.Authorization;
@@ -19,11 +20,16 @@ public class BillingController : ControllerBase
 {
     private readonly HospitalDbContext _dbContext;
     private readonly IConfiguration? _configuration;
+    private readonly IPaymentRealtimeNotifier? _realtimeNotifier;
 
-    public BillingController(HospitalDbContext dbContext, IConfiguration? configuration = null)
+    public BillingController(
+        HospitalDbContext dbContext,
+        IConfiguration? configuration = null,
+        IPaymentRealtimeNotifier? realtimeNotifier = null)
     {
         _dbContext = dbContext;
         _configuration = configuration;
+        _realtimeNotifier = realtimeNotifier;
     }
 
     private bool IsStaff()
@@ -211,6 +217,17 @@ public class BillingController : ControllerBase
             User.IsInRole("Cashier") || User.IsInRole("Admin"),
             User.IsInRole("Receptionist"));
 
+        if (result.Code == SettlementOutcomeCode.Success && result.Billing != null && _realtimeNotifier != null)
+        {
+            await _realtimeNotifier.NotifyBillingUpdatedAsync(
+                result.Billing.Id,
+                result.Billing.Status,
+                result.Billing.PaymentCode,
+                result.Billing.AppointmentId,
+                result.Billing.PaymentMethod,
+                result.Billing.TransactionRef);
+        }
+
         return result.Code switch
         {
             SettlementOutcomeCode.NotFound => NotFound(new { Message = result.Message }),
@@ -243,6 +260,17 @@ public class BillingController : ControllerBase
             User.IsInRole("Cashier") || User.IsInRole("Admin"),
             User.IsInRole("Receptionist"),
             User.IsInRole("Cashier"));
+
+        if (result.Code == SettlementOutcomeCode.Success && result.Billing != null && _realtimeNotifier != null)
+        {
+            await _realtimeNotifier.NotifyBillingUpdatedAsync(
+                result.Billing.Id,
+                result.Billing.Status,
+                result.Billing.PaymentCode,
+                result.Billing.AppointmentId,
+                result.Billing.PaymentMethod,
+                result.Billing.TransactionRef);
+        }
 
         return result.Code switch
         {

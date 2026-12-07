@@ -348,14 +348,48 @@ public class SecurityHardeningRegressionTests
         });
         Assert.IsType<UnauthorizedObjectResult>(unauthRes);
 
-        // Người dùng hợp lệ gửi ReturnUrl ngoài domain cho phép -> tự đưa về Vnpay:ReturnUrl mặc định
+        // Tạo hóa đơn thật thuộc về chính bệnh nhân đang đăng nhập để kiểm thử chống Open Redirect
+        var patientUserId = Guid.NewGuid();
+        var patientEntity = new Patient
+        {
+            Id = Guid.NewGuid(),
+            UserId = patientUserId,
+            PatientCode = "BN-REDIR-01",
+            FullName = "Nguyễn Redirect Test",
+            IdentityCardNumber = "079095009911",
+            EmergencyContactPhone = "0912345678"
+        };
+        var bill = new Billing
+        {
+            Id = Guid.NewGuid(),
+            PatientId = patientEntity.Id,
+            BillingType = "Registration",
+            PaymentCode = "HAIAA112233",
+            TotalAmount = 150000m,
+            Status = "Unpaid",
+            CreatedAt = DateTime.UtcNow
+        };
+        db.Patients.Add(patientEntity);
+        db.Billings.Add(bill);
+        await db.SaveChangesAsync();
+
+        // Người dùng hợp lệ gửi mã tự sinh "LH..." không gắn hóa đơn -> bị từ chối 400 BadRequest
         var userController = new PaymentController(paymentService, db, config)
         {
-            ControllerContext = CreateUserContext("Patient", Guid.NewGuid().ToString(), "0912345678")
+            ControllerContext = CreateUserContext("Patient", patientUserId.ToString(), "0912345678")
         };
-        var okRes = Assert.IsType<OkObjectResult>(await userController.CreatePaymentUrl(new PaymentInformationModel
+        var invalidOrderRes = await userController.CreatePaymentUrl(new PaymentInformationModel
         {
             OrderId = "LH123456",
+            Amount = 150000,
+            ReturnUrl = "https://dmedical.site/booking"
+        });
+        Assert.IsType<BadRequestObjectResult>(invalidOrderRes);
+
+        // Người dùng hợp lệ gửi ReturnUrl ngoài domain cho phép -> tự đưa về Vnpay:ReturnUrl mặc định
+        var okRes = Assert.IsType<OkObjectResult>(await userController.CreatePaymentUrl(new PaymentInformationModel
+        {
+            OrderId = bill.Id.ToString(),
             Amount = 150000,
             ReturnUrl = "https://evil.attacker.example/phishing"
         }));

@@ -24,6 +24,10 @@ public sealed class SepayPaymentOptions
     public string WebhookSecret { get; init; } = string.Empty;
     public int TimestampToleranceSeconds { get; init; } = 3600;
     public bool IsTimestampToleranceConfigValid { get; init; } = true;
+    public bool QrUseSubAccount { get; init; }
+
+    public string EffectiveQrAccountNumber =>
+        (QrUseSubAccount && !string.IsNullOrWhiteSpace(SubAccount)) ? SubAccount : AccountNumber;
 
     public bool IsSandbox => !string.Equals(Environment, "Live", StringComparison.OrdinalIgnoreCase);
 
@@ -34,7 +38,7 @@ public sealed class SepayPaymentOptions
 
     public bool HasValidQrConfig =>
         (!string.IsNullOrWhiteSpace(BankCode) || !string.IsNullOrWhiteSpace(BankBin)) &&
-        !string.IsNullOrWhiteSpace(AccountNumber) &&
+        !string.IsNullOrWhiteSpace(EffectiveQrAccountNumber) &&
         !string.IsNullOrWhiteSpace(AccountName);
 }
 
@@ -150,6 +154,8 @@ public static class PaymentQrHelper
         var bankBin = Read("PaymentQr:BankBin", "Sepay:BankBin", "SEPAY_BANK_BIN") ?? string.Empty;
         var accountNo = Read("Sepay:AccountNumber", "PaymentQr:AccountNumber", "SEPAY_ACCOUNT_NUMBER") ?? string.Empty;
         var subAccount = Read("Sepay:SubAccount", "PaymentQr:SubAccount", "SEPAY_SUB_ACCOUNT") ?? string.Empty;
+        var rawQrUseSubAccount = Read("Sepay:QrUseSubAccount", "PaymentQr:QrUseSubAccount", "SEPAY_QR_USE_SUBACCOUNT");
+        var qrUseSubAccount = bool.TryParse(rawQrUseSubAccount, out var parsedUseSub) && parsedUseSub;
         var accountName = Read("PaymentQr:AccountName", "Sepay:AccountName", "SEPAY_ACCOUNT_NAME") ?? string.Empty;
         var prefix = NormalizePrefix(Read("Sepay:PaymentPrefix", "PaymentQr:PaymentPrefix", "SEPAY_PAYMENT_PREFIX"));
         var secret = Read("Sepay:WebhookSecret", "SEPAY_WEBHOOK_SECRET") ?? string.Empty;
@@ -183,8 +189,59 @@ public static class PaymentQrHelper
             PaymentPrefix = prefix,
             WebhookSecret = secret,
             TimestampToleranceSeconds = tolerance,
-            IsTimestampToleranceConfigValid = toleranceValid
+            IsTimestampToleranceConfigValid = toleranceValid,
+            QrUseSubAccount = qrUseSubAccount
         };
+    }
+
+    /// <summary>
+    /// Kiểm tra cấu hình SePay trước khi cho phép chạy chế độ Live (fail-closed).
+    /// Trả về danh sách lỗi (không bao giờ chứa giá trị secret).
+    /// </summary>
+    public static System.Collections.Generic.IReadOnlyList<string> ValidateLiveConfiguration(SepayPaymentOptions options)
+    {
+        var errors = new System.Collections.Generic.List<string>();
+        if (options.IsSandbox) return errors;
+
+        if (string.IsNullOrWhiteSpace(options.BankCode) && string.IsNullOrWhiteSpace(options.BankBin))
+            errors.Add("Thiếu SEPAY_BANK_CODE hoặc SEPAY_BANK_BIN.");
+
+        var normalizedAcc = BillingSettlementService.NormalizeAccountNumber(options.AccountNumber);
+        if (string.IsNullOrWhiteSpace(normalizedAcc) ||
+            normalizedAcc.Length < 6 ||
+            normalizedAcc == "0000000001" ||
+            normalizedAcc.All(c => c == '0'))
+            errors.Add("SEPAY_ACCOUNT_NUMBER đang trống hoặc là số tài khoản demo.");
+
+        if (string.IsNullOrWhiteSpace(options.AccountName))
+            errors.Add("Thiếu SEPAY_ACCOUNT_NAME.");
+
+        if (string.IsNullOrWhiteSpace(options.WebhookSecret) ||
+            options.WebhookSecret.Length < 16 ||
+            options.WebhookSecret.Contains("CHANGE_ME", StringComparison.OrdinalIgnoreCase))
+            errors.Add("SEPAY_WEBHOOK_SECRET trống, quá ngắn (< 16 ký tự) hoặc còn giá trị mẫu CHANGE_ME.");
+
+        if (!options.IsTimestampToleranceConfigValid)
+            errors.Add($"SEPAY_TIMESTAMP_TOLERANCE_SECONDS phải nằm trong khoảng 1..{MaxAllowedTimestampToleranceSeconds}.");
+
+        if (options.QrUseSubAccount && string.IsNullOrWhiteSpace(options.SubAccount))
+            errors.Add("SEPAY_QR_USE_SUBACCOUNT=true nhưng thiếu SEPAY_SUB_ACCOUNT.");
+
+        return errors;
+    }
+
+    /// <summary>
+    /// Ném lỗi khởi động nếu SEPAY_ENVIRONMENT=Live nhưng cấu hình thiếu/không hợp lệ.
+    /// </summary>
+    public static void EnsureLiveConfigurationOrThrow(IConfiguration? configuration)
+    {
+        var options = ResolveOptions(configuration);
+        var errors = ValidateLiveConfiguration(options);
+        if (errors.Count > 0)
+        {
+            throw new InvalidOperationException(
+                "Không thể khởi động chế độ thanh toán SePay Live vì cấu hình không hợp lệ: " + string.Join(" ", errors));
+        }
     }
 
     public static string? BuildVietQrImageUrl(SepayPaymentOptions options, decimal amount, string transferContent)
@@ -195,7 +252,7 @@ public static class PaymentQrHelper
         }
 
         var bankSlug = !string.IsNullOrWhiteSpace(options.BankCode) ? options.BankCode : options.BankBin;
-        return BuildVietQrImageUrl(bankSlug, options.AccountNumber, options.AccountName, amount, transferContent);
+        return BuildVietQrImageUrl(bankSlug, options.EffectiveQrAccountNumber, options.AccountName, amount, transferContent);
     }
 
     public static string BuildVietQrImageUrl(string bankIdentifier, string accountNo, string accountName, decimal amount, string transferContent)

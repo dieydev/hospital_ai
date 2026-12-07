@@ -6,7 +6,6 @@ import '../../core/theme.dart';
 import '../../providers/appointment_provider.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/patient_provider.dart';
-import '../booking/vnpay_payment_view.dart';
 import '../profile/complete_profile_view.dart';
 import 'my_appointments_view.dart';
 
@@ -32,6 +31,7 @@ class BookAppointmentView extends StatefulWidget {
 
 class _BookAppointmentViewState extends State<BookAppointmentView> {
   int _currentStep = 0;
+  bool _isSubmitting = false;
 
   /// Tính tuổi từ chuỗi ngày sinh (ISO 8601 hoặc dd/MM/yyyy)
   int _calculateAge(String ngaySinh) {
@@ -1763,6 +1763,9 @@ class _BookAppointmentViewState extends State<BookAppointmentView> {
   }
 
   Future<void> _showSuccessConfirmation() async {
+    if (_isSubmitting) return;
+    setState(() => _isSubmitting = true);
+
     showDialog(
       context: context,
       barrierDismissible: false,
@@ -1774,6 +1777,7 @@ class _BookAppointmentViewState extends State<BookAppointmentView> {
 
     if (user == null || _selectedDepartment == null || _selectedDoctor == null || _selectedTimeSlot == null) {
       Navigator.pop(context); // Close loading
+      setState(() => _isSubmitting = false);
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Vui lòng chọn đầy đủ thông tin!'), backgroundColor: Colors.red),
       );
@@ -1804,27 +1808,21 @@ class _BookAppointmentViewState extends State<BookAppointmentView> {
     };
 
     final provider = context.read<AppointmentProvider>();
-    String? vnpayUrl;
     String? createdId;
 
     try {
-      // 1. Gửi đặt lịch hẹn
+      // Đặt lịch trực tuyến chỉ gửi triệu chứng & nguyện vọng khám;
+      // Nhân viên Tiếp nhận xác nhận & Nhân viên Sàng lọc phân khoa chính thức rồi Backend mới tạo hóa đơn thanh toán.
       final result = await provider.bookAppointment(appointmentData);
       createdId = result?['id']?.toString();
       _lastCreatedAppointmentId = createdId;
-
-      // 2. Thử lấy link thanh toán VNPay (nếu dịch vụ thanh toán sẵn sàng)
-      try {
-        vnpayUrl = await provider.getVnPayUrl(150000, 'Thanh toan phi kham benh ${user.hoTen}');
-      } catch (_) {
-        // Nếu cổng VNPay chưa cấu hình hoặc bận, tiếp tục quy trình thanh toán tại quầy
-      }
     } catch (e) {
       if (!mounted) return;
-      Navigator.pop(context); // Luôn đóng loading dialog nếu lỗi
+      Navigator.pop(context); // Close loading dialog
+      setState(() => _isSubmitting = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Lỗi: ${e.toString().replaceAll("Exception: ", "")}'),
+          content: Text('Không thể đặt lịch: ${e.toString().replaceAll("Exception: ", "")}'),
           backgroundColor: Colors.red,
         ),
       );
@@ -1832,28 +1830,11 @@ class _BookAppointmentViewState extends State<BookAppointmentView> {
     }
 
     if (!mounted) return;
-    Navigator.pop(context); // Luôn đóng loading dialog thành công!
-
-    if (vnpayUrl != null && vnpayUrl.isNotEmpty) {
-      // Navigate to VNPay WebView
-      final isSuccess = await Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (context) => VnPayPaymentView(paymentUrl: vnpayUrl!),
-        ),
-      );
-
-      if (!mounted) return;
-
-      if (isSuccess == true) {
-        _showFinalSuccessDialog('Thanh toán VNPay thành công. Hệ thống đã xác nhận lịch khám!');
-      } else {
-        _showFinalSuccessDialog('Đã ghi nhận đặt lịch thành công. Quý khách có thể thanh toán viện phí trực tiếp tại quầy tiếp nhận.');
-      }
-    } else {
-      if (!mounted) return;
-      _showFinalSuccessDialog('Đã ghi nhận đặt lịch thành công! Quý khách vui lòng thanh toán viện phí tại quầy tiếp nhận.');
-    }
+    Navigator.pop(context); // Close loading dialog
+    setState(() => _isSubmitting = false);
+    _showFinalSuccessDialog(
+      'Đã ghi nhận đặt lịch thành công! Đến viện vui lòng quét QR Check-in tại Tiếp nhận -> qua Nhân viên Sàng lọc phân khoa -> thanh toán VietQR SePay hoặc Quầy Thu ngân.',
+    );
   }
 
   void _showFinalSuccessDialog(String paymentMessage) {

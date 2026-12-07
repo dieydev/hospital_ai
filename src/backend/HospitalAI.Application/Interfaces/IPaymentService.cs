@@ -1,5 +1,7 @@
-
+using System;
 using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace HospitalAI.Application.Interfaces;
 
@@ -15,4 +17,16 @@ public interface IPaymentService
 {
     string CreatePaymentUrl(PaymentInformationModel model, string ipAddress);
     bool ValidateSignature(IDictionary<string, string> collections);
+}
+
+public interface IPaymentRealtimeNotifier
+{
+    Task NotifyBillingUpdatedAsync(
+        Guid billingId,
+        string status,
+        string? paymentCode,
+        Guid? appointmentId,
+        string? paymentMethod,
+        string? transactionRef,
+        CancellationToken ct = default);
 }

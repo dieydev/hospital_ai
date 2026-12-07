@@ -58,6 +58,7 @@ namespace HospitalAI.QueueService.Controllers
         public string? PaymentMethod { get; set; }
         public decimal BillingAmount { get; set; }
         public string? PaymentQrUrl { get; set; }
+        // Không tin giá/trạng thái từ Client; giữ thuộc tính để tương thích JSON nhưng luôn bị Backend bỏ qua.
         public decimal? RequestedFeeAmount { get; set; }
     }
 
@@ -205,14 +206,7 @@ namespace HospitalAI.QueueService.Controllers
             EnsureSlotsLoaded();
         }
 
-        private static decimal ResolveAppointmentFee(OnlineAppointmentItem model)
-        {
-            if (model.RequestedFeeAmount.HasValue && model.RequestedFeeAmount.Value >= 0m && model.RequestedFeeAmount.Value <= 5_000_000m)
-            {
-                return decimal.Round(model.RequestedFeeAmount.Value, 2, MidpointRounding.AwayFromZero);
-            }
-            return DepartmentFeeCatalog.ResolveDepartmentFee(model.DepartmentName);
-        }
+        // Bỏ qua hoàn toàn RequestedFeeAmount từ Client — Backend tính phí chính thức sau khi Triage phân khoa.
 
         private void ApplyBillingToAppointmentDto(OnlineAppointmentItem dto, Billing bill, SepayPaymentOptions options)
         {
@@ -267,7 +261,7 @@ namespace HospitalAI.QueueService.Controllers
                 {
                     ApplyBillingToAppointmentDto(item, bill, options);
                 }
-                else if (!DepartmentFeeCatalog.IsPreBilledOnlineVisit(item.AppointmentType, item.PackageName, item.SymptomsReason))
+                else
                 {
                     item.BillingId = null;
                     item.PaymentCode = null;
@@ -900,6 +894,15 @@ namespace HospitalAI.QueueService.Controllers
             var aptGuid = Guid.NewGuid();
             model.Id = aptGuid.ToString();
             model.Status = "Pending";
+            model.CheckInStatus = "PendingQR";
+            model.CheckedInAt = null;
+            model.RequestedFeeAmount = null;
+            model.BillingId = null;
+            model.PaymentCode = null;
+            model.PaymentStatus = "PendingTriage";
+            model.PaymentMethod = null;
+            model.BillingAmount = 0m;
+            model.PaymentQrUrl = null;
 
             if (string.IsNullOrEmpty(model.CreatedAt))
             {
@@ -1110,8 +1113,6 @@ namespace HospitalAI.QueueService.Controllers
                     }
 
                     var sepayOptions = PaymentQrHelper.ResolveOptions(_configuration);
-                    var isPreBilledOnline = DepartmentFeeCatalog.IsPreBilledOnlineVisit(model.AppointmentType, model.PackageName, model.SymptomsReason);
-                    var resolvedFee = ResolveAppointmentFee(model);
 
                     // Idempotency: Kiểm tra nếu bệnh nhân đã đặt lịch cùng ngày và giờ trước đó
                     var existingDbDuplicate = await _dbContext.Appointments.FirstOrDefaultAsync(a =>
@@ -1126,17 +1127,6 @@ namespace HospitalAI.QueueService.Controllers
                             .FirstOrDefaultAsync(b => b.AppointmentId == existingDbDuplicate.Id
                                 && b.BillingType == "Registration"
                                 && b.Status != "Cancelled");
-
-                        if (existingBill == null && isPreBilledOnline)
-                        {
-                            existingBill = await BillingSettlementService.GetOrCreateRegistrationBillingAsync(
-                                _dbContext,
-                                patient.Id,
-                                existingDbDuplicate.Id,
-                                resolvedFee,
-                                $"Phí khám đặt lịch - {model.DepartmentName}",
-                                sepayOptions);
-                        }
 
                         if (slotTx != null) await slotTx.CommitAsync();
                         model.Id = existingDbDuplicate.Id.ToString();
@@ -1180,28 +1170,13 @@ namespace HospitalAI.QueueService.Controllers
                     _dbContext.Appointments.Add(appointmentEntity);
                     await _dbContext.SaveChangesAsync();
 
-                    if (isPreBilledOnline)
-                    {
-                        // Gói khám định giá sẵn / Tái khám đúng chuyên khoa: khởi tạo 1 hóa đơn Registration dùng chung Online & Thu ngân
-                        var aptBilling = await BillingSettlementService.GetOrCreateRegistrationBillingAsync(
-                            _dbContext,
-                            patient.Id,
-                            appointmentEntity.Id,
-                            resolvedFee,
-                            $"Phí khám đặt lịch - {model.DepartmentName}",
-                            sepayOptions);
-
-                        ApplyBillingToAppointmentDto(model, aptBilling, sepayOptions);
-                    }
-                    else
-                    {
-                        // Cách 1: Khám mới lần đầu hoãn thu phí tới sau khi Nhân viên Sàng lọc (Triage) phân đúng chuyên khoa
-                        model.BillingId = null;
-                        model.PaymentCode = null;
-                        model.PaymentStatus = "PendingTriage";
-                        model.BillingAmount = 0m;
-                        model.PaymentQrUrl = null;
-                    }
+                    // Bệnh nhân chỉ gửi triệu chứng / nguyện vọng khi đặt lịch; tuyệt đối không tự chốt khoa & hóa đơn ngay.
+                    // Tiếp nhận xác nhận -> Nhân viên Sàng lọc ghi sinh hiệu & phân khoa -> Backend mới tạo hóa đơn chính thức.
+                    model.BillingId = null;
+                    model.PaymentCode = null;
+                    model.PaymentStatus = "PendingTriage";
+                    model.BillingAmount = 0m;
+                    model.PaymentQrUrl = null;
 
                     if (slotTx != null)
                     {
@@ -1484,10 +1459,25 @@ namespace HospitalAI.QueueService.Controllers
                 return NotFound(new { message = "Không tìm thấy lịch hẹn" });
             }
 
+            var allowedStatuses = new[] { "Pending", "Confirmed", "CheckedIn", "Completed", "Cancelled" };
+            var targetStatus = allowedStatuses.FirstOrDefault(s => string.Equals(s, dto.Status?.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (targetStatus == null)
+            {
+                return BadRequest(new { message = "Trạng thái lịch hẹn không hợp lệ." });
+            }
+            if (string.Equals(appointment.Status, "Completed", StringComparison.OrdinalIgnoreCase) && targetStatus != "Completed")
+            {
+                return BadRequest(new { message = "Lịch hẹn đã hoàn tất khám, không thể đảo ngược trạng thái." });
+            }
+            if (string.Equals(appointment.Status, "Cancelled", StringComparison.OrdinalIgnoreCase) && targetStatus != "Cancelled")
+            {
+                return BadRequest(new { message = "Lịch hẹn đã hủy, vui lòng đặt lịch mới thay vì khôi phục." });
+            }
+
             lock (_lock)
             {
-                appointment.Status = dto.Status;
-                if (dto.Status == "Completed")
+                appointment.Status = targetStatus;
+                if (targetStatus == "Completed")
                 {
                     appointment.CheckInStatus = "CheckedInQR";
                     appointment.CheckedInAt = DateTime.UtcNow.ToString("o");
@@ -1503,7 +1493,7 @@ namespace HospitalAI.QueueService.Controllers
                     var dbApt = await _dbContext.Appointments.FirstOrDefaultAsync(a => a.Id == aptGuid);
                     if (dbApt != null)
                     {
-                        dbApt.Status = dto.Status;
+                        dbApt.Status = targetStatus;
                         await _dbContext.SaveChangesAsync();
                     }
                 }
@@ -1584,9 +1574,9 @@ namespace HospitalAI.QueueService.Controllers
                 }
             }
 
-            if (appointment.Status == "Completed")
+            if (appointment.Status == "Completed" || (!IsStaff() && appointment.Status == "CheckedIn"))
             {
-                return BadRequest(new { message = "Lịch hẹn đã được check-in khám tại bệnh viện, không thể hủy." });
+                return BadRequest(new { message = "Lịch hẹn đã check-in hoặc hoàn tất khám tại bệnh viện, bệnh nhân không thể tự hủy." });
             }
 
             lock (_lock)
@@ -1596,7 +1586,7 @@ namespace HospitalAI.QueueService.Controllers
                 SaveToFile();
             }
 
-            // Đồng bộ hủy lịch xuống CSDL SQL Server (Giải phóng định mức Quota chính thức)
+            // Đồng bộ hủy lịch xuống CSDL SQL Server (Chỉ hủy hóa đơn Unpaid; tuyệt đối không thay đổi/xóa hóa đơn đã Paid)
             try
             {
                 if (Guid.TryParse(id, out var aptGuid))
@@ -1605,13 +1595,24 @@ namespace HospitalAI.QueueService.Controllers
                     if (dbApt != null)
                     {
                         dbApt.Status = "Cancelled";
-                        var unpaidBills = await _dbContext.Billings
-                            .Where(b => b.AppointmentId == aptGuid && b.BillingType == "Registration" && b.Status == "Unpaid")
+                        var relatedBills = await _dbContext.Billings
+                            .Where(b => b.AppointmentId == aptGuid && b.BillingType == "Registration" && b.Status != "Cancelled")
                             .ToListAsync();
-                        foreach (var unpaidBill in unpaidBills)
+                        foreach (var bill in relatedBills)
                         {
-                            unpaidBill.Status = "Cancelled";
-                            unpaidBill.DiscrepancyNote = "Hủy tự động do lịch hẹn đã bị hủy.";
+                            if (bill.Status == "Unpaid")
+                            {
+                                bill.Status = "Cancelled";
+                                bill.DiscrepancyNote = "Hủy tự động do lịch hẹn đã bị hủy.";
+                            }
+                            else if (bill.Status == "Paid")
+                            {
+                                var auditMsg = "Lịch hẹn đã hủy sau khi thanh toán — Cần Thu ngân đối soát/hoàn phí theo quy định.";
+                                if (string.IsNullOrWhiteSpace(bill.DiscrepancyNote))
+                                    bill.DiscrepancyNote = auditMsg;
+                                else if (!bill.DiscrepancyNote.Contains(auditMsg, StringComparison.Ordinal))
+                                    bill.DiscrepancyNote = $"{bill.DiscrepancyNote} | {auditMsg}";
+                            }
                         }
                         await _dbContext.SaveChangesAsync();
                     }

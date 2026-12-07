@@ -5,6 +5,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import '../../core/theme.dart';
 import '../../providers/appointment_provider.dart';
 import '../../providers/auth_provider.dart';
+import '../booking/hospital_payment_view.dart';
 import 'book_appointment_view.dart';
 
 class MyAppointmentsView extends StatefulWidget {
@@ -274,7 +275,12 @@ class _MyAppointmentsViewState extends State<MyAppointmentsView> {
 
     final isCancelable = status.toLowerCase() != 'cancelled' &&
         status.toLowerCase() != 'completed' &&
+        status.toLowerCase() != 'checkedin' &&
         status.toLowerCase() != 'đã hủy';
+    final billingId = item['billingId']?.toString();
+    final paymentCode = item['paymentCode']?.toString();
+    final paymentStatus = item['paymentStatus']?.toString() ?? 'PendingTriage';
+    final billingAmount = (item['billingAmount'] as num?) ?? 0;
     final isFollowUp = item['appointmentType'] == 'FollowUp' ||
         symptoms.toLowerCase().contains('tái khám');
 
@@ -420,6 +426,46 @@ class _MyAppointmentsViewState extends State<MyAppointmentsView> {
                     ),
                   ),
                 ),
+
+                if (billingId != null && billingId.isNotEmpty && paymentStatus == 'Unpaid') ...[
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 40,
+                    child: ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF10B981),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        elevation: 0,
+                      ),
+                      onPressed: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => HospitalPaymentView(highlightBillingId: billingId),
+                          ),
+                        ).then((_) => _loadAppointments());
+                      },
+                      icon: const Icon(Icons.qr_code_rounded, size: 18, color: Colors.white),
+                      label: Text(
+                        'THANH TOÁN VIETQR ${paymentCode ?? ''} (${billingAmount.round().toString().replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (m) => '${m[1]}.')} đ)',
+                        style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white),
+                      ),
+                    ),
+                  ),
+                ] else if (paymentStatus == 'Paid') ...[
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      const Icon(Icons.verified_rounded, size: 16, color: Color(0xFF10B981)),
+                      const SizedBox(width: 6),
+                      Text(
+                        'Đã thanh toán viện phí (${paymentCode ?? ''})',
+                        style: GoogleFonts.inter(fontSize: 12, fontWeight: FontWeight.w600, color: const Color(0xFF059669)),
+                      ),
+                    ],
+                  ),
+                ],
 
                 // Nút Đặt lịch tái khám nhanh với cùng bác sĩ
                 const SizedBox(height: 10),

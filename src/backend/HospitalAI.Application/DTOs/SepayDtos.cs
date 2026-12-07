@@ -50,9 +50,14 @@ public class PaymentQrPublicConfigDto
     public string BankCode { get; set; } = string.Empty;
     public string BankBin { get; set; } = string.Empty;
     public string AccountNumber { get; set; } = string.Empty;
+    public string SubAccount { get; set; } = string.Empty;
+    public bool QrUseSubAccount { get; set; }
     public string AccountName { get; set; } = string.Empty;
     public string PaymentPrefix { get; set; } = "HAI";
     public bool IsConfigured { get; set; }
+    /// <summary>VNPay chỉ bật khi có đủ cấu hình Merchant (TmnCode/HashSecret/BaseUrl HTTPS).</summary>
+    public bool VnpayEnabled { get; set; }
+    public bool VnpayIsSandbox { get; set; } = true;
 }
 
 public class BillingStatusSummaryDto

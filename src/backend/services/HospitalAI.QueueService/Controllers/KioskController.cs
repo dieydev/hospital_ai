@@ -526,8 +526,7 @@ public class KioskController : ControllerBase
         var dept = dbApt.Schedule?.Department
                    ?? await ResolveDepartmentByNameAsync(prevExam?.DepartmentName);
 
-        var isPreBilledVisit = DepartmentFeeCatalog.IsPreBilledOnlineVisit(visitType, null, dbApt.Symptoms);
-        var options = PaymentQrHelper.ResolveOptions(_configuration);
+        // Chỉ đọc hóa đơn nếu Sàng lọc đã chốt trước đó; tuyệt đối không tự tạo hóa đơn trước bước Sàng lọc.
         KioskBillingSummaryDto? billingSummary = null;
 
         var existingRegBill = await _dbContext.Billings
@@ -539,27 +538,9 @@ public class KioskController : ControllerBase
             .OrderByDescending(b => b.CreatedAt)
             .FirstOrDefaultAsync();
 
-        if (existingRegBill != null)
+        if (existingRegBill != null && existingRegBill.Status == "Unpaid")
         {
-            if (existingRegBill.Status == "Unpaid")
-            {
-                billingSummary = BuildBillingSummary(existingRegBill, patient, _configuration);
-            }
-        }
-        else if (string.IsNullOrWhiteSpace(patient.HealthInsuranceNumber) && isPreBilledVisit)
-        {
-            var deptFee = DepartmentFeeCatalog.ResolveDepartmentFee(dept.DepartmentName);
-            var regBill = await BillingSettlementService.GetOrCreateRegistrationBillingAsync(
-                _dbContext,
-                patient.Id,
-                dbApt.Id,
-                deptFee,
-                $"Phí khám đặt lịch - {dept.DepartmentName}",
-                options);
-            if (regBill.Status == "Unpaid")
-            {
-                billingSummary = BuildBillingSummary(regBill, patient, _configuration);
-            }
+            billingSummary = BuildBillingSummary(existingRegBill, patient, _configuration);
         }
 
         var isAlreadyCheckedIn = string.Equals(dbApt.Status, "CheckedIn", StringComparison.OrdinalIgnoreCase);
@@ -592,7 +573,7 @@ public class KioskController : ControllerBase
         {
             checkInMsg += $" Quý khách còn hóa đơn {billingSummary.BillingCode} ({billingSummary.Amount:N0} VNĐ), vui lòng thanh toán tại Quầy Thu ngân.";
         }
-        else if (existingRegBill == null && string.IsNullOrWhiteSpace(patient.HealthInsuranceNumber) && !isPreBilledVisit)
+        else if (existingRegBill == null && string.IsNullOrWhiteSpace(patient.HealthInsuranceNumber))
         {
             checkInMsg += " Vui lòng qua Bàn Sàng Lọc (Triage) để đo sinh hiệu, phân đúng chuyên khoa và chốt hóa đơn tại Quầy Thu ngân.";
         }

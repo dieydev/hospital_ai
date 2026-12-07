@@ -508,6 +508,7 @@ class AppointmentProvider extends ChangeNotifier {
 
   Future<Map<String, dynamic>?> bookAppointment(Map<String, dynamic> appointmentData) async {
     _isLoading = true;
+    _errorMessage = null;
     notifyListeners();
     try {
       final res = await _apiService.post('/appointments', appointmentData);
@@ -516,32 +517,10 @@ class AppointmentProvider extends ChangeNotifier {
         notifyListeners();
         return res;
       }
-      return null;
+      throw Exception('Phản hồi đặt lịch không hợp lệ từ máy chủ.');
     } catch (e) {
-      // Khi gặp lỗi kết nối hoặc timeout máy chủ:
-      // Tự động khởi tạo lịch khám dự phòng (offline ticket) với đầy đủ thông tin & mã QR Pass
-      // để người bệnh không bị gián đoạn quy trình hoặc mất thông tin đã nhập
-      final now = DateTime.now();
-      final aptId = 'apt-${now.millisecondsSinceEpoch}';
-      final pCode = (appointmentData['patientCode'] ?? '').toString().trim();
-      final isFollowUp = appointmentData['appointmentType'] == 'FollowUp';
-      final qrCompact = isFollowUp
-          ? 'MEDQR|$aptId|$pCode|FOLLOWUP'
-          : 'MEDQR|$aptId|$pCode';
-
-      final fallbackApt = {
-        'id': aptId,
-        ...appointmentData,
-        'status': 'Pending',
-        'createdAt': now.toIso8601String(),
-        'qrCode': qrCompact,
-        'checkInStatus': 'PendingQR',
-        'isOfflineCreated': true,
-      };
-
-      _myAppointments.insert(0, fallbackApt);
-      notifyListeners();
-      return fallbackApt;
+      _errorMessage = e.toString().replaceAll('Exception: ', '');
+      rethrow;
     } finally {
       _isLoading = false;
       notifyListeners();
@@ -559,46 +538,88 @@ class AppointmentProvider extends ChangeNotifier {
       final res = await _apiService.get('/appointments');
       if (res is List) {
         // Backend /appointments đã lọc nghiêm ngặt theo tài khoản đăng nhập (UserId / SĐT / Mã BN)
-        // Không lọc bỏ client-side theo phoneNumber thô để tránh ẩn lịch hẹn khi đăng nhập bằng Google/username hoặc đặt cho người thân
         _myAppointments = res.whereType<Map<String, dynamic>>().toList();
       }
-    } catch (_) {
-      // Giữ danh sách hiện tại nếu có lỗi mạng
+    } catch (e) {
+      _errorMessage = e.toString().replaceAll('Exception: ', '');
     } finally {
       _isLoading = false;
       notifyListeners();
     }
   }
 
-  Future<bool> cancelAppointment(String appointmentId) async {
+  Future<bool> cancelAppointment(String appointmentId, {String? reason}) async {
     try {
-      await _apiService.put('/appointments/$appointmentId/status', {'status': 'Cancelled'});
+      await _apiService.put('/appointments/$appointmentId/cancel', {
+        'reason': reason ?? 'Bệnh nhân chủ động hủy lịch từ ứng dụng',
+      });
       final idx = _myAppointments.indexWhere((a) => a['id']?.toString() == appointmentId);
       if (idx != -1) {
         _myAppointments[idx]['status'] = 'Cancelled';
+        if (_myAppointments[idx]['paymentStatus'] == 'Unpaid') {
+          _myAppointments[idx]['paymentStatus'] = 'Cancelled';
+        }
         notifyListeners();
       }
       return true;
-    } catch (_) {
-      final idx = _myAppointments.indexWhere((a) => a['id']?.toString() == appointmentId);
-      if (idx != -1) {
-        _myAppointments[idx]['status'] = 'Cancelled';
-        notifyListeners();
-      }
-      return true;
+    } catch (e) {
+      _errorMessage = e.toString().replaceAll('Exception: ', '');
+      notifyListeners();
+      return false;
     }
   }
 
-  Future<String?> getVnPayUrl(double amount, String orderDescription) async {
+  Future<Map<String, dynamic>> fetchPaymentQrConfig() async {
+    final res = await _apiService.get('/payment/qr-config');
+    if (res is Map<String, dynamic>) {
+      return res;
+    }
+    throw Exception('Không thể tải cấu hình thanh toán từ máy chủ.');
+  }
+
+  Future<List<Map<String, dynamic>>> fetchMyBillings({String? status}) async {
+    final endpoint = (status != null && status.isNotEmpty) ? '/billing?status=$status' : '/billing';
+    final res = await _apiService.get(endpoint);
+    if (res is List) {
+      return res.whereType<Map<String, dynamic>>().toList();
+    }
+    return [];
+  }
+
+  Future<Map<String, dynamic>> fetchBillingStatus(String billingId) async {
+    final res = await _apiService.get('/billing/$billingId/status');
+    if (res is Map<String, dynamic>) {
+      return res;
+    }
+    throw Exception('Không thể kiểm tra trạng thái hóa đơn từ máy chủ.');
+  }
+
+  Future<String?> getVnPayUrl({required String billingId, String? orderDescription}) async {
+    if (billingId.trim().isEmpty) {
+      throw Exception('Thiếu mã hóa đơn hợp lệ từ máy chủ.');
+    }
+    final res = await _apiService.post('/payment/create-payment-url', {
+      'orderId': billingId.trim(),
+      'orderDescription': orderDescription ?? 'Thanh toan vien phi ${billingId.trim()}',
+    });
+    if (res is Map<String, dynamic>) {
+      return (res['url'] ?? res['Url'])?.toString();
+    }
+    return null;
+  }
+
+  /// Chuyển tiếp tham số đã ký từ URL vnpay-return lên Backend đang kết nối
+  /// (hỗ trợ cả Sandbox SettleOnReturnInSandbox và Production đối soát an toàn).
+  Future<void> forwardVnPayReturn(Uri returnUri) async {
+    if (returnUri.queryParameters.isEmpty) return;
+    final endpoint = Uri(
+      path: '/payment/vnpay-return',
+      queryParameters: returnUri.queryParameters,
+    ).toString();
     try {
-      final res = await _apiService.post('/payment/create-payment-url', {
-        'amount': amount,
-        'orderDescription': orderDescription,
-        'orderId': 'LH${DateTime.now().millisecondsSinceEpoch.toString().substring(6)}'
-      });
-      return res['url'] as String?;
-    } catch (e) {
-      rethrow;
+      await _apiService.get(endpoint);
+    } catch (_) {
+      // Trạng thái thanh toán thực tế luôn được xác minh qua fetchBillingStatus(billingId).
     }
   }
 }

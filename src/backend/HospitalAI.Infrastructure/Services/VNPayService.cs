@@ -36,8 +36,9 @@ public class VNPayService : IPaymentService
             { "vnp_Version", vnp_Version ?? "2.1.0" },
             { "vnp_Command", vnp_Command ?? "pay" },
             { "vnp_TmnCode", vnp_TmnCode! },
-            { "vnp_Amount", (model.Amount * 100).ToString() }, 
+            { "vnp_Amount", ((long)Math.Round(model.Amount * 100, MidpointRounding.AwayFromZero)).ToString(System.Globalization.CultureInfo.InvariantCulture) },
             { "vnp_CreateDate", timeNow.ToString("yyyyMMddHHmmss") },
+            { "vnp_ExpireDate", timeNow.AddMinutes(15).ToString("yyyyMMddHHmmss") },
             { "vnp_CurrCode", "VND" },
             { "vnp_IpAddr", ipAddress },
             { "vnp_Locale", "vn" },
@@ -111,7 +112,7 @@ public class VNPayService : IPaymentService
                CryptographicOperations.FixedTimeEquals(expectedBytes, providedBytes);
     }
 
-    private static string HmacSHA512(string key, string inputData)
+    internal static string HmacSHA512(string key, string inputData)
     {
         var hash = new StringBuilder();
         byte[] keyBytes = Encoding.UTF8.GetBytes(key);
@@ -125,5 +126,46 @@ public class VNPayService : IPaymentService
             }
         }
         return hash.ToString();
+    }
+}
+
+/// <summary>
+/// Đọc trạng thái cấu hình VNPay (không trả về giá trị bí mật).
+/// VNPay chỉ được bật khi có đủ TmnCode + HashSecret + BaseUrl thật do VNPay cấp.
+/// </summary>
+public static class VnpayConfig
+{
+    public static bool IsConfigured(IConfiguration? configuration)
+    {
+        var tmn = configuration?["Vnpay:TmnCode"];
+        var secret = configuration?["Vnpay:HashSecret"];
+        var baseUrl = configuration?["Vnpay:BaseUrl"];
+        var returnUrl = configuration?["Vnpay:ReturnUrl"];
+        return !string.IsNullOrWhiteSpace(tmn) &&
+               !string.IsNullOrWhiteSpace(secret) &&
+               !string.IsNullOrWhiteSpace(baseUrl) &&
+               !string.IsNullOrWhiteSpace(returnUrl) &&
+               !tmn.Contains("CHANGE_ME", StringComparison.OrdinalIgnoreCase) &&
+               !secret.Contains("CHANGE_ME", StringComparison.OrdinalIgnoreCase) &&
+               !returnUrl.Contains("CHANGE_ME", StringComparison.OrdinalIgnoreCase) &&
+               Uri.TryCreate(baseUrl, UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps &&
+               Uri.TryCreate(returnUrl, UriKind.Absolute, out var ret) &&
+               (ret.Scheme == Uri.UriSchemeHttp || ret.Scheme == Uri.UriSchemeHttps);
+    }
+
+    public static bool IsSandbox(IConfiguration? configuration)
+    {
+        var baseUrl = configuration?["Vnpay:BaseUrl"] ?? string.Empty;
+        return baseUrl.Contains("sandbox", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Chỉ cho phép gạch nợ từ Return URL (trình duyệt) khi đang ở VNPay Sandbox và bật cờ rõ ràng
+    /// (môi trường local không nhận được IPN). Production luôn chỉ gạch nợ qua IPN server-to-server.
+    /// </summary>
+    public static bool AllowSettleOnReturn(IConfiguration? configuration)
+    {
+        return IsSandbox(configuration) &&
+               bool.TryParse(configuration?["Vnpay:SettleOnReturnInSandbox"], out var flag) && flag;
     }
 }

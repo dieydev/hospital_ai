@@ -33,7 +33,6 @@ export interface OnlineAppointmentItem {
   paymentMethod?: string;
   billingAmount?: number;
   paymentQrUrl?: string;
-  requestedFeeAmount?: number;
 }
 
 export interface TimeSlotQuotaItem {

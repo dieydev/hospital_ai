@@ -56,29 +56,7 @@ builder.Services.AddRequestTimeouts(options =>
 builder.Services.AddControllers();
 builder.Services.AddHttpClient();
 
-var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()
-    ?? new[] { "http://localhost:5173", "http://localhost:3000", "http://localhost:5000" };
-
-builder.Services.AddCors(options =>
-{
-    options.AddPolicy("HospitalCorsPolicy", policy =>
-    {
-        if (builder.Environment.IsDevelopment())
-        {
-            policy.SetIsOriginAllowed(_ => true)
-                  .WithMethods("GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS")
-                  .AllowAnyHeader()
-                  .AllowCredentials();
-        }
-        else
-        {
-            policy.WithOrigins(allowedOrigins)
-                  .WithMethods("GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS")
-                  .AllowAnyHeader()
-                  .AllowCredentials();
-        }
-    });
-});
+builder.Services.AddHospitalCors(builder.Configuration, builder.Environment);
 
 builder.Services.AddDbContext<HospitalDbContext>(options =>
     options.UseSqlServer(
@@ -89,6 +67,7 @@ builder.Services.AddDbContext<HospitalDbContext>(options =>
 builder.Services.AddScoped<IExaminationService, ExaminationService>();
 builder.Services.AddSingleton<IFcmNotificationService, FcmNotificationService>();
 builder.Services.AddScoped<IPaymentService, VNPayService>();
+builder.Services.AddScoped<IPaymentRealtimeNotifier, HttpPaymentRealtimeNotifier>();
 builder.Services.AddSingleton<MongoDbContext>();
 builder.Services.AddScoped<IAILogService, AILogService>();
 
@@ -150,6 +129,8 @@ builder.Services.AddSwaggerGen(c =>
 
 var app = builder.Build();
 
+PaymentQrHelper.EnsureLiveConfigurationOrThrow(app.Configuration);
+
 using (var scope = app.Services.CreateScope())
 {
     try
@@ -172,10 +153,12 @@ if (app.Environment.IsDevelopment())
     app.UseSwaggerUI();
 }
 
+app.UseForwardedHeaders();
 app.UseRequestTimeouts();
 app.UseCors("HospitalCorsPolicy");
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
+app.MapGet("/health", () => Results.Ok(new { Status = "Healthy", Service = "HospitalAI.ExaminationService", Timestamp = DateTime.UtcNow }));
 
 app.Run();

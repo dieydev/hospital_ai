@@ -310,33 +310,10 @@ export const kioskService = {
         };
       }
 
-      // Chỉ fallback khi thật sự không kết nối được máy chủ (Offline mode)
+      // Chỉ fallback đọc từ danh sách cục bộ khi thật sự mất kết nối mạng (Offline mode)
       const parsed = parseKioskQrClient(qrCodeOrCode);
       const localQueue = await queueService.getTodayQueue();
       const key = parsed.lookupKey.toLowerCase();
-
-      if (key.includes('unpaid') || key.includes('chuatt') || qrCodeOrCode.trim() === 'BN2026_UNPAID') {
-        return {
-          outcome: 'SUCCESS',
-          message: 'Lượt khám Dịch vụ chưa thanh toán phí khám (150.000 VNĐ) — vui lòng thanh toán tại Quầy Thu ngân [Ngoại tuyến].',
-          visitType: 'New',
-          unpaidBilling: {
-            billingId: 'offline-bill-001',
-            billingCode: 'HAIOFFLINE01',
-            billingType: 'Registration',
-            amount: 150000,
-            status: 'Unpaid',
-            patientName: 'Khách hàng Dịch vụ',
-            patientCode: qrCodeOrCode.trim(),
-            description: 'Phí khám ban đầu (Thanh toán tại Quầy Thu ngân)',
-            vietQrPayload: '',
-            createdAt: new Date().toISOString(),
-          },
-          parsedQr: parsed,
-          terminalId,
-          isOfflineFallback: true,
-        };
-      }
 
       const foundTicket = localQueue.find(
         (t) =>

@@ -7,6 +7,7 @@ namespace HospitalAI.Tests;
 /// Kiểm thử đơn vị cho FIX-02: xác nhận cơ chế fail-closed từ chối thiếu biến môi trường,
 /// chuỗi kết nối sai instance hoặc trỏ nhầm vào cơ sở dữ liệu làm việc trước khi mở kết nối SQL.
 /// </summary>
+[Collection("IsolatedSqlServerTests")]
 public class SqlTestIsolationGuardTests
 {
     [Fact]

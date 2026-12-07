@@ -37,6 +37,7 @@ import { Invoice } from '../types';
 import { formatCurrency, getStatusTagColor } from '../utils/formatters';
 import { useThemeStore } from '../store/useThemeStore';
 import { showSuccessAlert, showToast } from '../utils/sweetAlert';
+import { signalrService } from '../services/signalrService';
 import {
   billingService,
   BillingStatusSummary,
@@ -91,6 +92,12 @@ export const BillingPage: React.FC = () => {
 
   useEffect(() => {
     fetchBillings();
+    const unsubscribe = signalrService.subscribeQueueUpdates((event: any) => {
+      if (event?.type === 'BillingUpdated' || event?.billingId) {
+        fetchBillings();
+      }
+    });
+    return () => unsubscribe();
   }, [fetchBillings]);
 
   useEffect(() => {
@@ -418,6 +425,16 @@ export const BillingPage: React.FC = () => {
         />
       )}
 
+      {qrConfig && !isSandboxMode && !qrConfig.isConfigured && (
+        <Alert
+          type="error"
+          showIcon
+          message="Cảnh báo cấu hình SePay Live chưa đầy đủ"
+          description="Hệ thống đang ở chế độ Live nhưng thiếu thông tin ngân hàng hoặc số tài khoản nhận tiền. Vui lòng kiểm tra lại .env và docker-compose.yml."
+          style={{ borderRadius: 12 }}
+        />
+      )}
+
       <Row gutter={[16, 16]}>
         <Col xs={24} md={8}>
           <Card bordered={false} className="rounded-xl bg-white dark:bg-slate-800 hover-lift">
@@ -568,11 +585,25 @@ export const BillingPage: React.FC = () => {
                       title: 'Trạng thái đối soát',
                       dataIndex: 'processingStatus',
                       key: 'processingStatus',
-                      render: (s: string) => (
-                        <Tag color={s === 'Matched' ? 'success' : s === 'AmountMismatch' ? 'warning' : 'default'}>
-                          {s === 'Matched' ? 'Khớp thành công' : s === 'AmountMismatch' ? 'Lệch số tiền' : s}
-                        </Tag>
-                      ),
+                      render: (s: string) => {
+                        const statusMap: Record<string, { color: string; label: string }> = {
+                          Processed: { color: 'success', label: 'Khớp thành công' },
+                          Matched: { color: 'success', label: 'Khớp thành công' },
+                          Discrepancy_Underpaid: { color: 'warning', label: 'Chuyển thiếu tiền' },
+                          Discrepancy_Overpaid: { color: 'warning', label: 'Chuyển thừa tiền' },
+                          AmountMismatch: { color: 'warning', label: 'Lệch số tiền' },
+                          Late_AfterPaid: { color: 'orange', label: 'Trễ (HĐ đã thanh toán)' },
+                          Late_AfterCancelled: { color: 'red', label: 'Trễ (HĐ đã hủy)' },
+                          Ignored_WrongAccount: { color: 'red', label: 'Sai tài khoản nhận' },
+                          Ignored_InvalidCode: { color: 'default', label: 'Thiếu/Sai mã HAI' },
+                          Ignored_NotFound: { color: 'default', label: 'Không tìm thấy HĐ' },
+                          Ignored_OutTransfer: { color: 'default', label: 'Giao dịch tiền ra' },
+                          Ignored_Duplicate: { color: 'default', label: 'Webhook trùng lặp' },
+                          Ignored_DuplicateRef: { color: 'red', label: 'Trùng mã tham chiếu' },
+                        };
+                        const mapped = statusMap[s] || { color: 'default', label: s };
+                        return <Tag color={mapped.color}>{mapped.label}</Tag>;
+                      },
                     },
                     { title: 'Ghi chú đối soát', dataIndex: 'note', key: 'note', ellipsis: true },
                   ]}
@@ -661,7 +692,13 @@ export const BillingPage: React.FC = () => {
 
             <div style={{ textAlign: 'left', backgroundColor: isDarkMode ? '#1e293b' : '#f8fafc', padding: 12, borderRadius: 8, fontSize: 13, display: 'flex', flexDirection: 'column', gap: 6 }}>
               <div>Ngân hàng thụ hưởng: <strong style={{ color: '#0284c7' }}>{qrConfig?.bankCode || 'MB'} ({qrConfig?.bankBin || '970422'})</strong></div>
-              <div>Số tài khoản: <strong style={{ color: '#0369a1', fontFamily: 'monospace', fontSize: 14 }}>{qrConfig?.accountNumber || '---'}</strong></div>
+              <div>
+                {qrConfig?.qrUseSubAccount && qrConfig?.subAccount ? 'Số tài khoản VA (SePay): ' : 'Số tài khoản: '}
+                <strong style={{ color: '#0369a1', fontFamily: 'monospace', fontSize: 14 }}>{qrConfig?.accountNumber || '---'}</strong>
+                {qrConfig?.qrUseSubAccount && qrConfig?.subAccount && (
+                  <Tag color="cyan" style={{ marginLeft: 8, fontSize: 10 }}>VA</Tag>
+                )}
+              </div>
               <div>Tên tài khoản: <strong>{qrConfig?.accountName || '---'}</strong></div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <span>

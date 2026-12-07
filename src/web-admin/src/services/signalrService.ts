@@ -144,6 +144,10 @@ class SignalRService {
       this.notifySubscribers(data);
     });
 
+    this.connection.on('ReceiveBillingStatusChanged', (data: any) => {
+      this.notifySubscribers({ type: 'BillingUpdated', ...data });
+    });
+
     this.connection
       .start()
       .then(() => {

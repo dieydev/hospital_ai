@@ -27,6 +27,7 @@ namespace HospitalAI.ExaminationService.Controllers
         private readonly IConfiguration? _configuration;
         private readonly ILogger<PaymentController>? _logger;
         private readonly Func<DateTimeOffset>? _utcNowProvider;
+        private readonly IPaymentRealtimeNotifier? _realtimeNotifier;
 
         private static readonly JsonSerializerOptions WebhookJsonOptions = new()
         {
@@ -38,13 +39,15 @@ namespace HospitalAI.ExaminationService.Controllers
             HospitalDbContext dbContext,
             IConfiguration? configuration = null,
             ILogger<PaymentController>? logger = null,
-            Func<DateTimeOffset>? utcNowProvider = null)
+            Func<DateTimeOffset>? utcNowProvider = null,
+            IPaymentRealtimeNotifier? realtimeNotifier = null)
         {
             _paymentService = paymentService;
             _dbContext = dbContext;
             _configuration = configuration;
             _logger = logger;
             _utcNowProvider = utcNowProvider;
+            _realtimeNotifier = realtimeNotifier;
         }
 
         [HttpGet("qr-config")]
@@ -58,10 +61,14 @@ namespace HospitalAI.ExaminationService.Controllers
                 IsSandbox = options.IsSandbox,
                 BankCode = options.BankCode,
                 BankBin = options.BankBin,
-                AccountNumber = options.AccountNumber,
+                AccountNumber = options.EffectiveQrAccountNumber,
+                SubAccount = options.SubAccount,
+                QrUseSubAccount = options.QrUseSubAccount,
                 AccountName = options.AccountName,
                 PaymentPrefix = options.PaymentPrefix,
-                IsConfigured = options.HasValidQrConfig
+                IsConfigured = options.HasValidQrConfig,
+                VnpayEnabled = VnpayConfig.IsConfigured(_configuration),
+                VnpayIsSandbox = VnpayConfig.IsSandbox(_configuration)
             });
         }
 
@@ -89,12 +96,20 @@ namespace HospitalAI.ExaminationService.Controllers
                 return defaultReturnUrl;
             }
 
-            var allowedHosts = _configuration?.GetSection("Vnpay:AllowedReturnHosts").Get<string[]>()
-                ?? new[] { "dmedical.site", "www.dmedical.site", "localhost", "127.0.0.1" };
+            // Allowlist lấy từ cấu hình (Vnpay:AllowedReturnHosts) + host của Vnpay:ReturnUrl. Không dùng wildcard
+            // (ví dụ *.vercel.app) vì bất kỳ ai cũng có thể đăng ký subdomain đó để tạo Open Redirect.
+            var allowedHosts = (_configuration?.GetSection("Vnpay:AllowedReturnHosts").Get<string[]>() ?? Array.Empty<string>())
+                .Concat((_configuration?["Vnpay:AllowedReturnHostsCsv"] ?? string.Empty)
+                    .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                .ToList();
+            if (Uri.TryCreate(defaultReturnUrl, UriKind.Absolute, out var defaultUri))
+            {
+                allowedHosts.Add(defaultUri.Host);
+            }
+            allowedHosts.Add("localhost");
+            allowedHosts.Add("127.0.0.1");
 
-            var isAllowed = allowedHosts.Any(h =>
-                string.Equals(h, uri.Host, StringComparison.OrdinalIgnoreCase) ||
-                uri.Host.EndsWith(".vercel.app", StringComparison.OrdinalIgnoreCase));
+            var isAllowed = allowedHosts.Any(h => string.Equals(h, uri.Host, StringComparison.OrdinalIgnoreCase));
 
             return isAllowed ? uri.ToString() : defaultReturnUrl;
         }
@@ -113,6 +128,11 @@ namespace HospitalAI.ExaminationService.Controllers
                 return Unauthorized(new { message = "Vui lòng đăng nhập hoặc kết nối qua Trạm Kiosk hợp lệ để tạo liên kết thanh toán VNPay." });
             }
 
+            if (!VnpayConfig.IsConfigured(_configuration))
+            {
+                return StatusCode(503, new { message = "Cổng VNPay chưa được cấu hình Merchant. Vui lòng thanh toán bằng VietQR hoặc tại quầy." });
+            }
+
             if (string.IsNullOrWhiteSpace(model.OrderId))
             {
                 return BadRequest(new { message = "Mã đơn hàng hoặc hóa đơn không được để trống." });
@@ -120,21 +140,17 @@ namespace HospitalAI.ExaminationService.Controllers
 
             // Chống Open Redirect: Chỉ giữ ReturnUrl thuộc danh sách tên miền cho phép
             model.ReturnUrl = ResolveSafeReturnUrl(model.ReturnUrl);
+            if (string.IsNullOrWhiteSpace(model.ReturnUrl) ||
+                !Uri.TryCreate(model.ReturnUrl, UriKind.Absolute, out _))
+            {
+                return StatusCode(503, new { message = "Cổng VNPay chưa cấu hình ReturnUrl hợp lệ." });
+            }
 
+            // Chỉ chấp nhận BillingId/AppointmentId (GUID) do Backend cấp. Không tạo URL VNPay cho mã tự sinh phía Client
+            // (ví dụ "LH...") vì số tiền không gắn với hóa đơn nào và IPN không thể đối soát.
             if (!Guid.TryParse(model.OrderId, out Guid orderGuid))
             {
-                if (model.Amount < 10000 || model.Amount > 50000000)
-                {
-                    return BadRequest(new { message = "Số tiền thanh toán trực tuyến không nằm trong hạn mức hợp lệ (10.000 - 50.000.000 VNĐ)." });
-                }
-
-                model.OrderDescription = string.IsNullOrWhiteSpace(model.OrderDescription)
-                    ? $"Thanh toan phi dat kham {model.OrderId}"
-                    : model.OrderDescription.Trim()[..Math.Min(model.OrderDescription.Trim().Length, 120)];
-
-                var ip = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "127.0.0.1";
-                var paymentUrl = _paymentService.CreatePaymentUrl(model, ip);
-                return Ok(new { Url = paymentUrl, Amount = model.Amount });
+                return BadRequest(new { message = "Mã hóa đơn không hợp lệ. Vui lòng dùng mã hóa đơn do hệ thống cấp." });
             }
 
             var billing = await _dbContext.Billings
@@ -202,14 +218,17 @@ namespace HospitalAI.ExaminationService.Controllers
             }
 
             var sepayOpts = PaymentQrHelper.ResolveOptions(_configuration);
-            var boundedFee = (model.Amount >= 10000 && model.Amount <= 50000000) ? (decimal)Math.Round(model.Amount, 2) : 150000m;
-            var aptBilling = await BillingSettlementService.GetOrCreateRegistrationBillingAsync(
-                _dbContext,
-                appointment.PatientId,
-                appointment.Id,
-                boundedFee,
-                $"Phí khám theo lịch hẹn #{appointment.Id.ToString()[..8].ToUpperInvariant()}",
-                sepayOpts);
+            // Backend là nguồn xác định số tiền: không tạo hóa đơn từ số tiền Client gửi lên.
+            // Hóa đơn Registration chỉ tồn tại khi lịch đã được định giá (Gói khám/Tái khám) hoặc Sàng lọc đã phân khoa.
+            var aptBilling = await _dbContext.Billings
+                .Where(b => b.AppointmentId == appointment.Id && b.BillingType == "Registration" && b.Status != "Cancelled")
+                .OrderByDescending(b => b.CreatedAt)
+                .FirstOrDefaultAsync();
+
+            if (aptBilling == null)
+            {
+                return Conflict(new { message = "Lịch hẹn chưa được chốt viện phí. Nhân viên Sàng lọc sẽ phân khoa và xác định mức phí trước khi thanh toán." });
+            }
 
             if (aptBilling.Status == "Paid")
             {
@@ -229,10 +248,15 @@ namespace HospitalAI.ExaminationService.Controllers
         [HttpGet("vnpay-return")]
         public async Task<IActionResult> PaymentCallback()
         {
+            if (!VnpayConfig.IsConfigured(_configuration))
+            {
+                return StatusCode(503, new { Message = "Cổng VNPay chưa được cấu hình Merchant hợp lệ.", Success = false });
+            }
+
             var dict = Request.Query.ToDictionary(q => q.Key, q => q.Value.ToString());
             if (!_paymentService.ValidateSignature(dict))
             {
-                return BadRequest(new { Message = "Chữ ký số VNPay không hợp lệ hoặc đã bị can thiệp" });
+                return BadRequest(new { Message = "Chữ ký số VNPay không hợp lệ hoặc đã bị can thiệp", Success = false });
             }
 
             var vnp_ResponseCode = Request.Query["vnp_ResponseCode"].ToString();
@@ -240,7 +264,7 @@ namespace HospitalAI.ExaminationService.Controllers
 
             if (!long.TryParse(Request.Query["vnp_Amount"], out long rawPaidAmount))
             {
-                return BadRequest(new { Message = "Số tiền thanh toán phản hồi không hợp lệ" });
+                return BadRequest(new { Message = "Số tiền thanh toán phản hồi không hợp lệ", Success = false });
             }
 
             decimal actualPaidAmount = rawPaidAmount / 100m;
@@ -250,7 +274,14 @@ namespace HospitalAI.ExaminationService.Controllers
                 return BadRequest(new { Message = "Thanh toán thất bại hoặc bị hủy bởi người dùng", Success = false });
             }
 
-            if (Guid.TryParse(vnp_TxnRef, out Guid billingId))
+            if (!Guid.TryParse(vnp_TxnRef, out Guid billingId))
+            {
+                return BadRequest(new { Message = "Mã tham chiếu hóa đơn VNPay không hợp lệ.", Success = false });
+            }
+
+            // Chỉ gạch nợ từ Return URL khi đang ở Sandbox và bật cờ Vnpay:SettleOnReturnInSandbox=true.
+            // Trong Production, tuyệt đối KHÔNG đánh dấu Paid chỉ dựa vào Return URL trình duyệt; phải đợi VNPay IPN server-to-server.
+            if (VnpayConfig.AllowSettleOnReturn(_configuration))
             {
                 var settle = await BillingSettlementService.SettleVnPayAsync(
                     _dbContext,
@@ -260,18 +291,56 @@ namespace HospitalAI.ExaminationService.Controllers
                     Request.Query["vnp_TransactionNo"].ToString());
 
                 if (settle.Code == SettlementOutcomeCode.NotFound)
-                    return NotFound(new { Message = "Không tìm thấy hóa đơn tương ứng với giao dịch" });
+                    return NotFound(new { Message = "Không tìm thấy hóa đơn tương ứng với giao dịch", Success = false });
                 if (settle.Code == SettlementOutcomeCode.Cancelled)
-                    return BadRequest(new { Message = "Hóa đơn đã bị hủy trước đó, không thể ghi nhận thanh toán." });
+                    return BadRequest(new { Message = "Hóa đơn đã bị hủy trước đó, không thể ghi nhận thanh toán.", Success = false });
                 if (settle.Code == SettlementOutcomeCode.InvalidAmount)
-                    return BadRequest(new { Message = "Cảnh báo gian lận: Số tiền thực trả không khớp tổng tiền hóa đơn!", PaidAmount = actualPaidAmount });
+                    return BadRequest(new { Message = "Cảnh báo gian lận: Số tiền thực trả không khớp tổng tiền hóa đơn!", PaidAmount = actualPaidAmount, Success = false });
                 if (settle.Code == SettlementOutcomeCode.Replay)
-                    return BadRequest(new { Message = "Cảnh báo gian lận: Mã giao dịch VNPay đã được sử dụng trước đó (Replay Attack)." });
-                if (settle.Code == SettlementOutcomeCode.AlreadyPaid)
-                    return Ok(new { Message = "Hóa đơn đã được xác nhận thanh toán trước đó.", OrderId = vnp_TxnRef, Success = true, BillingId = billingId });
+                    return BadRequest(new { Message = "Cảnh báo gian lận: Mã giao dịch VNPay đã được sử dụng trước đó (Replay Attack).", Success = false });
+                if (settle.Code == SettlementOutcomeCode.Success && settle.Billing != null && _realtimeNotifier != null)
+                {
+                    await _realtimeNotifier.NotifyBillingUpdatedAsync(
+                        settle.Billing.Id, settle.Billing.Status, settle.Billing.PaymentCode,
+                        settle.Billing.AppointmentId, settle.Billing.PaymentMethod, settle.Billing.TransactionRef);
+                }
+                if (settle.Code == SettlementOutcomeCode.AlreadyPaid || settle.Code == SettlementOutcomeCode.Success)
+                {
+                    return Ok(new { Message = "Thanh toán thành công", OrderId = vnp_TxnRef, Success = true, PendingIpn = false, Status = "Paid", BillingId = billingId });
+                }
             }
 
-            return Ok(new { Message = "Thanh toán thành công", OrderId = vnp_TxnRef, Success = true });
+            var dbBilling = await _dbContext.Billings
+                .AsNoTracking()
+                .FirstOrDefaultAsync(b => b.Id == billingId);
+
+            if (dbBilling == null)
+            {
+                return NotFound(new { Message = "Không tìm thấy hóa đơn tương ứng với giao dịch", Success = false });
+            }
+            if (dbBilling.Status == "Cancelled")
+            {
+                return BadRequest(new { Message = "Hóa đơn đã bị hủy, không thể ghi nhận thanh toán.", Success = false });
+            }
+            if (actualPaidAmount != dbBilling.TotalAmount)
+            {
+                return BadRequest(new { Message = "Cảnh báo gian lận: Số tiền phản hồi không khớp tổng tiền hóa đơn!", PaidAmount = actualPaidAmount, Success = false });
+            }
+
+            if (dbBilling.Status == "Paid")
+            {
+                return Ok(new { Message = "Thanh toán thành công", OrderId = vnp_TxnRef, Success = true, PendingIpn = false, Status = "Paid", BillingId = billingId });
+            }
+
+            return Accepted(new
+            {
+                Message = "Đã tiếp nhận phản hồi từ VNPay. Hệ thống đang chờ xác nhận IPN chính thức từ máy chủ VNPay.",
+                OrderId = vnp_TxnRef,
+                BillingId = billingId,
+                Status = dbBilling.Status,
+                Success = false,
+                PendingIpn = true
+            });
         }
 
         /// <summary>
@@ -281,6 +350,11 @@ namespace HospitalAI.ExaminationService.Controllers
         [AllowAnonymous]
         public async Task<IActionResult> PaymentIpn()
         {
+            if (!VnpayConfig.IsConfigured(_configuration))
+            {
+                return Ok(new { RspCode = "99", Message = "Gateway not configured" });
+            }
+
             var dict = Request.Query.ToDictionary(q => q.Key, q => q.Value.ToString());
             if (!_paymentService.ValidateSignature(dict))
             {
@@ -297,32 +371,39 @@ namespace HospitalAI.ExaminationService.Controllers
 
             decimal actualPaidAmount = rawPaidAmount / 100m;
 
-            if (Guid.TryParse(vnp_TxnRef, out Guid billingId))
+            if (!Guid.TryParse(vnp_TxnRef, out Guid billingId))
             {
-                if (vnp_ResponseCode != "00")
-                {
-                    var exists = await _dbContext.Billings.AsNoTracking().AnyAsync(b => b.Id == billingId);
-                    if (!exists) return Ok(new { RspCode = "01", Message = "Order not found" });
-                    return Ok(new { RspCode = "00", Message = "Confirm Success (Payment Failed at Gate)" });
-                }
-
-                var settle = await BillingSettlementService.SettleVnPayAsync(
-                    _dbContext,
-                    billingId,
-                    actualPaidAmount,
-                    vnp_TxnRef,
-                    Request.Query["vnp_TransactionNo"].ToString());
-
-                return settle.Code switch
-                {
-                    SettlementOutcomeCode.NotFound => Ok(new { RspCode = "01", Message = "Order not found" }),
-                    SettlementOutcomeCode.AlreadyPaid or SettlementOutcomeCode.Replay or SettlementOutcomeCode.Cancelled => Ok(new { RspCode = "02", Message = "Order already confirmed" }),
-                    SettlementOutcomeCode.InvalidAmount => Ok(new { RspCode = "04", Message = "Invalid amount" }),
-                    _ => Ok(new { RspCode = "00", Message = "Confirm Success" })
-                };
+                return Ok(new { RspCode = "01", Message = "Order not found" });
             }
 
-            return Ok(new { RspCode = "00", Message = "Confirm Success" });
+            if (vnp_ResponseCode != "00")
+            {
+                var exists = await _dbContext.Billings.AsNoTracking().AnyAsync(b => b.Id == billingId);
+                if (!exists) return Ok(new { RspCode = "01", Message = "Order not found" });
+                return Ok(new { RspCode = "00", Message = "Confirm Success (Payment Failed at Gate)" });
+            }
+
+            var settle = await BillingSettlementService.SettleVnPayAsync(
+                _dbContext,
+                billingId,
+                actualPaidAmount,
+                vnp_TxnRef,
+                Request.Query["vnp_TransactionNo"].ToString());
+
+            if (settle.Code == SettlementOutcomeCode.Success && settle.Billing != null && _realtimeNotifier != null)
+            {
+                await _realtimeNotifier.NotifyBillingUpdatedAsync(
+                    settle.Billing.Id, settle.Billing.Status, settle.Billing.PaymentCode,
+                    settle.Billing.AppointmentId, settle.Billing.PaymentMethod, settle.Billing.TransactionRef);
+            }
+
+            return settle.Code switch
+            {
+                SettlementOutcomeCode.NotFound => Ok(new { RspCode = "01", Message = "Order not found" }),
+                SettlementOutcomeCode.AlreadyPaid or SettlementOutcomeCode.Replay or SettlementOutcomeCode.Cancelled => Ok(new { RspCode = "02", Message = "Order already confirmed" }),
+                SettlementOutcomeCode.InvalidAmount => Ok(new { RspCode = "04", Message = "Invalid amount" }),
+                _ => Ok(new { RspCode = "00", Message = "Confirm Success" })
+            };
         }
 
         /// <summary>
@@ -334,6 +415,12 @@ namespace HospitalAI.ExaminationService.Controllers
         public async Task<IActionResult> ReceiveSepayWebhook()
         {
             var options = PaymentQrHelper.ResolveOptions(_configuration);
+            var liveErrors = PaymentQrHelper.ValidateLiveConfiguration(options);
+            if (liveErrors.Count > 0)
+            {
+                _logger?.LogError("SePay webhook rejected because Live configuration is incomplete.");
+                return StatusCode(503, new { success = false, message = "Cấu hình SePay Live chưa hoàn chỉnh." });
+            }
 
             Request.EnableBuffering();
             byte[] rawBytes;
@@ -400,6 +487,19 @@ namespace HospitalAI.ExaminationService.Controllers
                 "SePay webhook handled for txn {SepayTxnId} with status {ProcessingStatus}",
                 payload.Id,
                 result.ProcessingStatus ?? result.Code.ToString());
+
+            if (_realtimeNotifier != null &&
+                result.Billing != null &&
+                (result.Code == SettlementOutcomeCode.Success || result.Code == SettlementOutcomeCode.DiscrepancyRecorded))
+            {
+                await _realtimeNotifier.NotifyBillingUpdatedAsync(
+                    result.Billing.Id,
+                    result.Billing.Status,
+                    result.Billing.PaymentCode,
+                    result.Billing.AppointmentId,
+                    result.Billing.PaymentMethod,
+                    result.Billing.TransactionRef);
+            }
 
             return Ok(new
             {

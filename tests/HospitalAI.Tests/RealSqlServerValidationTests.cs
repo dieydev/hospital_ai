@@ -22,6 +22,7 @@ using Xunit.Abstractions;
 
 namespace HospitalAI.Tests;
 
+[Collection("IsolatedSqlServerTests")]
 public class RealSqlServerValidationTests
 {
     private readonly ITestOutputHelper _output;

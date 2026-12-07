@@ -7,9 +7,13 @@ export interface PaymentQrPublicConfig {
   bankCode: string;
   bankBin: string;
   accountNumber: string;
+  subAccount?: string;
+  qrUseSubAccount?: boolean;
   accountName: string;
   paymentPrefix: string;
   isConfigured: boolean;
+  vnpayEnabled?: boolean;
+  vnpayIsSandbox?: boolean;
 }
 
 export interface SepayDiscrepancyLog {

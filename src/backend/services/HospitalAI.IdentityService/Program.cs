@@ -51,29 +51,7 @@ builder.Services.AddRateLimiter(options =>
 
 builder.Services.AddControllers();
 
-var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()
-    ?? new[] { "http://localhost:5173", "http://localhost:3000", "http://localhost:5000" };
-
-builder.Services.AddCors(options =>
-{
-    options.AddPolicy("HospitalCorsPolicy", policy =>
-    {
-        if (builder.Environment.IsDevelopment())
-        {
-            policy.SetIsOriginAllowed(_ => true)
-                  .WithMethods("GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS")
-                  .AllowAnyHeader()
-                  .AllowCredentials();
-        }
-        else
-        {
-            policy.WithOrigins(allowedOrigins)
-                  .WithMethods("GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS")
-                  .AllowAnyHeader()
-                  .AllowCredentials();
-        }
-    });
-});
+builder.Services.AddHospitalCors(builder.Configuration, builder.Environment);
 
 builder.Services.AddDbContext<HospitalDbContext>(options =>
     options.UseSqlServer(
@@ -168,11 +146,13 @@ if (app.Environment.IsDevelopment())
     app.UseSwaggerUI();
 }
 
+app.UseForwardedHeaders();
 app.UseRequestTimeouts();
 app.UseCors("HospitalCorsPolicy");
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
+app.MapGet("/health", () => Results.Ok(new { Status = "Healthy", Service = "HospitalAI.IdentityService", Timestamp = DateTime.UtcNow }));
 
 app.Run();

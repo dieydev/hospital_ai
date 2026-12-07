@@ -101,9 +101,9 @@ export const PatientBookingPage: React.FC = () => {
   const [paymentMethod, setPaymentMethod] = useState<'vnpay' | 'vietqr' | 'kiosk'>('vnpay');
   const [hasBhyt, setHasBhyt] = useState(true);
 
-  // Cách 1: Chỉ Gói khám định giá sẵn & Tái khám đúng chuyên khoa mới thanh toán trước Online;
-  // Khám lần đầu (theo chuyên khoa dự kiến / bác sĩ / triệu chứng) hoãn thu phí tới sau khi Nhân viên Sàng lọc phân khoa.
-  const isPreBilledVisit = bookingMode === 'byPackage' || bookingMode === 'byFollowUp';
+  // Đặt lịch trực tuyến luôn ở trạng thái PendingTriage: Bệnh nhân cung cấp triệu chứng/nguyện vọng,
+  // Tiếp nhận xác nhận & Nhân viên Sàng lọc (Triage) phân khoa chính thức rồi Backend mới chốt phí và tạo hóa đơn.
+  const isPreBilledVisit = false;
 
   // VNPay & SePay VietQR Online Payment States (100% đồng bộ trạng thái thật từ Backend)
   const [qrConfig, setQrConfig] = useState<PaymentQrPublicConfig | null>(null);
@@ -505,7 +505,6 @@ export const PatientBookingPage: React.FC = () => {
         packageName: selectedPackage?.name,
         previousRecordCode: values.previousRecordCode,
         followUpNotes: values.followUpNotes,
-        requestedFeeAmount: isPreBilledVisit ? pricing.finalTotal : undefined,
       });
 
       setCreatedAppointment(newApt);
@@ -519,36 +518,10 @@ export const PatientBookingPage: React.FC = () => {
       setVnPayTransactionInfo(null);
       setCurrentStep(completionStepIndex); // Màn hình thành công
 
-      if (isPreBilledVisit && paymentMethod === 'vnpay' && !alreadyPaid) {
-        showToast('Đang kết nối Cổng thanh toán VNPAY Sandbox chính thức...', 'info');
-
-        try {
-          const returnUrl = `${window.location.origin}/booking`;
-          const res = await api.post('/payment/create-payment-url', {
-            orderId: newApt.billingId || newApt.id,
-            amount: newApt.billingAmount ?? pricing.finalTotal,
-            orderDescription: `Thanh toan vien phi ${newApt.paymentCode || newApt.id} BV D-Medical`,
-            returnUrl: returnUrl,
-          });
-
-          if (res.data?.url) {
-            // Chuyển hướng trực tiếp 100% sang trang Cổng Thanh Toán chính thức của VNPay Sandbox
-            window.location.href = res.data.url;
-            return;
-          }
-          showErrorAlert('Không thể chuyển hướng VNPAY', 'Máy chủ không trả về liên kết VNPAY. Bạn có thể quét mã VietQR SePay hoặc thanh toán tại Quầy Thu Ngân.');
-        } catch (err: any) {
-          const msg = err?.response?.data?.message || err?.message || 'Không thể kết nối Cổng VNPAY Sandbox.';
-          showErrorAlert('Lỗi khởi tạo VNPAY', `${msg}\n\nBạn có thể chuyển sang quét VietQR SePay hoặc thanh toán tại Quầy Thu Ngân.`);
-        }
-      } else {
-        showSuccessAlert(
-          'Đặt Lịch Khám Thành Công!',
-          isPreBilledVisit
-            ? `Phiếu khám điện tử và Mã QR của bạn đã được khởi tạo.${newApt.paymentCode ? ` Mã thanh toán hóa đơn: ${newApt.paymentCode}.` : ''}`
-            : 'Phiếu hẹn QR check-in đã được khởi tạo. Với lượt khám mới, quý khách sẽ được Nhân viên Sàng lọc phân đúng chuyên khoa tại viện trước khi Quầy Thu ngân xuất hóa đơn.'
-        );
-      }
+      showSuccessAlert(
+        'Đặt Lịch Khám Thành Công!',
+        'Phiếu hẹn QR check-in đã được khởi tạo. Vui lòng đến Quầy Tiếp nhận / Kiosk để check-in, sau đó qua Nhân viên Sàng lọc (Triage) đo sinh hiệu & phân chuyên khoa trước khi thanh toán viện phí.'
+      );
     } catch (err: any) {
       if (err.errorFields) {
         showToast('Vui lòng điền đầy đủ các thông tin bắt buộc!', 'warning');
@@ -629,7 +602,7 @@ export const PatientBookingPage: React.FC = () => {
       if (vnpResponseCode !== '00') {
         showErrorAlert(
           'Thanh Toán VNPAY Thất Bại',
-          `Giao dịch trên Cổng VNPAY Sandbox không thành công hoặc đã bị hủy (Mã phản hồi: ${vnpResponseCode}). Vui lòng thử lại.`
+          `Giao dịch trên Cổng VNPAY không thành công hoặc đã bị hủy (Mã phản hồi: ${vnpResponseCode}). Vui lòng thử lại hoặc dùng VietQR SePay.`
         );
         return;
       }
@@ -640,14 +613,14 @@ export const PatientBookingPage: React.FC = () => {
           queryParams[key] = value;
         });
 
-        await api.get('/payment/vnpay-return', { params: queryParams });
+        const returnRes = await api.get('/payment/vnpay-return', { params: queryParams });
 
         let verifiedStatus: BillingStatusSummary | null = null;
         if (vnpTxnRef) {
           try {
             verifiedStatus = await billingService.getBillingStatus(vnpTxnRef);
           } catch {
-            // Nếu chưa đăng nhập lại kịp thì vẫn xác nhận qua danh sách lịch hẹn bên dưới
+            // Không bỏ qua giả thành công nếu chưa có token; giữ Pending để người dùng kiểm tra lại
           }
         }
 
@@ -668,23 +641,33 @@ export const PatientBookingPage: React.FC = () => {
           setLiveBillingStatus(verifiedStatus);
         }
 
-        const isConfirmedPaid = verifiedStatus
-          ? verifiedStatus.status === 'Paid'
-          : matchedApt?.paymentStatus === 'Paid' || true;
+        // Tuyệt đối không đánh dấu Paid khi Backend/IPN chưa xác nhận trạng thái Paid thật
+        const backendConfirmedPaid =
+          verifiedStatus?.status === 'Paid' ||
+          matchedApt?.paymentStatus === 'Paid' ||
+          (returnRes.data?.success === true && returnRes.data?.pendingIpn === false);
 
-        if (isConfirmedPaid) {
+        if (backendConfirmedPaid) {
           setIsVnPayPaid(true);
+          setIsVietQrPaid(true);
           setVnPayTransactionInfo({
             transactionNo: vnpTransactionNo || verifiedStatus?.transactionRef || 'VNPAY-VERIFIED',
             bankCode: vnpBankCode,
             cardHolder: 'CHỦ THẺ VNPAY',
-            amount: vnpAmount ? Number(vnpAmount) / 100 : (verifiedStatus?.totalAmount ?? 150000),
+            amount: vnpAmount ? Number(vnpAmount) / 100 : (verifiedStatus?.totalAmount ?? 0),
             paymentTime: new Date().toISOString(),
           });
           setCurrentStep(bookingMode === 'byDept' ? 4 : 3);
           showSuccessAlert(
             'Thanh Toán VNPAY Thành Công!',
             `Giao dịch mã ${vnpTransactionNo || vnpTxnRef} qua ngân hàng ${vnpBankCode} đã được Backend xác thực hợp lệ.`
+          );
+        } else {
+          setIsVnPayPaid(false);
+          setCurrentStep(bookingMode === 'byDept' ? 4 : 3);
+          showToast(
+            'Đã nhận phản hồi từ VNPay. Đang chờ xác nhận IPN chính thức từ máy chủ VNPay...',
+            'info'
           );
         }
       } catch (err: any) {
@@ -927,10 +910,10 @@ export const PatientBookingPage: React.FC = () => {
   const totalStepsCount = isDeptMode ? 4 : 3;
   const completionStepIndex = totalStepsCount;
 
-  // Tự động kiểm tra trạng thái thanh toán SePay / Thu ngân mỗi 3 giây trên màn hình hoàn tất đặt lịch
+  // Tự động kiểm tra trạng thái thanh toán SePay / VNPay IPN / Thu ngân mỗi 3 giây khi đã có BillingId
   useEffect(() => {
     if (currentStep !== completionStepIndex || !createdAppointment?.billingId) return;
-    if (paymentMethod !== 'vietqr' || isVietQrPaid || isBillingCancelled) return;
+    if (isVietQrPaid || isVnPayPaid || isBillingCancelled) return;
 
     let active = true;
     const pollBookingBilling = async () => {
@@ -943,11 +926,12 @@ export const PatientBookingPage: React.FC = () => {
         if (latest.status === 'Paid') {
           clearInterval(timer);
           setIsVietQrPaid(true);
+          setIsVnPayPaid(true);
           setCreatedAppointment((prev) =>
             prev ? { ...prev, paymentStatus: 'Paid', status: prev.status === 'Pending' ? 'Confirmed' : prev.status } : prev
           );
           showSuccessAlert(
-            'Thanh Toán SePay VietQR Thành Công!',
+            'Thanh Toán Tự Động Thành Công!',
             `Hóa đơn ${latest.paymentCode} đã được xác nhận qua ${latest.paymentMethod || 'SePay'}${latest.transactionRef ? ` (${latest.transactionRef})` : ''}.`
           );
           if (user) {
@@ -970,7 +954,7 @@ export const PatientBookingPage: React.FC = () => {
       active = false;
       clearInterval(timer);
     };
-  }, [currentStep, completionStepIndex, createdAppointment?.billingId, paymentMethod, isVietQrPaid, isBillingCancelled, user]);
+  }, [currentStep, completionStepIndex, createdAppointment?.billingId, isVietQrPaid, isVnPayPaid, isBillingCancelled, user]);
 
   const getStepItems = () => {
     if (isDeptMode) {
@@ -2997,8 +2981,8 @@ export const PatientBookingPage: React.FC = () => {
                           type="info"
                           showIcon
                           style={{ borderRadius: 12, borderColor: '#bae6fd', backgroundColor: '#f0f9ff' }}
-                          message="Chốt phí sau Sàng lọc & Thanh toán tại Quầy Thu ngân (Tiền mặt / VietQR SePay)"
-                          description="Đối với lượt khám mới lần đầu, hệ thống KHÔNG thu tiền trực tuyến theo khoa tự đoán. Sau khi bạn quét QR check-in tại viện và qua Nhân viên Sàng lọc (Triage) phân đúng chuyên khoa, hóa đơn chính xác sẽ được gửi sang Quầy Thu ngân."
+                          message="Chốt phí sau Sàng lọc & Thanh toán tại Quầy Thu ngân / VietQR SePay"
+                          description="Đối với đặt lịch trực tuyến, hệ thống KHÔNG chốt khoa hay thu tiền trước theo khoa dự kiến. Sau khi bạn quét QR check-in tại Tiếp nhận và qua Nhân viên Sàng lọc (Triage) phân đúng chuyên khoa chính thức, hệ thống mới lập hóa đơn để thanh toán qua VietQR SePay hoặc Quầy Thu ngân."
                         />
                       ) : (
                       <Row gutter={[10, 10]}>
@@ -3437,7 +3421,8 @@ export const PatientBookingPage: React.FC = () => {
                 </Col>
 
                 {/* Thẻ 2C: Quy trình Cách 1 cho Khám Mới (Chốt khoa & hóa đơn sau khi qua Nhân viên Sàng lọc) */}
-                {(!isPreBilledVisit || !createdAppointment.billingId || createdAppointment.paymentStatus === 'PendingTriage') && (
+                {/* Thông báo quy trình thanh toán sau Tiếp nhận & Sàng lọc */}
+                {(!createdAppointment.billingId || createdAppointment.paymentStatus === 'PendingTriage') && (
                   <Col xs={24} md={12}>
                     <div className="vietqr-wrapper-card" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
@@ -3484,8 +3469,8 @@ export const PatientBookingPage: React.FC = () => {
                   </Col>
                 )}
 
-                {/* Thẻ 2A: Thanh Toán Viện Phí Qua Cổng VNPAY (Chỉ hiển thị cho Gói khám / Tái khám đã định giá) */}
-                {isPreBilledVisit && createdAppointment.billingId && paymentMethod === 'vnpay' && (
+                {/* Thẻ 2A: Thanh Toán Viện Phí Qua Cổng VNPAY (Chỉ hiển thị khi đã có BillingId từ Sàng lọc và cấu hình VNPay Merchant bật) */}
+                {createdAppointment.billingId && createdAppointment.paymentStatus !== 'PendingTriage' && qrConfig?.vnpayEnabled && (
                   <Col xs={24} md={12}>
                     <div
                       className={`vietqr-wrapper-card ${isVnPayPaid ? 'paid' : ''}`}
@@ -3527,7 +3512,7 @@ export const PatientBookingPage: React.FC = () => {
                       </div>
 
                       <p style={{ fontSize: 12, color: '#64748b', margin: '0 0 12px' }}>
-                        Thanh toán bảo mật trực tiếp qua Thẻ ATM, Tài khoản Ngân hàng (NCB, VCB, BIDV, MB...) và xác thực OTP:
+                        Thanh toán trực tuyến bảo mật qua cổng VNPAY chính thức do máy chủ ký xác thực HMAC-SHA512.
                       </p>
 
                       <div
@@ -3569,10 +3554,10 @@ export const PatientBookingPage: React.FC = () => {
                             </div>
                           </>
                         )}
-                        {!isVnPayPaid && (
+                        {!isVnPayPaid && qrConfig?.vnpayIsSandbox && (
                           <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                            <span style={{ color: '#64748b' }}>Ngân hàng thử nghiệm:</span>
-                            <span style={{ color: '#0284c7', fontWeight: 700 }}>NCB (Quốc Dân)</span>
+                            <span style={{ color: '#64748b' }}>Môi trường cổng:</span>
+                            <span style={{ color: '#d97706', fontWeight: 700 }}>VNPAY Sandbox</span>
                           </div>
                         )}
                       </div>
@@ -3611,12 +3596,12 @@ export const PatientBookingPage: React.FC = () => {
                               block
                               onClick={async () => {
                                 try {
-                                  showToast('Đang kết nối cổng VNPAY Sandbox chính thức...', 'info');
+                                  showToast('Đang tạo liên kết cổng thanh toán VNPAY...', 'info');
                                   const returnUrl = `${window.location.origin}/booking`;
                                   const res = await api.post('/payment/create-payment-url', {
-                                    orderId: createdAppointment.billingId || createdAppointment.id,
-                                    amount: createdAppointment.billingAmount ?? calculatePricing().finalTotal,
-                                    orderDescription: `Thanh toan vien phi ${createdAppointment.paymentCode || createdAppointment.id} BV D-Medical`,
+                                    orderId: createdAppointment.billingId,
+                                    amount: createdAppointment.billingAmount ?? 0,
+                                    orderDescription: `Thanh toan vien phi ${createdAppointment.paymentCode || createdAppointment.billingId}`,
                                     returnUrl: returnUrl,
                                   });
                                   if (res.data?.url) {
@@ -3625,12 +3610,12 @@ export const PatientBookingPage: React.FC = () => {
                                     showErrorAlert('Lỗi khởi tạo VNPAY', 'Không nhận được đường dẫn thanh toán VNPAY từ máy chủ.');
                                   }
                                 } catch (err: any) {
-                                  const msg = err?.response?.data?.message || err?.message || 'Không thể kết nối cổng VNPAY Sandbox.';
+                                  const msg = err?.response?.data?.message || err?.message || 'Không thể kết nối cổng VNPAY.';
                                   showErrorAlert('Lỗi khởi tạo VNPAY', msg);
                                 }
                               }}
                             >
-                              CHUYỂN HƯỚNG CỔNG VNPAY SANDBOX (CHÍNH THỨC)
+                              {qrConfig?.vnpayIsSandbox ? 'THANH TOÁN QUA VNPAY (SANDBOX)' : 'THANH TOÁN QUA CỔNG VNPAY'}
                             </Button>
                             <div style={{ textAlign: 'center', fontSize: 11.5, color: '#64748b' }}>
                               <LockOutlined style={{ marginRight: 4, color: '#16a34a' }} />
@@ -3643,8 +3628,8 @@ export const PatientBookingPage: React.FC = () => {
                   </Col>
                 )}
 
-                {/* Thẻ 2B: Thanh Toán Viện Phí Qua SePay VietQR (Chỉ hiển thị cho Gói khám / Tái khám đã định giá, Auto-Poll 3s) */}
-                {isPreBilledVisit && createdAppointment.billingId && paymentMethod === 'vietqr' && (
+                {/* Thẻ 2B: Thanh Toán Viện Phí Qua SePay VietQR (Hiển thị khi Sàng lọc đã chốt hóa đơn, Auto-Poll 3s) */}
+                {createdAppointment.billingId && createdAppointment.paymentStatus !== 'PendingTriage' && (
                   <Col xs={24} md={12}>
                     <div className={`vietqr-wrapper-card ${isVietQrPaid ? 'paid' : ''}`}>
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>

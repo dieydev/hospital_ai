@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Http.Timeouts;
 using Microsoft.AspNetCore.RateLimiting;
 using System.Threading.RateLimiting;
@@ -55,8 +56,24 @@ builder.Services.AddRateLimiter(options =>
 });
 
 // Cấu hình CORS bảo mật: Giới hạn HTTP methods cần thiết, cấm wildcard AllowAnyOrigin tùy tiện trong Production
-var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()
-    ?? new[] { "http://localhost:5173", "http://localhost:3000", "http://localhost:3001", "http://localhost:3002", "http://localhost:5000" };
+var arrayOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? Array.Empty<string>();
+var csvOriginsRaw = builder.Configuration["Cors:AllowedOriginsCsv"] ?? Environment.GetEnvironmentVariable("CORS_ALLOWED_ORIGINS") ?? string.Empty;
+var csvOrigins = csvOriginsRaw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+var allowedOrigins = arrayOrigins.Concat(csvOrigins)
+    .Where(o => !string.IsNullOrWhiteSpace(o) && o != "*")
+    .Distinct(StringComparer.OrdinalIgnoreCase)
+    .ToArray();
+if (allowedOrigins.Length == 0)
+{
+    allowedOrigins = new[] { "http://localhost:5173", "http://localhost:3000", "http://localhost:3001", "http://localhost:3002", "http://localhost:5000" };
+}
+
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.KnownNetworks.Clear();
+    options.KnownProxies.Clear();
+});
 
 builder.Services.AddCors(options =>
 {
@@ -99,6 +116,7 @@ app.Use(async (context, next) =>
     await next();
 });
 
+app.UseForwardedHeaders();
 app.UseRequestTimeouts();
 app.UseCors("HospitalCorsPolicy");
 app.UseRateLimiter();

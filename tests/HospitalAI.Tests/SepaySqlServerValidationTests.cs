@@ -26,6 +26,7 @@ namespace HospitalAI.Tests;
 /// Kiểm thử tích hợp SePay & khóa giao dịch đa kết nối trực tiếp trên CSDL cô lập HospitalAI_TestDB (.\SQLEXPRESS01).
 /// Không tự ý nối về HospitalAI_DB trên .\SQLEXPRESS.
 /// </summary>
+[Collection("IsolatedSqlServerTests")]
 public class SepaySqlServerValidationTests
 {
     private readonly ITestOutputHelper _output;

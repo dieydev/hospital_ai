@@ -41,30 +41,9 @@ public static class DepartmentFeeCatalog
     }
 
     /// <summary>
-    /// Theo Cách 1: Chỉ Gói khám cố định và Tái khám đúng chuyên khoa đã xác định từ trước
-    /// mới chốt hóa đơn thanh toán Online ngay khi đặt lịch.
-    /// Khám lần đầu (New) phải chờ Nhân viên Sàng lọc (Triage) phân đúng khoa rồi mới chốt hóa đơn.
+    /// Theo quy định nghiệp vụ: mọi lượt đặt khám trực tuyến đều phải qua Tiếp nhận xác nhận &amp;
+    /// Nhân viên Sàng lọc (Triage) phân chuyên khoa chính thức trước khi Backend tính phí và xuất hóa đơn.
+    /// Không cho phép bệnh nhân tự chốt khoa/giá khám ngay lúc đặt lịch online.
     /// </summary>
-    public static bool IsPreBilledOnlineVisit(string? appointmentType, string? packageName, string? symptomsReason)
-    {
-        if (string.Equals(appointmentType, "FollowUp", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(appointmentType, "Package", StringComparison.OrdinalIgnoreCase))
-        {
-            return true;
-        }
-
-        if (!string.IsNullOrWhiteSpace(packageName))
-        {
-            return true;
-        }
-
-        if (!string.IsNullOrWhiteSpace(symptomsReason) &&
-            (symptomsReason.Contains("[Tái khám", StringComparison.OrdinalIgnoreCase) ||
-             symptomsReason.Contains("[Gói ", StringComparison.OrdinalIgnoreCase)))
-        {
-            return true;
-        }
-
-        return false;
-    }
+    public static bool IsPreBilledOnlineVisit(string? appointmentType, string? packageName, string? symptomsReason) => false;
 }

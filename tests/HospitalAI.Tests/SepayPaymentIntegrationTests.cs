@@ -535,7 +535,7 @@ public class SepayPaymentIntegrationTests
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = BuildPrincipal("Patient", "0909111222", userId.ToString()) } }
         };
 
-        // 1. Bệnh nhân đặt Gói khám / Tái khám Online (đã định giá trước) -> tự tạo duy nhất 1 hóa đơn Registration (HAI...)
+        // 1. Bệnh nhân đặt lịch Online (kể cả chọn Gói khám + cố tình gửi RequestedFeeAmount = 1đ) -> KHÔNG chốt phí/hóa đơn ngay
         var aptRes = Assert.IsType<OkObjectResult>(await aptController.CreateAppointment(new OnlineAppointmentItem
         {
             PatientCode = patient.PatientCode,
@@ -548,25 +548,45 @@ public class SepayPaymentIntegrationTests
             AppointmentTime = "09:00",
             AppointmentType = "Package",
             PackageName = "Gói Khám Tổng Quát",
-            RequestedFeeAmount = 150000m
+            RequestedFeeAmount = 1m
         }));
         var aptDto = Assert.IsType<OnlineAppointmentItem>(aptRes.Value);
-        Assert.NotNull(aptDto.BillingId);
-        Assert.Matches("^HAI[A-F0-9]{8}$", aptDto.PaymentCode!);
-        Assert.Equal("Unpaid", aptDto.PaymentStatus);
+        Assert.Null(aptDto.BillingId);
+        Assert.Equal("PendingTriage", aptDto.PaymentStatus);
+        Assert.Equal(0m, aptDto.BillingAmount);
+        Assert.Equal(0, await db.Billings.CountAsync());
 
-        // 2. Bệnh nhân đến Kiosk check-in QR -> không tạo thêm hóa đơn thứ 2
-        var kioskController = new KioskController(db, new HospitalAI.Infrastructure.Services.QueueService(db), CreateMockHub(), config)
+        // 2. Bệnh nhân đến Kiosk check-in QR -> vẫn ở PendingTriage cho tới khi Sàng lọc phân khoa
+        var queueEngine = new HospitalAI.Infrastructure.Services.QueueService(db);
+        var kioskController = new KioskController(db, queueEngine, CreateMockHub(), config)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = BuildPrincipal("Receptionist", "tieptan01") } }
         };
         var kioskRes = Assert.IsType<OkObjectResult>(await kioskController.CheckIn(new KioskCheckInRequestDto { QrCodeOrCode = aptDto.Id }));
         var kioskPayload = Assert.IsType<KioskCheckInResponseDto>(kioskRes.Value);
         Assert.Equal("SUCCESS", kioskPayload.Outcome);
-        Assert.Equal(aptDto.BillingId, kioskPayload.UnpaidBilling!.BillingId);
+        Assert.Null(kioskPayload.UnpaidBilling);
+        Assert.Equal(0, await db.Billings.CountAsync());
+
+        // 3. Nhân viên Sàng lọc (Triage) phân khoa chính thức -> Backend tính giá chuẩn (150.000đ) và tạo đúng 1 hóa đơn
+        var queueCtrl = new QueueController(queueEngine, CreateMockHub(), db, config)
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = BuildPrincipal("Triage", "triage01") } }
+        };
+        var routeRes = Assert.IsType<OkObjectResult>(await queueCtrl.TriageRoute(kioskPayload.Ticket!.Id, new TriageRouteTicketDto
+        {
+            TargetDepartmentId = dept.Id,
+            TriageLevel = "Normal",
+            InitialSymptoms = "Khám tổng quát theo lịch hẹn"
+        }));
+        var routeDto = Assert.IsType<TriageRouteResultDto>(routeRes.Value);
+        Assert.NotNull(routeDto.BillingId);
+        Assert.Equal(150000m, routeDto.BillingAmount);
+        Assert.Matches("^HAI[A-F0-9]{8}$", routeDto.PaymentCode!);
+        Assert.Equal("Unpaid", routeDto.PaymentStatus);
         Assert.Equal(1, await db.Billings.CountAsync());
 
-        // 3. Tạo URL VNPay với AppointmentId -> tự trỏ về đúng BillingId đó (không tạo giao dịch tách rời)
+        // 4. Tạo URL VNPay (kể cả gửi Amount = 1đ) -> Backend dùng BillingId duy nhất và giữ đúng giá 150.000đ trong DB
         var paymentController = new PaymentController(new VNPayService(config), db, config)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = BuildPrincipal("Patient", "0909111222", userId.ToString()) } }
@@ -574,19 +594,23 @@ public class SepayPaymentIntegrationTests
         var vnpRes = Assert.IsType<OkObjectResult>(await paymentController.CreatePaymentUrl(new PaymentInformationModel
         {
             OrderId = aptDto.Id,
-            Amount = 150000
+            Amount = 1
         }));
-        Assert.Contains(aptDto.BillingId.Value.ToString(), JsonSerializer.Serialize(vnpRes.Value));
+        var vnpJson = JsonSerializer.Serialize(vnpRes.Value);
+        Assert.Contains(routeDto.BillingId.Value.ToString(), vnpJson);
+        Assert.Contains("150000", vnpJson);
+        Assert.Equal(1, await db.Billings.CountAsync());
 
-        // 4. Thu ngân xem danh sách hóa đơn thấy đúng mã thanh toán HAI... đó
+        // 5. Thu ngân xem trạng thái hóa đơn thấy đúng mã thanh toán HAI... đó
         var billingCtrl = new BillingController(db, config)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = BuildPrincipal("Cashier", "thungan01") } }
         };
-        var statusRes = Assert.IsType<OkObjectResult>(await billingCtrl.GetBillingStatus(aptDto.BillingId.Value));
+        var statusRes = Assert.IsType<OkObjectResult>(await billingCtrl.GetBillingStatus(routeDto.BillingId.Value));
         var summary = Assert.IsType<BillingStatusSummaryDto>(statusRes.Value);
-        Assert.Equal(aptDto.PaymentCode, summary.PaymentCode);
+        Assert.Equal(routeDto.PaymentCode, summary.PaymentCode);
         Assert.Equal("Unpaid", summary.Status);
+        Assert.Equal(150000m, summary.TotalAmount);
     }
 
     [Fact]
@@ -832,5 +856,469 @@ public class SepayPaymentIntegrationTests
         Assert.Equal(170000m, routeDto.BillingAmount);
         Assert.Equal("Unpaid", routeDto.PaymentStatus);
         Assert.Equal(1, await db.Billings.CountAsync());
+    }
+
+    [Fact]
+    public async Task SepayWebhook_MissingHeaders_MustReject401()
+    {
+        using var db = CreateInMemoryDb();
+        var config = BuildSepayConfig();
+        var fixedNow = new DateTimeOffset(2026, 11, 27, 13, 0, 0, TimeSpan.Zero);
+        var controller = new PaymentController(new VNPayService(config), db, config, utcNowProvider: () => fixedNow);
+        var raw = BuildSepayJson(9201, 150000m, "HAIAA112233");
+
+        // Thiếu cả X-SePay-Signature và X-SePay-Timestamp
+        controller.ControllerContext = new ControllerContext
+        {
+            HttpContext = new DefaultHttpContext
+            {
+                Request = { Body = new MemoryStream(Encoding.UTF8.GetBytes(raw)), ContentType = "application/json" }
+            }
+        };
+        var resNoHeaders = Assert.IsType<ObjectResult>(await controller.ReceiveSepayWebhook());
+        Assert.Equal(401, resNoHeaders.StatusCode);
+
+        // Có Timestamp nhưng thiếu Signature
+        var ctxMissingSig = new DefaultHttpContext();
+        ctxMissingSig.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(raw));
+        ctxMissingSig.Request.Headers["X-SePay-Timestamp"] = fixedNow.ToUnixTimeSeconds().ToString();
+        controller.ControllerContext = new ControllerContext { HttpContext = ctxMissingSig };
+        var resNoSig = Assert.IsType<ObjectResult>(await controller.ReceiveSepayWebhook());
+        Assert.Equal(401, resNoSig.StatusCode);
+    }
+
+    [Fact]
+    public async Task SepayWebhook_NonExistentBillingCode_MustIgnoreNotFoundWithoutError()
+    {
+        using var db = CreateInMemoryDb();
+        var config = BuildSepayConfig();
+        var fixedNow = new DateTimeOffset(2026, 11, 27, 13, 0, 0, TimeSpan.Zero);
+        var controller = new PaymentController(new VNPayService(config), db, config, utcNowProvider: () => fixedNow);
+        var raw = BuildSepayJson(9202, 150000m, "HAIDEADBEEF");
+        AttachSignedWebhookRequest(controller, raw, fixedNow.ToUnixTimeSeconds());
+
+        var ok = Assert.IsType<OkObjectResult>(await controller.ReceiveSepayWebhook());
+        Assert.Contains("Ignored_NotFound", JsonSerializer.Serialize(ok.Value));
+        Assert.Equal("Ignored_NotFound", (await db.SepayWebhookTransactions.SingleAsync()).ProcessingStatus);
+    }
+
+    [Fact]
+    public async Task SepayWebhook_TwoSimultaneousWebhooksSameTxn_MustSettleOnce()
+    {
+        var dbName = $"DualWebhook_{Guid.NewGuid()}";
+        var billId = Guid.NewGuid();
+        using (var seed = CreateInMemoryDb(dbName))
+        {
+            var pat = new Patient { Id = Guid.NewGuid(), PatientCode = "BN-DUAL", FullName = "Dual Webhook", IdentityCardNumber = "079099001199" };
+            seed.Patients.Add(pat);
+            seed.Billings.Add(new Billing
+            {
+                Id = billId,
+                PatientId = pat.Id,
+                BillingType = "Registration",
+                PaymentCode = "HAID1A2B3C4",
+                TotalAmount = 180000m,
+                Status = "Unpaid",
+                CreatedAt = DateTime.UtcNow
+            });
+            await seed.SaveChangesAsync();
+        }
+
+        var config = BuildSepayConfig();
+        var fixedNow = new DateTimeOffset(2026, 11, 27, 13, 0, 0, TimeSpan.Zero);
+        var raw = BuildSepayJson(9203, 180000m, "HAID1A2B3C4");
+
+        async Task<string?> CallWebhookAsync()
+        {
+            using var db = CreateInMemoryDb(dbName);
+            var ctrl = new PaymentController(new VNPayService(config), db, config, utcNowProvider: () => fixedNow);
+            AttachSignedWebhookRequest(ctrl, raw, fixedNow.ToUnixTimeSeconds());
+            var res = Assert.IsType<OkObjectResult>(await ctrl.ReceiveSepayWebhook());
+            return JsonSerializer.Serialize(res.Value);
+        }
+
+        var results = await Task.WhenAll(CallWebhookAsync(), CallWebhookAsync());
+        Assert.Equal(1, results.Count(r => r!.Contains("Processed")));
+        Assert.Equal(1, results.Count(r => r!.Contains("Ignored_Duplicate")));
+
+        using var verify = CreateInMemoryDb(dbName);
+        var settledBill = await verify.Billings.FindAsync(billId);
+        Assert.Equal("Paid", settledBill!.Status);
+        Assert.Single(await verify.SepayWebhookTransactions.Where(t => t.SepayTransactionId == 9203).ToListAsync());
+    }
+
+    [Fact]
+    public async Task SepayWebhook_SubAccountVA_MatchingAndQrGeneration()
+    {
+        using var db = CreateInMemoryDb();
+        var pat = new Patient { Id = Guid.NewGuid(), PatientCode = "BN-VA-01", FullName = "VA Patient", IdentityCardNumber = "079099008877" };
+        var bill = new Billing
+        {
+            Id = Guid.NewGuid(),
+            PatientId = pat.Id,
+            BillingType = "Registration",
+            PaymentCode = "HAIFA000001",
+            TotalAmount = 200000m,
+            Status = "Unpaid",
+            CreatedAt = DateTime.UtcNow
+        };
+        db.Patients.Add(pat);
+        db.Billings.Add(bill);
+        await db.SaveChangesAsync();
+
+        var vaConfig = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Sepay:Environment"] = "Live",
+            ["Sepay:BankCode"] = "MB",
+            ["Sepay:BankBin"] = "970422",
+            ["Sepay:AccountNumber"] = "0987654321",
+            ["Sepay:SubAccount"] = "VQR00112233",
+            ["Sepay:QrUseSubAccount"] = "true",
+            ["Sepay:AccountName"] = "BENH VIEN D MEDICAL",
+            ["Sepay:PaymentPrefix"] = "HAI",
+            ["Sepay:WebhookSecret"] = TestWebhookSecret,
+            ["Sepay:TimestampToleranceSeconds"] = "3600"
+        }).Build();
+
+        var opts = PaymentQrHelper.ResolveOptions(vaConfig);
+        var qrUrl = PaymentQrHelper.BuildVietQrImageUrl(opts, bill.TotalAmount, bill.PaymentCode!);
+        Assert.Contains("MB-VQR00112233-compact2.png", qrUrl);
+
+        var fixedNow = new DateTimeOffset(2026, 11, 27, 13, 0, 0, TimeSpan.Zero);
+        var ctrl = new PaymentController(new VNPayService(vaConfig), db, vaConfig, utcNowProvider: () => fixedNow);
+
+        // SubAccount sai -> bị bỏ qua
+        var wrongVaJson = JsonSerializer.Serialize(new
+        {
+            id = 9204L,
+            accountNumber = "0987654321",
+            subAccount = "WRONG_VA",
+            transferType = "in",
+            transferAmount = 200000m,
+            code = "HAIFA000001",
+            content = "TT HAIFA000001"
+        });
+        AttachSignedWebhookRequest(ctrl, wrongVaJson, fixedNow.ToUnixTimeSeconds());
+        var wrongRes = Assert.IsType<OkObjectResult>(await ctrl.ReceiveSepayWebhook());
+        Assert.Contains("Ignored_WrongAccount", JsonSerializer.Serialize(wrongRes.Value));
+
+        // Khớp cả STK gốc và SubAccount VA -> Chốt Paid
+        var rightVaJson = JsonSerializer.Serialize(new
+        {
+            id = 9205L,
+            accountNumber = "0987654321",
+            subAccount = "VQR00112233",
+            transferType = "in",
+            transferAmount = 200000m,
+            code = "HAIFA000001",
+            content = "TT HAIFA000001"
+        });
+        AttachSignedWebhookRequest(ctrl, rightVaJson, fixedNow.ToUnixTimeSeconds());
+        var rightRes = Assert.IsType<OkObjectResult>(await ctrl.ReceiveSepayWebhook());
+        Assert.Contains("Processed", JsonSerializer.Serialize(rightRes.Value));
+        Assert.Equal("Paid", (await db.Billings.FindAsync(bill.Id))!.Status);
+    }
+
+    [Fact]
+    public async Task BillingController_And_PaymentController_MustPreventCrossPatientIdor_403()
+    {
+        using var db = CreateInMemoryDb();
+        var config = BuildSepayConfig();
+        var userA = Guid.NewGuid();
+        var userB = Guid.NewGuid();
+        var patA = new Patient { Id = Guid.NewGuid(), UserId = userA, PatientCode = "BN-IDOR-A", FullName = "Patient A", IdentityCardNumber = "079091000001" };
+        var billA = new Billing
+        {
+            Id = Guid.NewGuid(),
+            PatientId = patA.Id,
+            BillingType = "Registration",
+            PaymentCode = "HAIIDOR0001",
+            TotalAmount = 150000m,
+            Status = "Unpaid",
+            CreatedAt = DateTime.UtcNow
+        };
+        db.Patients.Add(patA);
+        db.Billings.Add(billA);
+        await db.SaveChangesAsync();
+
+        var billingCtrlB = new BillingController(db, config)
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = BuildPrincipal("Patient", "patB", userB.ToString()) } }
+        };
+        Assert.IsType<ForbidResult>(await billingCtrlB.GetBillingStatus(billA.Id));
+
+        var payCtrlB = new PaymentController(new VNPayService(config), db, config)
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = BuildPrincipal("Patient", "patB", userB.ToString()) } }
+        };
+        Assert.IsType<ForbidResult>(await payCtrlB.CreatePaymentUrl(new PaymentInformationModel { OrderId = billA.Id.ToString(), Amount = 150000 }));
+    }
+
+    [Fact]
+    public async Task PaymentQrHelper_LiveWithMissingOrDemoConfig_MustFailClosed()
+    {
+        var incompleteLiveCfg = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Sepay:Environment"] = "Live",
+            ["Sepay:BankCode"] = "MB",
+            ["Sepay:AccountNumber"] = "0000000001",
+            ["Sepay:AccountName"] = "HOSPITAL AI DEMO",
+            ["Sepay:WebhookSecret"] = "CHANGE_ME_SepayWebhookHmacSecret"
+        }).Build();
+
+        Assert.Throws<InvalidOperationException>(() => PaymentQrHelper.EnsureLiveConfigurationOrThrow(incompleteLiveCfg));
+
+        using var db = CreateInMemoryDb();
+        var fixedNow = new DateTimeOffset(2026, 11, 27, 13, 0, 0, TimeSpan.Zero);
+        var ctrl = new PaymentController(new VNPayService(incompleteLiveCfg), db, incompleteLiveCfg, utcNowProvider: () => fixedNow);
+        AttachSignedWebhookRequest(ctrl, BuildSepayJson(9206, 150000m, "HAILIVE0001"), fixedNow.ToUnixTimeSeconds());
+        var res = Assert.IsType<ObjectResult>(await ctrl.ReceiveSepayWebhook());
+        Assert.Equal(503, res.StatusCode);
+    }
+
+    [Fact]
+    public async Task Vnpay_NotConfigured_Returns503_And_ProductionReturnUrlDoesNotMarkPaidWithoutIpn()
+    {
+        using var db = CreateInMemoryDb();
+        var pat = new Patient { Id = Guid.NewGuid(), UserId = Guid.NewGuid(), PatientCode = "BN-VNP-01", FullName = "VNPay Guard", IdentityCardNumber = "079092007788" };
+        var bill = new Billing
+        {
+            Id = Guid.NewGuid(),
+            PatientId = pat.Id,
+            BillingType = "Registration",
+            PaymentCode = "HAIVNP00001",
+            TotalAmount = 180000m,
+            Status = "Unpaid",
+            CreatedAt = DateTime.UtcNow
+        };
+        db.Patients.Add(pat);
+        db.Billings.Add(bill);
+        await db.SaveChangesAsync();
+
+        // 1. Chưa có Merchant VNPay -> 503
+        var noMerchantCfg = BuildSepayConfig();
+        noMerchantCfg["Vnpay:TmnCode"] = "";
+        noMerchantCfg["Vnpay:HashSecret"] = "CHANGE_ME";
+        var noMerchantCtrl = new PaymentController(new VNPayService(noMerchantCfg), db, noMerchantCfg)
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = BuildPrincipal("Patient", "pat", pat.UserId!.Value.ToString()) } }
+        };
+        var unconfRes = Assert.IsType<ObjectResult>(await noMerchantCtrl.CreatePaymentUrl(new PaymentInformationModel { OrderId = bill.Id.ToString(), Amount = 180000 }));
+        Assert.Equal(503, unconfRes.StatusCode);
+
+        // 2. Có VNPay Production -> Return URL trên trình duyệt KHÔNG tự đánh dấu Paid; chỉ IPN server-to-server mới chốt Paid
+        var prodVnpCfg = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Vnpay:TmnCode"] = "PRODMERCHANT",
+            ["Vnpay:HashSecret"] = "PROD_HASH_SECRET_ABC_1234567890",
+            ["Vnpay:BaseUrl"] = "https://pay.vnpay.vn/vpcpay.html",
+            ["Vnpay:ReturnUrl"] = "https://example.com/api/payment/vnpay-return"
+        }).Build();
+
+        var queryDict = new SortedDictionary<string, string>
+        {
+            ["vnp_Amount"] = "18000000",
+            ["vnp_BankCode"] = "VCB",
+            ["vnp_ResponseCode"] = "00",
+            ["vnp_TmnCode"] = "PRODMERCHANT",
+            ["vnp_TransactionNo"] = "14455667",
+            ["vnp_TxnRef"] = bill.Id.ToString()
+        };
+        var rawSign = string.Join("&", queryDict.Select(kv => $"{kv.Key}={System.Net.WebUtility.UrlEncode(kv.Value)}"));
+        var keyBytes = Encoding.UTF8.GetBytes("PROD_HASH_SECRET_ABC_1234567890");
+        var hashBytes = HMACSHA512.HashData(keyBytes, Encoding.UTF8.GetBytes(rawSign));
+        var hash = Convert.ToHexString(hashBytes).ToLowerInvariant();
+        var qs = $"?{rawSign}&vnp_SecureHash={hash}";
+
+        var prodCtrl = new PaymentController(new VNPayService(prodVnpCfg), db, prodVnpCfg)
+        {
+            ControllerContext = new ControllerContext
+            {
+                HttpContext = new DefaultHttpContext { Request = { QueryString = new QueryString(qs) } }
+            }
+        };
+
+        var returnRes = Assert.IsType<AcceptedResult>(await prodCtrl.PaymentCallback());
+        Assert.Contains("\"PendingIpn\":true", JsonSerializer.Serialize(returnRes.Value));
+        Assert.Equal("Unpaid", (await db.Billings.FindAsync(bill.Id))!.Status);
+
+        var ipnRes = Assert.IsType<OkObjectResult>(await prodCtrl.PaymentIpn());
+        Assert.Contains("\"RspCode\":\"00\"", JsonSerializer.Serialize(ipnRes.Value));
+        Assert.Equal("Paid", (await db.Billings.FindAsync(bill.Id))!.Status);
+    }
+
+    [Fact]
+    public async Task InternalRealtimeBridge_DerivedKeyFallback_MustSignVerifyAndBroadcastSignalR()
+    {
+        using var db = CreateInMemoryDb();
+
+        // Cấu hình giống Docker Compose khi INTERNAL_SERVICE_KEY chưa đặt riêng, chỉ có DigitalSignature:SecretKey
+        var examConfig = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["DigitalSignature:SecretKey"] = "SHARED_DOCKER_DIGITAL_SIG_SECRET_32_CHARS"
+        }).Build();
+
+        var queueConfig = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["DigitalSignature:SecretKey"] = "SHARED_DOCKER_DIGITAL_SIG_SECRET_32_CHARS"
+        }).Build();
+
+        var key = ServiceHostExtensions.ResolveInternalServiceKey(examConfig);
+        Assert.False(string.IsNullOrWhiteSpace(key));
+        Assert.Equal(key, ServiceHostExtensions.ResolveInternalServiceKey(queueConfig));
+
+        var billId = Guid.NewGuid();
+        var payload = JsonSerializer.Serialize(new
+        {
+            billingId = billId,
+            status = "Paid",
+            paymentCode = "HAIINT00001",
+            appointmentId = (Guid?)null,
+            paymentMethod = "SePay VietQR",
+            transactionRef = "SEPAY-9300",
+            updatedAt = DateTime.UtcNow
+        });
+
+        var ts = DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString();
+        var sig = ServiceHostExtensions.ComputeInternalHmac(key, ts, payload);
+
+        var mockClientProxy = new Mock<IClientProxy>();
+        var mockClients = new Mock<IHubClients>();
+        mockClients.Setup(c => c.All).Returns(mockClientProxy.Object);
+        var mockHub = new Mock<IHubContext<QueueHub>>();
+        mockHub.Setup(h => h.Clients).Returns(mockClients.Object);
+
+        var queueEngine = new HospitalAI.Infrastructure.Services.QueueService(db);
+        var queueCtrl = new QueueController(queueEngine, mockHub.Object, db, queueConfig)
+        {
+            ControllerContext = new ControllerContext
+            {
+                HttpContext = new DefaultHttpContext
+                {
+                    Request =
+                    {
+                        Body = new MemoryStream(Encoding.UTF8.GetBytes(payload)),
+                        ContentType = "application/json"
+                    }
+                }
+            }
+        };
+        queueCtrl.Request.Headers["X-Internal-Timestamp"] = ts;
+        queueCtrl.Request.Headers["X-Internal-Signature"] = sig;
+
+        var okRes = Assert.IsType<OkObjectResult>(await queueCtrl.ReceiveInternalPaymentSettled());
+        Assert.Contains("true", JsonSerializer.Serialize(okRes.Value));
+
+        mockClientProxy.Verify(
+            c => c.SendCoreAsync("ReceiveBillingStatusChanged", It.IsAny<object[]>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+        mockClientProxy.Verify(
+            c => c.SendCoreAsync("ReceiveGlobalQueueUpdate", It.IsAny<object[]>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+
+        // Nếu QueueService thiếu key hoặc chữ ký sai -> phải từ chối 401
+        var badSigCtrl = new QueueController(queueEngine, mockHub.Object, db, queueConfig)
+        {
+            ControllerContext = new ControllerContext
+            {
+                HttpContext = new DefaultHttpContext
+                {
+                    Request = { Body = new MemoryStream(Encoding.UTF8.GetBytes(payload)) }
+                }
+            }
+        };
+        badSigCtrl.Request.Headers["X-Internal-Timestamp"] = ts;
+        badSigCtrl.Request.Headers["X-Internal-Signature"] = "sha256=deadbeef";
+        Assert.IsType<UnauthorizedObjectResult>(await badSigCtrl.ReceiveInternalPaymentSettled());
+
+        var noKeyQueueConfig = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>()).Build();
+        var noKeyCtrl = new QueueController(queueEngine, mockHub.Object, db, noKeyQueueConfig)
+        {
+            ControllerContext = new ControllerContext
+            {
+                HttpContext = new DefaultHttpContext
+                {
+                    Request = { Body = new MemoryStream(Encoding.UTF8.GetBytes(payload)) }
+                }
+            }
+        };
+        noKeyCtrl.Request.Headers["X-Internal-Timestamp"] = ts;
+        noKeyCtrl.Request.Headers["X-Internal-Signature"] = sig;
+        Assert.IsType<UnauthorizedObjectResult>(await noKeyCtrl.ReceiveInternalPaymentSettled());
+    }
+
+    [Fact]
+    public async Task VnpayConfig_MissingReturnUrl_MustReportNotConfiguredAndReject503()
+    {
+        using var db = CreateInMemoryDb();
+        var pat = new Patient { Id = Guid.NewGuid(), UserId = Guid.NewGuid(), PatientCode = "BN-VNP-RET", FullName = "ReturnUrl Guard", IdentityCardNumber = "079092007799" };
+        var bill = new Billing
+        {
+            Id = Guid.NewGuid(),
+            PatientId = pat.Id,
+            BillingType = "Registration",
+            PaymentCode = "HAIVNPR0001",
+            TotalAmount = 150000m,
+            Status = "Unpaid",
+            CreatedAt = DateTime.UtcNow
+        };
+        db.Patients.Add(pat);
+        db.Billings.Add(bill);
+        await db.SaveChangesAsync();
+
+        var missingReturnCfg = BuildSepayConfig();
+        missingReturnCfg["Vnpay:ReturnUrl"] = "";
+
+        Assert.False(VnpayConfig.IsConfigured(missingReturnCfg));
+
+        var ctrl = new PaymentController(new VNPayService(missingReturnCfg), db, missingReturnCfg)
+        {
+            ControllerContext = new ControllerContext
+            {
+                HttpContext = new DefaultHttpContext { User = BuildPrincipal("Patient", "patret", pat.UserId!.Value.ToString()) }
+            }
+        };
+
+        var qrCfgRes = Assert.IsType<OkObjectResult>(ctrl.GetPublicQrConfig());
+        var qrCfg = Assert.IsType<PaymentQrPublicConfigDto>(qrCfgRes.Value);
+        Assert.False(qrCfg.VnpayEnabled);
+
+        var payRes = Assert.IsType<ObjectResult>(await ctrl.CreatePaymentUrl(new PaymentInformationModel
+        {
+            OrderId = bill.Id.ToString(),
+            Amount = 150000
+        }));
+        Assert.Equal(503, payRes.StatusCode);
+    }
+
+    [Fact]
+    public void PaymentQrHelper_DemoSentinelRejected_And_ValidPaddedAccountAllowed()
+    {
+        var baseDict = new Dictionary<string, string?>
+        {
+            ["Sepay:Environment"] = "Live",
+            ["Sepay:BankCode"] = "MB",
+            ["Sepay:AccountName"] = "BENH VIEN D MEDICAL",
+            ["Sepay:WebhookSecret"] = TestWebhookSecret,
+            ["Sepay:TimestampToleranceSeconds"] = "3600"
+        };
+
+        var validCfg = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>(baseDict)
+        {
+            ["Sepay:AccountNumber"] = "0000000009"
+        }).Build();
+        Assert.Empty(PaymentQrHelper.ValidateLiveConfiguration(PaymentQrHelper.ResolveOptions(validCfg)));
+
+        var demoCfg = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>(baseDict)
+        {
+            ["Sepay:AccountNumber"] = "0000000001"
+        }).Build();
+        Assert.NotEmpty(PaymentQrHelper.ValidateLiveConfiguration(PaymentQrHelper.ResolveOptions(demoCfg)));
+
+        var zeroCfg = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>(baseDict)
+        {
+            ["Sepay:AccountNumber"] = "0000000000"
+        }).Build();
+        Assert.NotEmpty(PaymentQrHelper.ValidateLiveConfiguration(PaymentQrHelper.ResolveOptions(zeroCfg)));
     }
 }

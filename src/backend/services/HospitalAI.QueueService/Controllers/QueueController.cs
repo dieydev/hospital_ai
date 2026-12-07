@@ -135,8 +135,22 @@ public class QueueController : ControllerBase
                 dto.EmergencyConfirmedAt = null;
             }
 
-            // Tạo sẵn 1 hóa đơn Registration Unpaid (không tạo trùng) nếu Tiếp nhận đánh dấu Unpaid cho bệnh nhân dịch vụ
+            if (!IsStaff() && _dbContext != null)
+            {
+                var callerUserId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+                var patientOwned = await _dbContext.Patients
+                    .AsNoTracking()
+                    .AnyAsync(p => p.Id == dto.PatientId && p.UserId.HasValue && p.UserId.Value.ToString() == callerUserId);
+                if (!patientOwned)
+                {
+                    return Forbid();
+                }
+                dto.PaymentStatus = "PendingTriage";
+            }
+
+            // Chỉ Nhân viên y tế mới có thể yêu cầu tạo hóa đơn công khám; bệnh nhân tự gọi không được chốt phí/trạng thái
             if (_dbContext != null &&
+                IsStaff() &&
                 string.Equals(dto.PaymentStatus, "Unpaid", StringComparison.OrdinalIgnoreCase) &&
                 dto.IsEmergencyConfirmed != true)
             {
@@ -342,5 +356,74 @@ public class QueueController : ControllerBase
         {
             return BadRequest(new { message = ex.Message });
         }
+    }
+
+    public sealed record InternalPaymentSettledDto(
+        Guid BillingId,
+        string Status,
+        string? PaymentCode,
+        Guid? AppointmentId,
+        string? PaymentMethod,
+        string? TransactionRef,
+        DateTime UpdatedAt);
+
+    /// <summary>
+    /// Nhận thông báo nội bộ từ ExaminationService (SePay Webhook / VNPay IPN / Thu ngân)
+    /// đã xác thực HMAC-SHA256 để phát tín hiệu SignalR realtime tới các màn hình đang mở.
+    /// </summary>
+    [HttpPost("internal/payment-settled")]
+    [AllowAnonymous]
+    public async Task<IActionResult> ReceiveInternalPaymentSettled()
+    {
+        Request.EnableBuffering();
+        string rawBody;
+        using (var reader = new System.IO.StreamReader(Request.Body, System.Text.Encoding.UTF8, leaveOpen: true))
+        {
+            rawBody = await reader.ReadToEndAsync();
+        }
+        if (Request.Body.CanSeek) Request.Body.Position = 0;
+
+        var ts = Request.Headers["X-Internal-Timestamp"].ToString();
+        var sig = Request.Headers["X-Internal-Signature"].ToString();
+        if (!ServiceHostExtensions.VerifyInternalHmac(_configuration, ts, sig, rawBody))
+        {
+            return Unauthorized(new { message = "Chữ ký dịch vụ nội bộ không hợp lệ." });
+        }
+
+        InternalPaymentSettledDto? dto;
+        try
+        {
+            dto = System.Text.Json.JsonSerializer.Deserialize<InternalPaymentSettledDto>(
+                rawBody,
+                new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+        }
+        catch
+        {
+            return BadRequest(new { message = "Payload nội bộ không hợp lệ." });
+        }
+
+        if (dto == null || dto.BillingId == Guid.Empty)
+        {
+            return BadRequest(new { message = "Thiếu BillingId." });
+        }
+
+        try
+        {
+            await _hubContext.Clients.All.SendAsync("ReceiveBillingStatusChanged", dto);
+            await _hubContext.Clients.All.SendAsync("ReceiveGlobalQueueUpdate", new
+            {
+                type = "BillingUpdated",
+                billingId = dto.BillingId,
+                status = dto.Status,
+                paymentCode = dto.PaymentCode,
+                appointmentId = dto.AppointmentId
+            });
+        }
+        catch (Exception hubEx)
+        {
+            Console.WriteLine($"[SignalR Warning] Internal payment broadcast failed: {hubEx.Message}");
+        }
+
+        return Ok(new { ok = true });
     }
 }
