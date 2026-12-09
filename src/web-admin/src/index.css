@@ -71,9 +71,27 @@ html, body {
   color: var(--text-main);
   line-height: 1.6;
   letter-spacing: 0.01em;
+  max-width: 100%;
+  overflow-x: clip;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   transition: background-color 0.25s cubic-bezier(0.16, 1, 0.3, 1), color 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+#root {
+  max-width: 100%;
+  overflow-x: clip;
+}
+
+/* Prevent wide AntD tables/cards from pushing Flex/Layout containers past viewport width */
+.ant-layout,
+.ant-layout-content,
+.ant-card,
+.ant-card-body,
+.ant-tabs,
+.ant-tabs-content-holder,
+.ant-tabs-tabpane {
+  min-width: 0;
 }
 
 /* Smooth Custom Scrollbar */
@@ -299,16 +317,22 @@ h1, h2, h3, h4, h5, h6 {
   box-shadow: 0 4px 12px rgba(2, 132, 199, 0.25) !important;
 }
 
-/* Ensure sidebar menu title and content does not truncate text or badges */
+/* Keep sidebar menu title and badges cleanly inside Sider bounds without spilling */
 .medical-sidebar .ant-menu .ant-menu-item .ant-menu-title-content {
-  overflow: visible !important;
-  text-overflow: clip !important;
+  min-width: 0 !important;
+  flex: 1 1 auto !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
   white-space: nowrap !important;
-  width: 100% !important;
+}
+
+.medical-sidebar .ant-menu .ant-menu-item .ant-menu-title-content span {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .medical-sidebar .ant-menu .ant-menu-item {
-  overflow: visible !important;
+  overflow: hidden !important;
 }
 
 .medical-sidebar .ant-menu-item-group-title {
@@ -353,10 +377,11 @@ html.dark-mode .medical-sidebar .ant-menu .ant-menu-item-selected .anticon {
 /* Unified Subtle Sidebar Badges */
 .sidebar-badge {
   display: inline-block;
-  font-size: 11px;
+  flex-shrink: 0;
+  font-size: 10.5px;
   font-weight: 600;
   line-height: 1;
-  padding: 2px 7px;
+  padding: 2px 6px;
   border-radius: 6px;
   background: #f1f5f9;
   color: #475569;
@@ -544,7 +569,6 @@ html.elderly-mode {
 body.elderly-mode {
   font-size: 18px !important;
   line-height: 1.75 !important;
-  zoom: 1.15; /* Phóng to toàn bộ giao diện 15% trên các trình duyệt hiện đại */
 }
 
 /* Tăng kích thước chữ và độ tương phản rõ rệt trên trang */

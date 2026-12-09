@@ -1,436 +1,3854 @@
 {
-	"info": {
-		"_postman_id": "c1f72a91-4d2b-478e-9cb3-hospitalai01",
-		"name": "Hospital AI - Microservices API Gateway",
-		"description": "Bộ sưu tập Postman Collection đầy đủ cho Hệ thống Y tế Số Thông minh Hospital AI.\nGateway chạy tại: http://localhost:5000",
-		"schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
-	},
-	"variable": [
-		{
-			"key": "baseUrl",
-			"value": "http://localhost:5000",
-			"type": "string"
-		},
-		{
-			"key": "jwt_token",
-			"value": "",
-			"type": "string"
-		}
-	],
-	"item": [
-		{
-			"name": "1. Authentication (Identity)",
-			"item": [
-				{
-					"name": "Login - Admin / Doctor / Staff",
-					"event": [
-						{
-							"listen": "test",
-							"script": {
-								"exec": [
-									"var jsonData = pm.response.json();",
-									"if (jsonData.token) {",
-									"    pm.collectionVariables.set(\"jwt_token\", jsonData.token);",
-									"    console.log(\"Saved JWT Token successfully\");",
-									"}"
-								],
-								"type": "text/javascript"
-							}
-						}
-					],
-					"request": {
-						"method": "POST",
-						"header": [
-							{
-								"key": "Content-Type",
-								"value": "application/json"
-							}
-						],
-						"body": {
-							"mode": "raw",
-							"raw": "{\n  \"username\": \"admin\",\n  \"password\": \"123456\"\n}"
-						},
-						"url": {
-							"raw": "{{baseUrl}}/api/auth/login",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "auth", "login"]
-						},
-						"description": "Đăng nhập lấy JWT Token. Script sẽ tự động lưu token vào biến collection {{jwt_token}} để các request sau tự động sử dụng."
-					}
-				},
-				{
-					"name": "Login - Doctor Duy",
-					"event": [
-						{
-							"listen": "test",
-							"script": {
-								"exec": [
-									"var jsonData = pm.response.json();",
-									"if (jsonData.token) {",
-									"    pm.collectionVariables.set(\"jwt_token\", jsonData.token);",
-									"    console.log(\"Saved Doctor JWT Token successfully\");",
-									"}"
-								],
-								"type": "text/javascript"
-							}
-						}
-					],
-					"request": {
-						"method": "POST",
-						"header": [
-							{
-								"key": "Content-Type",
-								"value": "application/json"
-							}
-						],
-						"body": {
-							"mode": "raw",
-							"raw": "{\n  \"username\": \"dr.duy\",\n  \"password\": \"123456\"\n}"
-						},
-						"url": {
-							"raw": "{{baseUrl}}/api/auth/login",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "auth", "login"]
-						}
-					}
-				},
-				{
-					"name": "Get Profile",
-					"request": {
-						"auth": {
-							"type": "bearer",
-							"bearer": [
-								{
-									"key": "token",
-									"value": "{{jwt_token}}",
-									"type": "string"
-								}
-							]
-						},
-						"method": "GET",
-						"header": [],
-						"url": {
-							"raw": "{{baseUrl}}/api/auth/profile",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "auth", "profile"]
-						}
-					}
-				},
-				{
-					"name": "Get List Doctors",
-					"request": {
-						"auth": {
-							"type": "bearer",
-							"bearer": [
-								{
-									"key": "token",
-									"value": "{{jwt_token}}",
-									"type": "string"
-								}
-							]
-						},
-						"method": "GET",
-						"header": [],
-						"url": {
-							"raw": "{{baseUrl}}/api/auth/doctors",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "auth", "doctors"]
-						}
-					}
-				}
-			]
-		},
-		{
-			"name": "2. Patient Service",
-			"item": [
-				{
-					"name": "Get List Patients",
-					"request": {
-						"auth": {
-							"type": "bearer",
-							"bearer": [
-								{
-									"key": "token",
-									"value": "{{jwt_token}}",
-									"type": "string"
-								}
-							]
-						},
-						"method": "GET",
-						"header": [],
-						"url": {
-							"raw": "{{baseUrl}}/api/patients?pageIndex=1&pageSize=20",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "patients"],
-							"query": [
-								{
-									"key": "pageIndex",
-									"value": "1"
-								},
-								{
-									"key": "pageSize",
-									"value": "20"
-								}
-							]
-						}
-					}
-				},
-				{
-					"name": "Search Patient by CCCD / Phone",
-					"request": {
-						"auth": {
-							"type": "bearer",
-							"bearer": [
-								{
-									"key": "token",
-									"value": "{{jwt_token}}",
-									"type": "string"
-								}
-							]
-						},
-						"method": "GET",
-						"header": [],
-						"url": {
-							"raw": "{{baseUrl}}/api/patients/search?keyword=089204000916",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "patients", "search"],
-							"query": [
-								{
-									"key": "keyword",
-									"value": "089204000916"
-								}
-							]
-						}
-					}
-				},
-				{
-					"name": "Create Patient Profile",
-					"request": {
-						"auth": {
-							"type": "bearer",
-							"bearer": [
-								{
-									"key": "token",
-									"value": "{{jwt_token}}",
-									"type": "string"
-								}
-							]
-						},
-						"method": "POST",
-						"header": [
-							{
-								"key": "Content-Type",
-								"value": "application/json"
-							}
-						],
-						"body": {
-							"mode": "raw",
-							"raw": "{\n  \"fullName\": \"Trần Thị B\",\n  \"gender\": \"Nữ\",\n  \"dateOfBirth\": \"1998-08-20T00:00:00\",\n  \"identityCardNumber\": \"079198009988\",\n  \"phoneNumber\": \"0912345678\",\n  \"email\": \"tranthib@gmail.com\",\n  \"address\": \"456 Nguyễn Trãi, Quận 5, TP.HCM\",\n  \"bloodType\": \"O+\",\n  \"drugAllergies\": \"Penicillin\"\n}"
-						},
-						"url": {
-							"raw": "{{baseUrl}}/api/patients",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "patients"]
-						}
-					}
-				}
-			]
-		},
-		{
-			"name": "3. Queue & Appointments",
-			"item": [
-				{
-					"name": "Get Departments",
-					"request": {
-						"method": "GET",
-						"header": [],
-						"url": {
-							"raw": "{{baseUrl}}/api/queue/departments",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "queue", "departments"]
-						}
-					}
-				},
-				{
-					"name": "Get Today Queue",
-					"request": {
-						"method": "GET",
-						"header": [],
-						"url": {
-							"raw": "{{baseUrl}}/api/queue",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "queue"]
-						}
-					}
-				},
-				{
-					"name": "Issue Queue Ticket",
-					"request": {
-						"auth": {
-							"type": "bearer",
-							"bearer": [
-								{
-									"key": "token",
-									"value": "{{jwt_token}}",
-									"type": "string"
-								}
-							]
-						},
-						"method": "POST",
-						"header": [
-							{
-								"key": "Content-Type",
-								"value": "application/json"
-							}
-						],
-						"body": {
-							"mode": "raw",
-							"raw": "{\n  \"patientId\": \"81f76881-0e57-4d31-8f9f-3710bd141137\",\n  \"departmentId\": \"d01a1111-1111-1111-1111-111111111111\",\n  \"isPriority\": false,\n  \"reasonForVisit\": \"Khám đau đầu, chóng mặt thường xuyên\"\n}"
-						},
-						"url": {
-							"raw": "{{baseUrl}}/api/queue/issue",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "queue", "issue"]
-						}
-					}
-				},
-				{
-					"name": "Get Appointments",
-					"request": {
-						"method": "GET",
-						"header": [],
-						"url": {
-							"raw": "{{baseUrl}}/api/appointments",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "appointments"]
-						}
-					}
-				}
-			]
-		},
-		{
-			"name": "4. Examination & Clinical AI",
-			"item": [
-				{
-					"name": "Get Examinations List",
-					"request": {
-						"auth": {
-							"type": "bearer",
-							"bearer": [
-								{
-									"key": "token",
-									"value": "{{jwt_token}}",
-									"type": "string"
-								}
-							]
-						},
-						"method": "GET",
-						"header": [],
-						"url": {
-							"raw": "{{baseUrl}}/api/examinations",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "examinations"]
-						}
-					}
-				},
-				{
-					"name": "Ask Clinical AI Assistant",
-					"request": {
-						"auth": {
-							"type": "bearer",
-							"bearer": [
-								{
-									"key": "token",
-									"value": "{{jwt_token}}",
-									"type": "string"
-								}
-							]
-						},
-						"method": "POST",
-						"header": [
-							{
-								"key": "Content-Type",
-								"value": "application/json"
-							}
-						],
-						"body": {
-							"mode": "raw",
-							"raw": "{\n  \"prompt\": \"Bệnh nhân nam 45 tuổi, sốt cao 39 độ 3 ngày kèm ho khan, khó thở nhẹ, SpO2 96%. Đề xuất chẩn đoán phân biệt và cận lâm sàng cần làm?\",\n  \"patientContext\": \"Nam, 45 tuổi, tiền sử viêm gan B, không dị ứng thuốc\",\n  \"examinationId\": null\n}"
-						},
-						"url": {
-							"raw": "{{baseUrl}}/api/ai/ask",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "ai", "ask"]
-						}
-					}
-				},
-				{
-					"name": "Get AI Logs (MongoDB Audit)",
-					"request": {
-						"auth": {
-							"type": "bearer",
-							"bearer": [
-								{
-									"key": "token",
-									"value": "{{jwt_token}}",
-									"type": "string"
-								}
-							]
-						},
-						"method": "GET",
-						"header": [],
-						"url": {
-							"raw": "{{baseUrl}}/api/ailogs",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "ailogs"]
-						}
-					}
-				}
-			]
-		},
-		{
-			"name": "5. Billing & Payment",
-			"item": [
-				{
-					"name": "Get Billing List",
-					"request": {
-						"auth": {
-							"type": "bearer",
-							"bearer": [
-								{
-									"key": "token",
-									"value": "{{jwt_token}}",
-									"type": "string"
-								}
-							]
-						},
-						"method": "GET",
-						"header": [],
-						"url": {
-							"raw": "{{baseUrl}}/api/billing",
-							"host": ["{{baseUrl}}"],
-							"path": ["api", "billing"]
-						}
-					}
-				}
-			]
-		},
-		{
-			"name": "6. Gateway Health",
-			"item": [
-				{
-					"name": "Health Check",
-					"request": {
-						"method": "GET",
-						"header": [],
-						"url": {
-							"raw": "{{baseUrl}}/health",
-							"host": ["{{baseUrl}}"],
-							"path": ["health"]
-						}
-					}
-				}
-			]
-		}
-	]
+  "info": {
+    "_postman_id": "c1f72a91-4d2b-478e-9cb3-hospitalai2026",
+    "name": "Hospital AI - Microservices API Gateway (Full)",
+    "description": "Bộ sưu tập Postman đầy đủ cho Hệ thống Y tế Số Hospital AI (YARP Gateway tại http://localhost:5000).\n\nHƯỚNG DẪN NHANH:\n1. Kiểm tra biến `baseUrl` (mặc định `http://localhost:5000`) và `staff_password` / `patient_password` (mặc định `HospitalAI@2026!`) trong tab Variables.\n2. Chạy bất kỳ request `Login` nào trong thư mục `1. Authentication & Accounts` — script tự động lưu `{{jwt_token}}`.\n3. Các request theo luồng nghiệp vụ sẽ tự động lưu `departmentId`, `patientId`, `patientCode`, `appointmentId`, `appointmentQr`, `ticketId`, `examinationId`, `clsOrderDetailId`, `prescriptionId`, `billingId`, `paymentCode`.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{jwt_token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "var vnNow = new Date(Date.now() + 7 * 3600 * 1000);",
+          "if (!pm.collectionVariables.get('todayDate')) {",
+          "    pm.collectionVariables.set('todayDate', vnNow.toISOString().slice(0, 10));",
+          "}",
+          "pm.collectionVariables.set('unixTs', Math.floor(Date.now() / 1000).toString());",
+          "pm.collectionVariables.set('randomSuffix', String(Math.floor(100000 + Math.random() * 900000)));"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:5000",
+      "type": "string"
+    },
+    {
+      "key": "staff_password",
+      "value": "HospitalAI@2026!",
+      "type": "string"
+    },
+    {
+      "key": "patient_password",
+      "value": "HospitalAI@2026!",
+      "type": "string"
+    },
+    {
+      "key": "jwt_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "admin_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "doctor_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "reception_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "triage_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "nurse_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "pharmacy_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "cashier_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "patient_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "currentUserId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "createdUserId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "todayDate",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "unixTs",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "randomSuffix",
+      "value": "123456",
+      "type": "string"
+    },
+    {
+      "key": "doctorId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "departmentId",
+      "value": "2bcb7d9a-516f-4fee-9193-ae23d6b5f18b",
+      "type": "string"
+    },
+    {
+      "key": "departmentName",
+      "value": "Khoa Nội Tổng Hợp",
+      "type": "string"
+    },
+    {
+      "key": "slotId",
+      "value": "slot-02",
+      "type": "string"
+    },
+    {
+      "key": "patientId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "patientCode",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "patientCccd",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "appointmentId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "appointmentQr",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "ticketId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "examinationId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "clsOrderDetailId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "prescriptionId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "signOtpCode",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "billingId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "paymentCode",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "billingAmount",
+      "value": "150000",
+      "type": "string"
+    },
+    {
+      "key": "kioskTerminalId",
+      "value": "KIOSK-SANH-A-01",
+      "type": "string"
+    },
+    {
+      "key": "kioskTerminalSecret",
+      "value": "DMED-KIOSK-A01-2026",
+      "type": "string"
+    },
+    {
+      "key": "sepay_webhook_secret",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "sepayTimestamp",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "sepaySignature",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "0. Gateway & System Health",
+      "item": [
+        {
+          "name": "Gateway Health (/health)",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "health"
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Gateway Health (/api/health)",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "health"
+              ]
+            },
+            "description": ""
+          }
+        }
+      ]
+    },
+    {
+      "name": "1. Authentication & Accounts (IdentityService)",
+      "item": [
+        {
+          "name": "Login - Admin (admin)",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Đăng nhập tài khoản admin và tự động lưu token vào {{jwt_token}} & {{admin_token}}.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"admin\",\n  \"password\": \"{{staff_password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    var jsonData = pm.response.json();",
+                  "    var tok = jsonData.token || (jsonData.user && jsonData.user.token);",
+                  "    if (tok) {",
+                  "        pm.collectionVariables.set(\"jwt_token\", tok);",
+                  "        pm.collectionVariables.set(\"admin_token\", tok);",
+                  "        console.log(\"Đã lưu JWT Token cho admin\");",
+                  "    }",
+                  "    if (jsonData.user && jsonData.user.id) {",
+                  "        pm.collectionVariables.set(\"currentUserId\", jsonData.user.id);",
+                  "    }",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login - Doctor (dr.duy)",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Đăng nhập tài khoản dr.duy và tự động lưu token vào {{jwt_token}} & {{doctor_token}}.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"dr.duy\",\n  \"password\": \"{{staff_password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    var jsonData = pm.response.json();",
+                  "    var tok = jsonData.token || (jsonData.user && jsonData.user.token);",
+                  "    if (tok) {",
+                  "        pm.collectionVariables.set(\"jwt_token\", tok);",
+                  "        pm.collectionVariables.set(\"doctor_token\", tok);",
+                  "        console.log(\"Đã lưu JWT Token cho dr.duy\");",
+                  "    }",
+                  "    if (jsonData.user && jsonData.user.id) {",
+                  "        pm.collectionVariables.set(\"currentUserId\", jsonData.user.id);",
+                  "    }",
+                  "    if (jsonData.user && jsonData.user.id) { pm.collectionVariables.set('doctorId', jsonData.user.id); }",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login - Receptionist (receptionist)",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Đăng nhập tài khoản receptionist và tự động lưu token vào {{jwt_token}} & {{reception_token}}.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"receptionist\",\n  \"password\": \"{{staff_password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    var jsonData = pm.response.json();",
+                  "    var tok = jsonData.token || (jsonData.user && jsonData.user.token);",
+                  "    if (tok) {",
+                  "        pm.collectionVariables.set(\"jwt_token\", tok);",
+                  "        pm.collectionVariables.set(\"reception_token\", tok);",
+                  "        console.log(\"Đã lưu JWT Token cho receptionist\");",
+                  "    }",
+                  "    if (jsonData.user && jsonData.user.id) {",
+                  "        pm.collectionVariables.set(\"currentUserId\", jsonData.user.id);",
+                  "    }",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login - Triage (triage01)",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Đăng nhập tài khoản triage01 và tự động lưu token vào {{jwt_token}} & {{triage_token}}.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"triage01\",\n  \"password\": \"{{staff_password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    var jsonData = pm.response.json();",
+                  "    var tok = jsonData.token || (jsonData.user && jsonData.user.token);",
+                  "    if (tok) {",
+                  "        pm.collectionVariables.set(\"jwt_token\", tok);",
+                  "        pm.collectionVariables.set(\"triage_token\", tok);",
+                  "        console.log(\"Đã lưu JWT Token cho triage01\");",
+                  "    }",
+                  "    if (jsonData.user && jsonData.user.id) {",
+                  "        pm.collectionVariables.set(\"currentUserId\", jsonData.user.id);",
+                  "    }",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login - Nurse (nurse01)",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Đăng nhập tài khoản nurse01 và tự động lưu token vào {{jwt_token}} & {{nurse_token}}.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"nurse01\",\n  \"password\": \"{{staff_password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    var jsonData = pm.response.json();",
+                  "    var tok = jsonData.token || (jsonData.user && jsonData.user.token);",
+                  "    if (tok) {",
+                  "        pm.collectionVariables.set(\"jwt_token\", tok);",
+                  "        pm.collectionVariables.set(\"nurse_token\", tok);",
+                  "        console.log(\"Đã lưu JWT Token cho nurse01\");",
+                  "    }",
+                  "    if (jsonData.user && jsonData.user.id) {",
+                  "        pm.collectionVariables.set(\"currentUserId\", jsonData.user.id);",
+                  "    }",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login - Pharmacy (pharmacy01)",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Đăng nhập tài khoản pharmacy01 và tự động lưu token vào {{jwt_token}} & {{pharmacy_token}}.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"pharmacy01\",\n  \"password\": \"{{staff_password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    var jsonData = pm.response.json();",
+                  "    var tok = jsonData.token || (jsonData.user && jsonData.user.token);",
+                  "    if (tok) {",
+                  "        pm.collectionVariables.set(\"jwt_token\", tok);",
+                  "        pm.collectionVariables.set(\"pharmacy_token\", tok);",
+                  "        console.log(\"Đã lưu JWT Token cho pharmacy01\");",
+                  "    }",
+                  "    if (jsonData.user && jsonData.user.id) {",
+                  "        pm.collectionVariables.set(\"currentUserId\", jsonData.user.id);",
+                  "    }",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login - Cashier (cashier01)",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Đăng nhập tài khoản cashier01 và tự động lưu token vào {{jwt_token}} & {{cashier_token}}.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"cashier01\",\n  \"password\": \"{{staff_password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    var jsonData = pm.response.json();",
+                  "    var tok = jsonData.token || (jsonData.user && jsonData.user.token);",
+                  "    if (tok) {",
+                  "        pm.collectionVariables.set(\"jwt_token\", tok);",
+                  "        pm.collectionVariables.set(\"cashier_token\", tok);",
+                  "        console.log(\"Đã lưu JWT Token cho cashier01\");",
+                  "    }",
+                  "    if (jsonData.user && jsonData.user.id) {",
+                  "        pm.collectionVariables.set(\"currentUserId\", jsonData.user.id);",
+                  "    }",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login - Patient (patient01)",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Đăng nhập tài khoản patient01 và tự động lưu token vào {{jwt_token}} & {{patient_token}}.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"patient01\",\n  \"password\": \"{{patient_password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    var jsonData = pm.response.json();",
+                  "    var tok = jsonData.token || (jsonData.user && jsonData.user.token);",
+                  "    if (tok) {",
+                  "        pm.collectionVariables.set(\"jwt_token\", tok);",
+                  "        pm.collectionVariables.set(\"patient_token\", tok);",
+                  "        console.log(\"Đã lưu JWT Token cho patient01\");",
+                  "    }",
+                  "    if (jsonData.user && jsonData.user.id) {",
+                  "        pm.collectionVariables.set(\"currentUserId\", jsonData.user.id);",
+                  "    }",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Current User Profile (/api/auth/me)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "me"
+              ]
+            },
+            "description": "Thay thế cho endpoint cũ /api/auth/profile (đã đổi thành /api/auth/me)."
+          }
+        },
+        {
+          "name": "Logout & Revoke Current JWT",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "logout"
+              ]
+            },
+            "description": "Thu hồi JWT hiện tại ở server bằng cách tăng TokenVersion."
+          }
+        },
+        {
+          "name": "Get List Doctors",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/doctors",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "doctors"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    var list = pm.response.json();",
+                  "    if (Array.isArray(list) && list.length > 0 && !pm.collectionVariables.get('doctorId')) {",
+                  "        pm.collectionVariables.set('doctorId', list[0].id);",
+                  "    }",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Check Phone Exists",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/check-phone?phoneNumber=0909123456",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "check-phone"
+              ],
+              "query": [
+                {
+                  "key": "phoneNumber",
+                  "value": "0909123456"
+                }
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Send OTP (Phone)",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/send-otp",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "send-otp"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"phoneNumber\": \"0909123456\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Verify OTP & Login",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/verify-otp",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "verify-otp"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"phoneNumber\": \"0909123456\",\n  \"otpCode\": \"123456\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Register Patient Account",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "register"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"pm_patient_{{randomSuffix}}\",\n  \"password\": \"{{patient_password}}\",\n  \"fullName\": \"Nguyễn Văn Test Postman\",\n  \"phoneNumber\": \"0911{{randomSuffix}}\",\n  \"email\": \"pm_{{randomSuffix}}@hospital-ai.local\",\n  \"role\": \"Patient\",\n  \"gender\": \"Nam\",\n  \"dateOfBirth\": \"1995-05-15T00:00:00\",\n  \"identityCardNumber\": \"079095{{randomSuffix}}\",\n  \"address\": \"123 Lý Thường Kiệt, Quận 10, TP.HCM\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Complete / Update Patient Profile",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/complete-profile",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "complete-profile"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullName\": \"Bệnh nhân Cập Nhật Hồ Sơ\",\n  \"identityCardNumber\": \"079095123456\",\n  \"dateOfBirth\": \"1995-05-15T00:00:00\",\n  \"gender\": \"Nam\",\n  \"address\": \"123 Lý Thường Kiệt, Quận 10, TP.HCM\",\n  \"healthInsuranceNumber\": \"DN4790123456789\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Change Own Password",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/change-password",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "change-password"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"currentPassword\": \"{{patient_password}}\",\n  \"newPassword\": \"{{patient_password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Admin - Get All Users",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/users",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "users"
+              ]
+            },
+            "description": "Yêu cầu JWT Admin."
+          }
+        },
+        {
+          "name": "Admin - Create Staff Account",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/users",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "users"
+              ]
+            },
+            "description": "Yêu cầu JWT Admin. Tự lưu ID tài khoản vừa tạo vào {{createdUserId}}.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"pm_staff_{{randomSuffix}}\",\n  \"password\": \"{{staff_password}}\",\n  \"fullName\": \"Cán bộ Test Postman\",\n  \"email\": \"staff_{{randomSuffix}}@hospital-ai.vn\",\n  \"phoneNumber\": \"0922{{randomSuffix}}\",\n  \"role\": \"Nurse\",\n  \"department\": \"Khoa Nội Tổng Hợp\",\n  \"title\": \"Điều dưỡng hành chính\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    var d = pm.response.json();",
+                  "    if (d && d.id) { pm.collectionVariables.set('createdUserId', d.id); }",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Admin - Toggle User Status",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/users/{{createdUserId}}/toggle-status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "users",
+                "{{createdUserId}}",
+                "toggle-status"
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Admin - Reset User Password",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/users/{{createdUserId}}/reset-password",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "users",
+                "{{createdUserId}}",
+                "reset-password"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"newPassword\": \"{{staff_password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Patient Service",
+      "item": [
+        {
+          "name": "Get List Patients",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/patients?search=&pageIndex=1&pageSize=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "patients"
+              ],
+              "query": [
+                {
+                  "key": "search",
+                  "value": ""
+                },
+                {
+                  "key": "pageIndex",
+                  "value": "1"
+                },
+                {
+                  "key": "pageSize",
+                  "value": "20"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    var d = pm.response.json();",
+                  "    var items = d.items || d;",
+                  "    if (Array.isArray(items) && items.length > 0) {",
+                  "        pm.collectionVariables.set('patientId', items[0].id);",
+                  "        if (items[0].patientCode) pm.collectionVariables.set('patientCode', items[0].patientCode);",
+                  "        if (items[0].identityCardNumber) pm.collectionVariables.set('patientCccd', items[0].identityCardNumber);",
+                  "    }",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Patient by ID",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/patients/{{patientId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "patients",
+                "{{patientId}}"
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Get Patient by Code",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/patients/code/{{patientCode}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "patients",
+                "code",
+                "{{patientCode}}"
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Get Patient by Identity Card (CCCD)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/patients/identity/{{patientCccd}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "patients",
+                "identity",
+                "{{patientCccd}}"
+              ]
+            },
+            "description": "Thay thế cho endpoint cũ /api/patients/search?keyword=..."
+          }
+        },
+        {
+          "name": "Create Patient Profile",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/patients",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "patients"
+              ]
+            },
+            "description": "Quyền: Admin, Receptionist, Triage, Nurse, Doctor.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullName\": \"Trần Thị Minh Thư\",\n  \"gender\": \"Nữ\",\n  \"dateOfBirth\": \"1998-08-20T00:00:00\",\n  \"identityCardNumber\": \"079198{{randomSuffix}}\",\n  \"phoneNumber\": \"0933{{randomSuffix}}\",\n  \"email\": \"pm.bn{{randomSuffix}}@gmail.com\",\n  \"address\": \"456 Nguyễn Trãi, Quận 5, TP.HCM\",\n  \"bloodType\": \"O+\",\n  \"drugAllergies\": \"Penicillin\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200 || pm.response.code === 201) {",
+                  "    var p = pm.response.json();",
+                  "    if (p.id) pm.collectionVariables.set('patientId', p.id);",
+                  "    if (p.patientCode) pm.collectionVariables.set('patientCode', p.patientCode);",
+                  "    if (p.identityCardNumber) pm.collectionVariables.set('patientCccd', p.identityCardNumber);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Update Patient Profile",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/patients/{{patientId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "patients",
+                "{{patientId}}"
+              ]
+            },
+            "description": "Quyền: Admin, Receptionist, Triage, Nurse, Doctor (khóa Cashier & Pharmacy).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullName\": \"Trần Thị Minh Thư (Đã cập nhật)\",\n  \"gender\": \"Nữ\",\n  \"dateOfBirth\": \"1998-08-20T00:00:00\",\n  \"identityCardNumber\": \"{{patientCccd}}\",\n  \"phoneNumber\": \"0933123456\",\n  \"email\": \"minhthu.updated@gmail.com\",\n  \"address\": \"458 Nguyễn Trãi, Quận 5, TP.HCM\",\n  \"bloodType\": \"O+\",\n  \"drugAllergies\": \"Penicillin\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Delete Patient (Admin only)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/patients/{{patientId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "patients",
+                "{{patientId}}"
+              ]
+            },
+            "description": ""
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Appointments & Time Slots (QueueService)",
+      "item": [
+        {
+          "name": "Get Departments",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/queue/departments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "queue",
+                "departments"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    var list = pm.response.json();",
+                  "    if (Array.isArray(list) && list.length > 0) {",
+                  "        var pick = list.find(function(x){ return (x.departmentName || '').indexOf('Nội') !== -1; }) || list[0];",
+                  "        pm.collectionVariables.set('departmentId', pick.id);",
+                  "        pm.collectionVariables.set('departmentName', pick.departmentName);",
+                  "    }",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Admin - Create Department",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/queue/departments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "queue",
+                "departments"
+              ]
+            },
+            "description": "Quyền: Admin. Lưu Khoa/Phòng khám mới vào SQL Server.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"departmentName\": \"Khoa Phục Hồi Chức Năng\",\n  \"location\": \"Phòng 405 - Tầng 4\",\n  \"roomType\": \"Clinical\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Get Time Slots Quota",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/appointments/slots?date={{todayDate}}&departmentName={{departmentName}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "appointments",
+                "slots"
+              ],
+              "query": [
+                {
+                  "key": "date",
+                  "value": "{{todayDate}}"
+                },
+                {
+                  "key": "departmentName",
+                  "value": "{{departmentName}}"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    var slots = pm.response.json();",
+                  "    if (Array.isArray(slots) && slots.length > 0) {",
+                  "        pm.collectionVariables.set('slotId', slots[0].id);",
+                  "    }",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Update Slot Quota / Lock",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/appointments/slots/{{slotId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "appointments",
+                "slots",
+                "{{slotId}}"
+              ]
+            },
+            "description": "Quyền: Admin, Receptionist, Triage.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"maxCapacity\": 10,\n  \"isLocked\": false,\n  \"note\": \"Cập nhật qua Postman\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Toggle Slot Lock",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/appointments/slots/{{slotId}}/toggle-lock",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "appointments",
+                "slots",
+                "{{slotId}}",
+                "toggle-lock"
+              ]
+            },
+            "description": "Quyền: Admin, Receptionist, Triage."
+          }
+        },
+        {
+          "name": "Get Appointments List",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/appointments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "appointments"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    var list = pm.response.json();",
+                  "    if (Array.isArray(list) && list.length > 0) {",
+                  "        pm.collectionVariables.set('appointmentId', list[0].id);",
+                  "        if (list[0].qrCode) pm.collectionVariables.set('appointmentQr', list[0].qrCode);",
+                  "        if (list[0].billingId) pm.collectionVariables.set('billingId', list[0].billingId);",
+                  "    }",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Follow-ups by Patient Code/Phone",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/appointments/followups/{{patientCode}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "appointments",
+                "followups",
+                "{{patientCode}}"
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Create Online Appointment",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/appointments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "appointments"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"patientCode\": \"{{patientCode}}\",\n  \"patientName\": \"Bệnh nhân Đặt Lịch Postman\",\n  \"patientPhone\": \"0909123456\",\n  \"identityCardNumber\": \"{{patientCccd}}\",\n  \"patientGender\": \"Nam\",\n  \"patientAge\": 30,\n  \"departmentName\": \"{{departmentName}}\",\n  \"doctorName\": \"BS. CKII. Nguyễn Thanh Duy\",\n  \"appointmentDate\": \"{{todayDate}}\",\n  \"appointmentTime\": \"09:00 - 09:30\",\n  \"symptomsReason\": \"Đau đầu, chóng mặt nhẹ khi thay đổi tư thế\",\n  \"appointmentType\": \"New\",\n  \"sourceApp\": \"Postman API Test\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200 || pm.response.code === 201) {",
+                  "    var a = pm.response.json();",
+                  "    if (a.id) pm.collectionVariables.set('appointmentId', a.id);",
+                  "    if (a.qrCode) pm.collectionVariables.set('appointmentQr', a.qrCode);",
+                  "    if (a.billingId) pm.collectionVariables.set('billingId', a.billingId);",
+                  "    if (a.paymentCode) pm.collectionVariables.set('paymentCode', a.paymentCode);",
+                  "    if (a.billingAmount) pm.collectionVariables.set('billingAmount', String(a.billingAmount));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Check-in Appointment by QR",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/appointments/checkin-qr",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "appointments",
+                "checkin-qr"
+              ]
+            },
+            "description": "Quyền: Receptionist, Triage, Patient (chính chủ). Kiểm tra giờ VN 00:00-17:30 đối với Patient.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"qrCodeOrId\": \"{{appointmentId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Update Appointment Status",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/appointments/{{appointmentId}}/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "appointments",
+                "{{appointmentId}}",
+                "status"
+              ]
+            },
+            "description": "Trạng thái hợp lệ: Pending, Confirmed, CheckedIn, Completed, Cancelled.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"Confirmed\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Reschedule Appointment",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/appointments/{{appointmentId}}/reschedule",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "appointments",
+                "{{appointmentId}}",
+                "reschedule"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"newDate\": \"{{todayDate}}\",\n  \"newTime\": \"14:00 - 14:30\",\n  \"reason\": \"Bệnh nhân bận buổi sáng\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Cancel Appointment",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/appointments/{{appointmentId}}/cancel",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "appointments",
+                "{{appointmentId}}",
+                "cancel"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Hủy thử nghiệm qua Postman\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Queue, Triage & Self-Service Kiosk (QueueService)",
+      "item": [
+        {
+          "name": "Get Today Queue",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/queue?departmentId={{departmentId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "queue"
+              ],
+              "query": [
+                {
+                  "key": "departmentId",
+                  "value": "{{departmentId}}"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    var q = pm.response.json();",
+                  "    if (Array.isArray(q) && q.length > 0) {",
+                  "        pm.collectionVariables.set('ticketId', q[0].id);",
+                  "        if (q[0].unpaidBillingId) pm.collectionVariables.set('billingId', q[0].unpaidBillingId);",
+                  "    }",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Issue Queue Ticket",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/queue/issue",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "queue",
+                "issue"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"patientId\": \"{{patientId}}\",\n  \"departmentId\": \"{{departmentId}}\",\n  \"priority\": \"Normal\",\n  \"visitType\": \"New\",\n  \"queueType\": \"Exam\",\n  \"paymentStatus\": \"Unpaid\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    var t = pm.response.json();",
+                  "    if (t.id) pm.collectionVariables.set('ticketId', t.id);",
+                  "    if (t.unpaidBillingId) pm.collectionVariables.set('billingId', t.unpaidBillingId);",
+                  "    if (t.unpaidAmount) pm.collectionVariables.set('billingAmount', String(t.unpaidAmount));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Triage Route & Lock Registration Billing",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/queue/{{ticketId}}/triage-route",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "queue",
+                "{{ticketId}}",
+                "triage-route"
+              ]
+            },
+            "description": "Quyền: Triage, Receptionist, Doctor, Nurse, Admin. Tự động tạo/cập nhật hóa đơn công khám (trừ BHYT/Cấp cứu).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"targetDepartmentId\": \"{{departmentId}}\",\n  \"triageLevel\": \"Normal\",\n  \"visitType\": \"New\",\n  \"initialSymptoms\": \"Sốt nhẹ 37.8°C, đau rát họng\",\n  \"vitals\": {\n    \"bloodPressure\": \"120/80\",\n    \"pulse\": 82,\n    \"temperature\": 37.8,\n    \"spO2\": 98,\n    \"respiratoryRate\": 18,\n    \"height\": 168,\n    \"weight\": 62,\n    \"initialSymptoms\": \"Sốt nhẹ, đau họng\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    var r = pm.response.json();",
+                  "    if (r.billingId) pm.collectionVariables.set('billingId', r.billingId);",
+                  "    if (r.paymentCode) pm.collectionVariables.set('paymentCode', r.paymentCode);",
+                  "    if (r.billingAmount) pm.collectionVariables.set('billingAmount', String(r.billingAmount));",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Update Queue Ticket Status",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/queue/{{ticketId}}/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "queue",
+                "{{ticketId}}",
+                "status"
+              ]
+            },
+            "description": "Trạng thái: Waiting, Calling, Processing, Skipped, Finished.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"Processing\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Call Next Patient (Doctor / Admin)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/queue/departments/{{departmentId}}/call-next",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "queue",
+                "departments",
+                "{{departmentId}}",
+                "call-next"
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Text-to-Speech Loa Gọi Số (MP3)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/queue/tts?text=Xin mời bệnh nhân số thứ tự 1 vào phòng khám nội tổng hợp",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "queue",
+                "tts"
+              ],
+              "query": [
+                {
+                  "key": "text",
+                  "value": "Xin mời bệnh nhân số thứ tự 1 vào phòng khám nội tổng hợp"
+                }
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Kiosk - Get Terminals",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/kiosk/terminals",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "kiosk",
+                "terminals"
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Kiosk - Public Queue Board",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Kiosk-Terminal-Id",
+                "value": "{{kioskTerminalId}}"
+              },
+              {
+                "key": "X-Kiosk-Terminal-Secret",
+                "value": "{{kioskTerminalSecret}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/kiosk/board?includeMaskedNames=true",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "kiosk",
+                "board"
+              ],
+              "query": [
+                {
+                  "key": "includeMaskedNames",
+                  "value": "true"
+                }
+              ]
+            },
+            "description": "Xác thực bằng cặp Header X-Kiosk-Terminal-Id / X-Kiosk-Terminal-Secret hoặc JWT Staff."
+          }
+        },
+        {
+          "name": "Kiosk - Parse Scan QR / CCCD",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Kiosk-Terminal-Id",
+                "value": "{{kioskTerminalId}}"
+              },
+              {
+                "key": "X-Kiosk-Terminal-Secret",
+                "value": "{{kioskTerminalSecret}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/kiosk/parse-scan",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "kiosk",
+                "parse-scan"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"rawCode\": \"{{appointmentQr}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Kiosk - QR Check-in",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Kiosk-Terminal-Id",
+                "value": "{{kioskTerminalId}}"
+              },
+              {
+                "key": "X-Kiosk-Terminal-Secret",
+                "value": "{{kioskTerminalSecret}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/kiosk/checkin",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "kiosk",
+                "checkin"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"qrCodeOrCode\": \"{{appointmentQr}}\",\n  \"terminalId\": \"{{kioskTerminalId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    var k = pm.response.json();",
+                  "    if (k.ticket && k.ticket.id) pm.collectionVariables.set('ticketId', k.ticket.id);",
+                  "    if (k.unpaidBilling && k.unpaidBilling.billingId) pm.collectionVariables.set('billingId', k.unpaidBilling.billingId);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Kiosk - Walk-in Issue Queue Ticket",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Kiosk-Terminal-Id",
+                "value": "{{kioskTerminalId}}"
+              },
+              {
+                "key": "X-Kiosk-Terminal-Secret",
+                "value": "{{kioskTerminalSecret}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/kiosk/walkin-issue",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "kiosk",
+                "walkin-issue"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fullName\": \"Lê Văn Walkin\",\n  \"identityCardNumber\": \"079092{{randomSuffix}}\",\n  \"phoneNumber\": \"0944{{randomSuffix}}\",\n  \"dateOfBirth\": \"1992-03-10T00:00:00\",\n  \"gender\": \"Nam\",\n  \"address\": \"Quận 1, TP.HCM\",\n  \"departmentId\": \"{{departmentId}}\",\n  \"waitForTriage\": true,\n  \"terminalId\": \"{{kioskTerminalId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    var k = pm.response.json();",
+                  "    if (k.ticket && k.ticket.id) pm.collectionVariables.set('ticketId', k.ticket.id);",
+                  "    if (k.unpaidBilling && k.unpaidBilling.billingId) pm.collectionVariables.set('billingId', k.unpaidBilling.billingId);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Kiosk - CLS Result Return Priority",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Kiosk-Terminal-Id",
+                "value": "{{kioskTerminalId}}"
+              },
+              {
+                "key": "X-Kiosk-Terminal-Secret",
+                "value": "{{kioskTerminalSecret}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/kiosk/cls-return",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "kiosk",
+                "cls-return"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"qrCodeOrCode\": \"{{patientCode}}\",\n  \"terminalId\": \"{{kioskTerminalId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Kiosk - Get Billing Status",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Kiosk-Terminal-Id",
+                "value": "{{kioskTerminalId}}"
+              },
+              {
+                "key": "X-Kiosk-Terminal-Secret",
+                "value": "{{kioskTerminalSecret}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/kiosk/billing/{{billingId}}/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "kiosk",
+                "billing",
+                "{{billingId}}",
+                "status"
+              ]
+            },
+            "description": ""
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. Notifications (QueueService)",
+      "item": [
+        {
+          "name": "Get My Notifications",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/notifications/my-notifications",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications",
+                "my-notifications"
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Register FCM Device Token",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/notifications/register-token",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications",
+                "register-token"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userIdentifier\": \"patient01\",\n  \"deviceToken\": \"fcm-demo-token-{{randomSuffix}}\",\n  \"platform\": \"Android\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Admin - Test Push Notification",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/notifications/test-push",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications",
+                "test-push"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"recipientPhoneOrId\": \"patient01\",\n  \"title\": \"Thông báo gọi khám Hospital AI\",\n  \"body\": \"Quý khách chuẩn bị vào phòng khám Nội Tổng Hợp.\",\n  \"type\": \"QUEUE_APPROACHING\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "6. Examination, CLS & SmartCA Signature (ExaminationService)",
+      "item": [
+        {
+          "name": "Get Examinations List",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/examinations?search=&date=",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "examinations"
+              ],
+              "query": [
+                {
+                  "key": "search",
+                  "value": ""
+                },
+                {
+                  "key": "date",
+                  "value": ""
+                }
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    var list = pm.response.json();",
+                  "    if (Array.isArray(list) && list.length > 0) {",
+                  "        pm.collectionVariables.set('examinationId', list[0].id);",
+                  "        pm.collectionVariables.set('prescriptionId', list[0].id);",
+                  "        if (list[0].serviceOrderDetails && list[0].serviceOrderDetails.length > 0) {",
+                  "            pm.collectionVariables.set('clsOrderDetailId', list[0].serviceOrderDetails[0].id);",
+                  "        }",
+                  "    }",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Examination by ID",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/examinations/{{examinationId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "examinations",
+                "{{examinationId}}"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    var ex = pm.response.json();",
+                  "    if (ex.serviceOrderDetails && ex.serviceOrderDetails.length > 0) {",
+                  "        pm.collectionVariables.set('clsOrderDetailId', ex.serviceOrderDetails[0].id);",
+                  "    }",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Doctor - Create Examination (SOAP + Rx + CLS)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/examinations",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "examinations"
+              ]
+            },
+            "description": "Chỉ Bác sĩ (Doctor) được phép tạo phiếu khám.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"patientId\": \"{{patientId}}\",\n  \"doctorId\": \"{{doctorId}}\",\n  \"departmentName\": \"{{departmentName}}\",\n  \"subjective\": \"Sốt nhẹ, ho khan 2 ngày, rát họng.\",\n  \"pulseRate\": 80,\n  \"temperature\": 37.8,\n  \"bloodPressure\": \"120/80\",\n  \"respiratoryRate\": 18,\n  \"weight\": 65.0,\n  \"height\": 170.0,\n  \"assessment\": \"Viêm họng cấp chưa biến chứng\",\n  \"icd10Code\": \"J02.9\",\n  \"icd10Name\": \"Viêm họng cấp tính, không đặc hiệu\",\n  \"plan\": \"Điều trị ngoại trú, uống nhiều nước ấm, tái khám sau 5 ngày nếu còn sốt.\",\n  \"status\": \"Hoàn thành\",\n  \"dietaryAdvice\": \"Tránh nước đá, đồ cay nóng\",\n  \"prescriptionDetails\": [\n    {\n      \"medicineName\": \"Paracetamol 500mg\",\n      \"unit\": \"Viên\",\n      \"quantity\": 10,\n      \"dosageInstruction\": \"Sáng 1 viên, Chiều 1 viên sau ăn khi sốt >= 38.5°C\",\n      \"unitPrice\": 2000\n    }\n  ],\n  \"serviceOrderDetails\": [\n    {\n      \"serviceName\": \"Tổng phân tích tế bào máu ngoại vi\",\n      \"serviceCategory\": \"Xét nghiệm\",\n      \"price\": 120000,\n      \"status\": \"Chờ thực hiện\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200 || pm.response.code === 201) {",
+                  "    var ex = pm.response.json();",
+                  "    if (ex.id) {",
+                  "        pm.collectionVariables.set('examinationId', ex.id);",
+                  "        pm.collectionVariables.set('prescriptionId', ex.id);",
+                  "    }",
+                  "    if (ex.serviceOrderDetails && ex.serviceOrderDetails.length > 0) {",
+                  "        pm.collectionVariables.set('clsOrderDetailId', ex.serviceOrderDetails[0].id);",
+                  "    }",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Triage/Nurse/Doctor - Record Vital Signs",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/examinations/{{examinationId}}/vital-signs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "examinations",
+                "{{examinationId}}",
+                "vital-signs"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"pulseRate\": 82,\n  \"temperature\": 37.5,\n  \"bloodPressure\": \"118/78\",\n  \"respiratoryRate\": 18,\n  \"weight\": 65.0,\n  \"height\": 170.0,\n  \"spO2\": 98,\n  \"triageNotes\": \"Bệnh nhân tỉnh, tiếp xúc tốt\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Nurse/Doctor - Update CLS Result",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/examinations/{{examinationId}}/cls-result",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "examinations",
+                "{{examinationId}}",
+                "cls-result"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"serviceOrderDetailId\": \"{{clsOrderDetailId}}\",\n  \"result\": \"WBC: 8.2 G/L, RBC: 4.8 T/L, PLT: 245 G/L — Trong giới hạn bình thường\",\n  \"status\": \"Đã có kết quả\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Doctor - Update Examination SOAP",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/examinations/{{examinationId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "examinations",
+                "{{examinationId}}"
+              ]
+            },
+            "description": "Chỉ cập nhật khi bệnh án chưa ký số.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"patientId\": \"{{patientId}}\",\n  \"doctorId\": \"{{doctorId}}\",\n  \"departmentName\": \"{{departmentName}}\",\n  \"subjective\": \"Cập nhật: Đã có kết quả công thức máu bình thường.\",\n  \"pulseRate\": 78,\n  \"temperature\": 37.2,\n  \"bloodPressure\": \"120/80\",\n  \"respiratoryRate\": 18,\n  \"weight\": 65.0,\n  \"height\": 170.0,\n  \"assessment\": \"Viêm họng cấp tính ổn định\",\n  \"icd10Code\": \"J02.9\",\n  \"icd10Name\": \"Viêm họng cấp tính, không đặc hiệu\",\n  \"plan\": \"Tiếp tục theo dõi, tái khám khi có dấu hiệu bất thường.\",\n  \"status\": \"Hoàn thành\",\n  \"prescriptionDetails\": [],\n  \"serviceOrderDetails\": []\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Doctor - Request SmartCA Sign OTP",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/examinations/{{examinationId}}/sign-otp",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "examinations",
+                "{{examinationId}}",
+                "sign-otp"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    var d = pm.response.json();",
+                  "    if (d && d.sandboxOtpHint) {",
+                  "        pm.collectionVariables.set('signOtpCode', d.sandboxOtpHint);",
+                  "        console.log('SmartCA OTP:', d.sandboxOtpHint);",
+                  "    }",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Doctor - Digital Sign Examination (SmartCA)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/examinations/{{examinationId}}/sign",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "examinations",
+                "{{examinationId}}",
+                "sign"
+              ]
+            },
+            "description": "Nhập OTP vừa lấy từ /sign-otp (biến {{signOtpCode}}) hoặc mật khẩu tài khoản Bác sĩ.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"pinCode\": \"{{signOtpCode}}\",\n  \"notes\": \"Ký xác nhận hồ sơ bệnh án ngoại trú\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Verify EMR Digital Signature (Public QR)",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/examinations/{{examinationId}}/verify-signature",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "examinations",
+                "{{examinationId}}",
+                "verify-signature"
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Admin - Delete Unsigned Examination",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/examinations/{{examinationId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "examinations",
+                "{{examinationId}}"
+              ]
+            },
+            "description": ""
+          }
+        }
+      ]
+    },
+    {
+      "name": "7. Pharmacy & Dispensing (ExaminationService)",
+      "item": [
+        {
+          "name": "Get Pharmacy Inventory",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/pharmacy/inventory",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pharmacy",
+                "inventory"
+              ]
+            },
+            "description": "Quyền: Pharmacy, Doctor, Admin, Nurse."
+          }
+        },
+        {
+          "name": "Get Prescriptions Queue",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/pharmacy/prescriptions?status=ALL",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pharmacy",
+                "prescriptions"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "ALL"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    var list = pm.response.json();",
+                  "    if (Array.isArray(list) && list.length > 0) {",
+                  "        pm.collectionVariables.set('prescriptionId', list[0].prescriptionId);",
+                  "    }",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Pharmacy - Dispense Prescription (Pharmacy only)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/pharmacy/prescriptions/{{prescriptionId}}/dispense",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pharmacy",
+                "prescriptions",
+                "{{prescriptionId}}",
+                "dispense"
+              ]
+            },
+            "description": "Chỉ vai trò Pharmacy (Admin bị chặn 403). Chống cấp phát trùng 2 lần."
+          }
+        },
+        {
+          "name": "Doctor - Cancel Undispensed Prescription",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/pharmacy/prescriptions/{{prescriptionId}}/cancel?reason=Điều chỉnh phác đồ ngoại trú",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "pharmacy",
+                "prescriptions",
+                "{{prescriptionId}}",
+                "cancel"
+              ],
+              "query": [
+                {
+                  "key": "reason",
+                  "value": "Điều chỉnh phác đồ ngoại trú"
+                }
+              ]
+            },
+            "description": "Chỉ Doctor được hủy, và bị chặn nếu Nhà thuốc đã cấp phát."
+          }
+        }
+      ]
+    },
+    {
+      "name": "8. Billing, SePay VietQR & VNPay (ExaminationService)",
+      "item": [
+        {
+          "name": "Get Billing List",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/billing?status=ALL",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "billing"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "ALL"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "    var list = pm.response.json();",
+                  "    if (Array.isArray(list) && list.length > 0) {",
+                  "        var unpaid = list.find(function(x) { return x.status === 'Unpaid'; }) || list[0];",
+                  "        pm.collectionVariables.set('billingId', unpaid.id);",
+                  "        if (unpaid.maThanhToan) pm.collectionVariables.set('paymentCode', unpaid.maThanhToan);",
+                  "        if (unpaid.tongTien) pm.collectionVariables.set('billingAmount', String(unpaid.tongTien));",
+                  "    }",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get Billing Status by ID",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/billing/{{billingId}}/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "billing",
+                "{{billingId}}",
+                "status"
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Cashier / Receptionist - Pay Cash",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/billing/{{billingId}}/pay-cash",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "billing",
+                "{{billingId}}",
+                "pay-cash"
+              ]
+            },
+            "description": "Receptionist chỉ thu Registration; Cashier thu mọi loại hóa đơn; Admin bị chặn."
+          }
+        },
+        {
+          "name": "Cashier - Pay Transfer (Manual VietQR Verification)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/billing/{{billingId}}/pay-transfer?transactionRef=FT26{{randomSuffix}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "billing",
+                "{{billingId}}",
+                "pay-transfer"
+              ],
+              "query": [
+                {
+                  "key": "transactionRef",
+                  "value": "FT26{{randomSuffix}}"
+                }
+              ]
+            },
+            "description": "Chỉ Cashier (Receptionist & Admin bị chặn)."
+          }
+        },
+        {
+          "name": "Get SePay Webhook Reconciliation Logs",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/billing/sepay-logs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "billing",
+                "sepay-logs"
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Get Public VietQR & VNPay Config",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/payment/qr-config",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "payment",
+                "qr-config"
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Create VNPay Payment URL",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/payment/create-payment-url",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "payment",
+                "create-payment-url"
+              ]
+            },
+            "description": "Trả HTTP 503 fail-closed nếu chưa cấu hình Merchant VNPay.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"orderId\": \"{{billingId}}\",\n  \"amount\": 150000,\n  \"orderDescription\": \"Thanh toan vien phi {{paymentCode}}\",\n  \"returnUrl\": \"http://localhost:3000/payment-result\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Simulate SePay Webhook (HMAC-SHA256)",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-SePay-Timestamp",
+                "value": "{{sepayTimestamp}}"
+              },
+              {
+                "key": "X-SePay-Signature",
+                "value": "{{sepaySignature}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/payment/sepay-webhook",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "payment",
+                "sepay-webhook"
+              ]
+            },
+            "description": "Điền SEPAY_WEBHOOK_SECRET vào biến `sepay_webhook_secret` để Pre-request Script tự ký HMAC-SHA256 hợp lệ (timestamp + '.' + rawBody).",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": 990001,\n  \"gateway\": \"Sacombank\",\n  \"transactionDate\": \"2026-12-08 21:00:00\",\n  \"accountNumber\": \"070112345678\",\n  \"content\": \"{{paymentCode}}\",\n  \"transferType\": \"in\",\n  \"transferAmount\": 150000,\n  \"referenceCode\": \"FT26990001\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "var ts = Math.floor(Date.now() / 1000).toString();",
+                  "pm.collectionVariables.set('sepayTimestamp', ts);",
+                  "var rawTemplate = pm.request.body.raw || '{}';",
+                  "var resolvedBody = pm.variables.replaceIn(rawTemplate);",
+                  "var secret = pm.collectionVariables.get('sepay_webhook_secret') || '';",
+                  "if (secret) {",
+                  "    var sigHex = CryptoJS.HmacSHA256(ts + '.' + resolvedBody, secret).toString(CryptoJS.enc.Hex);",
+                  "    pm.collectionVariables.set('sepaySignature', 'sha256=' + sigHex);",
+                  "} else {",
+                  "    pm.collectionVariables.set('sepaySignature', 'sha256=0000000000000000000000000000000000000000000000000000000000000000');",
+                  "    console.warn('Chưa nhập sepay_webhook_secret trong Collection Variables — server sẽ trả 401 đúng cơ chế bảo mật.');",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "9. Clinical AI & Audit Logs (ExaminationService + MongoDB)",
+      "item": [
+        {
+          "name": "Ask Clinical AI Assistant",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/ask",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "ask"
+              ]
+            },
+            "description": "Quyền: Doctor, Nurse, Triage, Pharmacy, Admin. Trả 503 nếu chưa cấu hình GEMINI_API_KEY.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"prompt\": \"Bệnh nhân 45 tuổi sốt 38.8°C 3 ngày kèm ho khan, rát họng, SpO2 97%. Đề xuất chẩn đoán phân biệt và xét nghiệm cần làm?\",\n  \"systemPrompt\": \"Nam 45 tuổi, không tiền sử dị ứng thuốc.\",\n  \"actionType\": \"CHAT_ASSISTANT\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Check Drug Interactions (Dược thư Quốc gia)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/check-drug-interactions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "check-drug-interactions"
+              ]
+            },
+            "description": "Chạy quy tắc Dược thư nội bộ ngay cả khi offline Gemini.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"medicines\": [\n    {\n      \"medicineName\": \"Ibuprofen 400mg\",\n      \"dosage\": \"1 viên x 2 lần/ngày\"\n    },\n    {\n      \"medicineName\": \"Aspirin 81mg\",\n      \"dosage\": \"1 viên/ngày\"\n    }\n  ],\n  \"patientAllergies\": \"Penicillin\",\n  \"patientConditions\": \"Viêm loét dạ dày\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Analyze Medical Image (Gemini Vision Base64)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/ai/analyze-image",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ai",
+                "analyze-image"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"imageBase64\": \"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==\",\n  \"mimeType\": \"image/png\",\n  \"modality\": \"CHEST_XRAY\",\n  \"clinicalNote\": \"Ho kéo dài 1 tuần\",\n  \"patientAge\": 45,\n  \"patientGender\": \"Nam\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Admin - Get AI Audit Logs (MongoDB)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/ailogs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ailogs"
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Staff - Create AI Audit Log",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/ailogs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ailogs"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userRole\": \"Doctor\",\n  \"doctorName\": \"BS. CKII. Nguyễn Thanh Duy\",\n  \"actionType\": \"CHAT_ASSISTANT\",\n  \"modelUsed\": \"manual-test\",\n  \"promptText\": \"Kiểm tra ghi nhật ký AI từ Postman\",\n  \"responseText\": \"OK\",\n  \"latencyMs\": 12,\n  \"status\": \"SUCCESS\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
 }

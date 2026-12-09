@@ -196,6 +196,21 @@ public class AuthController : ControllerBase
     }
 
     /// <summary>
+    /// Đăng xuất và thu hồi JWT Token hiện tại (tăng TokenVersion phía Server)
+    /// </summary>
+    [HttpPost("logout")]
+    [Authorize]
+    public async Task<IActionResult> Logout()
+    {
+        var userIdStr = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (System.Guid.TryParse(userIdStr, out var userId) && userId != System.Guid.Empty)
+        {
+            await _authService.LogoutAsync(userId);
+        }
+        return Ok(new { success = true, message = "Đã đăng xuất và thu hồi phiên làm việc." });
+    }
+
+    /// <summary>
     /// Cập nhật và lưu hồ sơ Bệnh nhân thật vào CSDL SQL Server (Yêu cầu xác thực tài khoản)
     /// </summary>
     [HttpPost("complete-profile")]

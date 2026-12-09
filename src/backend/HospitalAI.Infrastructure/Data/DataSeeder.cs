@@ -10,10 +10,28 @@ namespace HospitalAI.Infrastructure.Data;
 
 public static class DataSeeder
 {
+    public static async Task EnsureCreatedSafeAsync(HospitalDbContext context)
+    {
+        if (!context.Database.IsRelational())
+        {
+            await context.Database.EnsureCreatedAsync();
+            return;
+        }
+
+        try
+        {
+            await context.Database.EnsureCreatedAsync();
+        }
+        catch (Microsoft.Data.SqlClient.SqlException ex) when (ex.Number == 1801)
+        {
+            // Database already exists (concurrent container startup or recovery)
+        }
+    }
+
     public static async Task SeedAsync(HospitalDbContext context, IPasswordHasher passwordHasher)
     {
-        await context.Database.EnsureCreatedAsync();
-        await EnsureSchemaUpdatedAsync(context);
+        await EnsureCreatedSafeAsync(context);
+        await EnsureSchemaUpdatedAsync(context, throwOnFailure: true);
 
         // 1. Seed Roles: 7 Vai trò chuẩn hệ thống + Bệnh nhân
         var roles = new[] { "Admin", "Doctor", "Receptionist", "Triage", "Pharmacy", "Nurse", "Cashier", "Patient" };
@@ -530,7 +548,7 @@ public static class DataSeeder
     /// Tự động cập nhật Schema cho các trường mới theo Thông tư 32/2023, TT 06/2026, TT 26/2025
     /// Sử dụng sp_getapplock để ngăn ngừa race condition và lock deadlock khi nhiều container khởi động đồng thời.
     /// </summary>
-    public static async Task EnsureSchemaUpdatedAsync(HospitalDbContext context)
+    public static async Task EnsureSchemaUpdatedAsync(HospitalDbContext context, bool throwOnFailure = false)
     {
         if (!context.Database.IsRelational())
         {
@@ -552,6 +570,11 @@ public static class DataSeeder
             }
 
             var alterHoSoNhanVien = @"
+                IF OBJECT_ID('dbo.TaiKhoan', 'U') IS NOT NULL
+                AND NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('dbo.TaiKhoan') AND name = 'TokenVersion')
+                BEGIN
+                    ALTER TABLE dbo.TaiKhoan ADD TokenVersion INT NOT NULL DEFAULT 1;
+                END;
                 IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('dbo.HoSoNhanVien') AND name = 'PracticeLicenseNumber')
                 BEGIN
                     ALTER TABLE dbo.HoSoNhanVien ADD
@@ -775,6 +798,10 @@ public static class DataSeeder
         catch (Exception ex)
         {
             Console.WriteLine($"[Database Migration Warning] Schema check/update warning: {ex.Message}");
+            if (throwOnFailure)
+            {
+                throw;
+            }
         }
         finally
         {

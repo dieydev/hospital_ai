@@ -404,17 +404,37 @@ public class SecurityHardeningRegressionTests
     public async Task ExaminationService_VerifySignature_MustDetectHmacTampering()
     {
         using var db = CreateInMemoryDb();
+        var passwordHasher = new HospitalAI.Infrastructure.Services.PasswordHasher();
         var patient = new Patient { Id = Guid.NewGuid(), PatientCode = "BN-SIG-01", FullName = "Bệnh Nhân Ký Số", IdentityCardNumber = "079091234567", DateOfBirth = DateTime.UtcNow.AddYears(-30) };
-        var doctor = new User { Id = Guid.NewGuid(), Username = "dr.sig", FullName = "BS. Ký Số", PasswordHash = "x" };
+        var doctor = new User
+        {
+            Id = Guid.NewGuid(),
+            Username = "dr.sig",
+            FullName = "BS. Ký Số",
+            PasswordHash = passwordHasher.HashPassword("DoctorSign@2026!")
+        };
+        var dept = new Department { Id = Guid.NewGuid(), DepartmentName = "Khoa Nội Tổng Hợp", Location = "P.102", RoomType = "Clinical" };
+        var staffProfile = new StaffProfile
+        {
+            Id = Guid.NewGuid(),
+            UserId = doctor.Id,
+            DepartmentId = dept.Id,
+            FullName = doctor.FullName,
+            Title = "Bác sĩ Điều trị",
+            PracticeLicenseNumber = "004568/BD-GPHN",
+            PracticeStatus = "Active"
+        };
         db.Patients.Add(patient);
         db.Users.Add(doctor);
+        db.Departments.Add(dept);
+        db.StaffProfiles.Add(staffProfile);
         await db.SaveChangesAsync();
 
         var config = BuildTestConfig(new Dictionary<string, string?>
         {
             ["DigitalSignature:SecretKey"] = "UNIT_TEST_HMAC_SECRET_KEY_2026_SECURE"
         });
-        var examService = new ExamEngine(db, null, config);
+        var examService = new ExamEngine(db, null, config, passwordHasher);
 
         var created = await examService.CreateExaminationAsync(new CreateExaminationDto
         {
@@ -428,7 +448,36 @@ public class SecurityHardeningRegressionTests
             Status = "Hoàn thành"
         });
 
-        await examService.SignExaminationAsync(created.Id, new SignExaminationRequestDto { PinCode = "ignored", DoctorLicenseNumber = "CCHN-001", CertificateSerial = "SER-001" }, doctor.FullName);
+        // S1: Bắt buộc từ chối PIN rỗng / placeholder 'ignored' hoặc PIN sai
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            examService.SignExaminationAsync(
+                created.Id,
+                new SignExaminationRequestDto { PinCode = "ignored", DoctorLicenseNumber = "SPOOF-CCHN", CertificateSerial = "SPOOF-SER" },
+                doctor.FullName,
+                doctor.Id));
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            examService.SignExaminationAsync(
+                created.Id,
+                new SignExaminationRequestDto { PinCode = "wrong-pin-999" },
+                doctor.FullName,
+                doctor.Id));
+
+        // S2: Ký bằng OTP / mật khẩu hợp lệ -> server phải bỏ qua DoctorLicenseNumber/CertificateSerial giả từ client
+        var signResult = await examService.SignExaminationAsync(
+            created.Id,
+            new SignExaminationRequestDto
+            {
+                PinCode = "DoctorSign@2026!",
+                DoctorLicenseNumber = "SPOOFED-LICENSE-CLIENT",
+                CertificateSerial = "SPOOFED-SERIAL-CLIENT"
+            },
+            doctor.FullName,
+            doctor.Id);
+
+        Assert.Equal("004568/BD-GPHN", signResult.DoctorLicenseNumber);
+        Assert.NotEqual("SPOOFED-SERIAL-CLIENT", signResult.CertificateSerial);
+        Assert.StartsWith("5404-B7A1-", signResult.CertificateSerial);
 
         var validVerify = await examService.VerifySignatureAsync(created.Id);
         Assert.True(validVerify.IsValid);
@@ -440,6 +489,52 @@ public class SecurityHardeningRegressionTests
 
         var tamperedVerify = await examService.VerifySignatureAsync(created.Id);
         Assert.False(tamperedVerify.IsValid);
+    }
+
+    [Fact]
+    public async Task QueueService_TriageRoute_MustPersistVitalsOnServerAcrossCalls()
+    {
+        using var db = CreateInMemoryDb();
+        var patient = new Patient { Id = Guid.NewGuid(), PatientCode = "BN-TRI-01", FullName = "Nguyễn Văn Test", IdentityCardNumber = "079190000111", DateOfBirth = DateTime.UtcNow.AddYears(-35) };
+        var dept = new Department { Id = Guid.NewGuid(), DepartmentName = "Khoa Tim Mạch", Location = "P.201", RoomType = "Clinical" };
+        var ticket = new QueueTicket { Id = Guid.NewGuid(), PatientId = patient.Id, DepartmentId = dept.Id, SequenceNumber = 101, Status = "Waiting", Priority = "Normal", CreatedAt = DateTime.UtcNow };
+        db.Patients.Add(patient);
+        db.Departments.Add(dept);
+        db.QueueTickets.Add(ticket);
+        await db.SaveChangesAsync();
+
+        var queueService = new HospitalAI.Infrastructure.Services.QueueService(db);
+        var routed = await queueService.RouteTicketAfterTriageAsync(
+            ticket.Id,
+            new TriageRouteTicketDto
+            {
+                TargetDepartmentId = dept.Id,
+                TriageLevel = "Priority",
+                InitialSymptoms = "Đau ngực nhẹ",
+                Vitals = new TriageVitalSignsDto
+                {
+                    BloodPressure = "145/92",
+                    Pulse = 94,
+                    Temperature = 37.2m,
+                    SpO2 = 97,
+                    RespiratoryRate = 20,
+                    Height = 170m,
+                    Weight = 72m,
+                    InitialSymptoms = "Đau ngực nhẹ"
+                }
+            },
+            "Triage Tester",
+            false);
+
+        Assert.NotNull(routed.Vitals);
+        Assert.Equal("145/92", routed.Vitals!.BloodPressure);
+        Assert.Equal(24.9m, routed.Vitals.Bmi);
+
+        var todayList = await queueService.GetTodayQueueTicketsAsync(null, null);
+        var saved = todayList.First(q => q.Id == ticket.Id);
+        Assert.NotNull(saved.Vitals);
+        Assert.Equal("145/92", saved.Vitals!.BloodPressure);
+        Assert.Equal(94, saved.Vitals.Pulse);
     }
 
     [Fact]
@@ -624,5 +719,351 @@ public class SecurityHardeningRegressionTests
         var listRes = Assert.IsType<OkObjectResult>(await controller.GetAppointments());
         var myList = Assert.IsType<List<OnlineAppointmentItem>>(listRes.Value);
         Assert.Contains(myList, a => a.Id == created.Id);
+    }
+
+    [Fact]
+    public async Task AuthService_MustEnforceBruteForceLockout_TokenVersionRevocation_AndRoleAllowlist()
+    {
+        using var db = CreateInMemoryDb();
+        var hasher = new PasswordHasher();
+        var config = BuildTestConfig(new Dictionary<string, string?>
+        {
+            ["JwtSettings:SecretKey"] = "TEST_ONLY_JWT_SECRET_KEY_32_CHARS_LONG_2026"
+        });
+
+        var docRole = new Role { Id = Guid.NewGuid(), Name = "Doctor" };
+        var user = new User
+        {
+            Id = Guid.NewGuid(),
+            Username = "doc.bruteforce",
+            Email = "bf@hospital-ai.vn",
+            PhoneNumber = "0905111222",
+            FullName = "BS. Test",
+            PasswordHash = hasher.HashPassword("ValidPass@2026!"),
+            IsActive = true,
+            TokenVersion = 1
+        };
+        user.UserRoles.Add(new UserRole { UserId = user.Id, RoleId = docRole.Id, Role = docRole });
+        db.Roles.Add(docRole);
+        db.Users.Add(user);
+        await db.SaveChangesAsync();
+
+        var auth = new AuthService(db, hasher, new JwtTokenGenerator(config), config);
+
+        // 1. Vai trò lạ phải bị chặn
+        await Assert.ThrowsAsync<Exception>(() => auth.CreateUserAccountAsync(new CreateAccountPayloadDto
+        {
+            Username = "rogue",
+            FullName = "Rogue",
+            PhoneNumber = "0905999888",
+            Email = "rogue@local",
+            Role = "SuperHackerRole",
+            Password = "ValidPass@2026!"
+        }));
+
+        // 2. Nhập sai 5 lần -> khóa đăng nhập tạm thời
+        for (int i = 0; i < 5; i++)
+        {
+            await Assert.ThrowsAsync<Exception>(() =>
+                auth.LoginAsync(new LoginRequestDto { Username = "doc.bruteforce", Password = "Wrong@2026!" }));
+        }
+
+        // Kể cả nhập đúng mật khẩu ngay lúc đang khóa cũng phải bị chặn
+        var lockEx = await Assert.ThrowsAsync<Exception>(() =>
+            auth.LoginAsync(new LoginRequestDto { Username = "doc.bruteforce", Password = "ValidPass@2026!" }));
+        Assert.Contains("bị khóa", lockEx.Message);
+
+        // 3. Admin reset password phải mở khóa brute-force và tăng TokenVersion
+        await auth.AdminResetPasswordAsync(user.Id, "NewPass@2026!");
+        var reloaded = await db.Users.FindAsync(user.Id);
+        Assert.Equal(2, reloaded!.TokenVersion);
+
+        var okLogin = await auth.LoginAsync(new LoginRequestDto { Username = "doc.bruteforce", Password = "NewPass@2026!" });
+        Assert.False(string.IsNullOrWhiteSpace(okLogin.Token));
+
+        // 4. Logout & ChangePassword & ToggleUserStatus đều tăng TokenVersion thu hồi JWT cũ
+        Assert.True(await auth.LogoutAsync(user.Id));
+        Assert.Equal(3, (await db.Users.FindAsync(user.Id))!.TokenVersion);
+
+        Assert.True(await auth.ChangePasswordAsync("doc.bruteforce", new ChangePasswordDto
+        {
+            CurrentPassword = "NewPass@2026!",
+            NewPassword = "ThirdPass@2026!"
+        }));
+        Assert.Equal(4, (await db.Users.FindAsync(user.Id))!.TokenVersion);
+
+        await auth.ToggleUserStatusAsync(user.Id);
+        Assert.Equal(5, (await db.Users.FindAsync(user.Id))!.TokenVersion);
+    }
+
+    [Fact]
+    public async Task QueueHub_BroadcastTicketAndAppointment_MustMaskPiiForPublicGroup()
+    {
+        var mockStaff = new Mock<IClientProxy>();
+        var mockPublic = new Mock<IClientProxy>();
+        var mockOwner = new Mock<IClientProxy>();
+        var ownerId = Guid.NewGuid();
+
+        var sentPublicPayloads = new List<object?>();
+        var sentStaffPayloads = new List<object?>();
+        mockPublic.Setup(p => p.SendCoreAsync(It.IsAny<string>(), It.IsAny<object?[]>(), default))
+            .Callback<string, object?[], System.Threading.CancellationToken>((_, args, _) => sentPublicPayloads.AddRange(args))
+            .Returns(Task.CompletedTask);
+        mockStaff.Setup(p => p.SendCoreAsync(It.IsAny<string>(), It.IsAny<object?[]>(), default))
+            .Callback<string, object?[], System.Threading.CancellationToken>((_, args, _) => sentStaffPayloads.AddRange(args))
+            .Returns(Task.CompletedTask);
+
+        var mockClients = new Mock<IHubClients>();
+        mockClients.Setup(c => c.Group(QueueHub.StaffGroupName)).Returns(mockStaff.Object);
+        mockClients.Setup(c => c.Group(QueueHub.PublicGroupName)).Returns(mockPublic.Object);
+        mockClients.Setup(c => c.Group($"User:{ownerId:N}")).Returns(mockOwner.Object);
+
+        var mockHub = new Mock<IHubContext<QueueHub>>();
+        mockHub.Setup(h => h.Clients).Returns(mockClients.Object);
+
+        var ticket = new QueueTicketDto
+        {
+            Id = Guid.NewGuid(),
+            PatientId = Guid.NewGuid(),
+            PatientCode = "BN-SECRET-01",
+            PatientName = "Nguyễn Văn Bí Mật",
+            IdentityCardNumber = "079095111222",
+            HealthInsuranceNumber = "DN40100112233",
+            DepartmentId = Guid.NewGuid(),
+            DepartmentName = "Khoa Nội Tổng Hợp",
+            SequenceNumber = 5,
+            UnpaidBillingId = Guid.NewGuid(),
+            UnpaidAmount = 150000m
+        };
+
+        await QueueHub.BroadcastTicketAsync(mockHub.Object, ticket, ownerId, "NewPatientInQueue", "ReceiveQueueUpdate");
+
+        // Staff nhận đầy đủ 2 sự kiện
+        Assert.Equal(2, sentStaffPayloads.Count);
+        // Public KHÔNG nhận NewPatientInQueue mà chỉ nhận ReceiveQueueUpdate đã che PII
+        var publicTicket = Assert.IsType<QueueTicketDto>(Assert.Single(sentPublicPayloads));
+        Assert.NotEqual("Nguyễn Văn Bí Mật", publicTicket.PatientName);
+        Assert.Contains("*", publicTicket.PatientName);
+        Assert.Equal(string.Empty, publicTicket.PatientCode);
+        Assert.Equal("***", publicTicket.IdentityCardNumber);
+        Assert.Null(publicTicket.HealthInsuranceNumber);
+        Assert.Null(publicTicket.UnpaidBillingId);
+        Assert.Equal(0m, publicTicket.UnpaidAmount);
+        mockClients.Verify(c => c.All, Times.Never);
+    }
+
+    [Fact]
+    public async Task AppointmentsController_GetPatientFollowUps_MustPreventSubstringIdor()
+    {
+        using var db = CreateInMemoryDb();
+        var userAId = Guid.NewGuid();
+        var userBId = Guid.NewGuid();
+        db.Users.AddRange(
+            new User { Id = userAId, Username = "bn2", PhoneNumber = "0901112223", FullName = "Attacker ShortName", PasswordHash = "h" },
+            new User { Id = userBId, Username = "victim01", PhoneNumber = "0988777666", FullName = "Victim", PasswordHash = "h" }
+        );
+        db.Patients.AddRange(
+            new Patient { Id = Guid.NewGuid(), UserId = userAId, PatientCode = "BN20260001", FullName = "User A", IdentityCardNumber = "079090000011", EmergencyContactPhone = "0901112223" },
+            new Patient { Id = Guid.NewGuid(), UserId = userBId, PatientCode = "BN20269999", FullName = "User B", IdentityCardNumber = "079090000022", EmergencyContactPhone = "0988777666" }
+        );
+        await db.SaveChangesAsync();
+
+        var mockHub = new Mock<IHubContext<QueueHub>>();
+        var ctrl = new AppointmentsController(mockHub.Object, db)
+        {
+            ControllerContext = CreateUserContext("Patient", userAId.ToString(), "bn2")
+        };
+
+        // Username "bn2" trước đây khớp chuỗi con với "bn20269999" -> nay phải trả 403 Forbid
+        Assert.IsType<ForbidResult>(await ctrl.GetPatientFollowUps("BN20269999"));
+        // Chính chủ tra đúng PatientCode của mình vẫn được phép
+        Assert.IsType<OkObjectResult>(await ctrl.GetPatientFollowUps("BN20260001"));
+    }
+
+    [Fact]
+    public async Task AppointmentsController_LockedSlotMustRejectBooking_AndQrCheckinPreferActiveToday()
+    {
+        using var db = CreateInMemoryDb();
+        var todayVn = AppointmentsController.GetVietnamNow().Date.ToString("yyyy-MM-dd");
+        var mockHub = new Mock<IHubContext<QueueHub>>();
+        var staffCtrl = new AppointmentsController(mockHub.Object, db)
+        {
+            ControllerContext = CreateUserContext("Receptionist", Guid.NewGuid().ToString(), "receptionist")
+        };
+
+        // Khóa khung giờ 15:30 - 16:00 (slot-11) -> đặt lịch vào khung này phải bị chặn (BUG-03)
+        await staffCtrl.UpdateSlot("slot-11", new UpdateSlotDto { IsLocked = true });
+        try
+        {
+            var blockedRes = await staffCtrl.CreateAppointment(new OnlineAppointmentItem
+            {
+                PatientName = "BN Test Locked",
+                PatientPhone = "0912333444",
+                IdentityCardNumber = "079095333444",
+                DepartmentName = "Khoa Nội Tổng Hợp",
+                AppointmentDate = todayVn,
+                AppointmentTime = "15:30 - 16:00",
+                SymptomsReason = "Đau đầu"
+            });
+            Assert.IsType<BadRequestObjectResult>(blockedRes);
+        }
+        finally
+        {
+            await staffCtrl.UpdateSlot("slot-11", new UpdateSlotDto { IsLocked = false });
+        }
+
+        // Đặt lịch hợp lệ ở slot mở và kiểm tra BUG-04 (lịch cũ bị hủy không chặn check-in lịch mới theo PatientCode)
+        var oldPatient = new Patient
+        {
+            Id = Guid.NewGuid(),
+            PatientCode = "BN-BUG04-01",
+            FullName = "BN Checkin",
+            IdentityCardNumber = "079095444555",
+            EmergencyContactPhone = "0914555666",
+            DateOfBirth = DateTime.UtcNow.AddYears(-30)
+        };
+        var dept = new Department { Id = Guid.NewGuid(), DepartmentName = "Khoa Nội Tổng Hợp", Location = "P102" };
+        var schedule = new DoctorSchedule { Id = Guid.NewGuid(), DepartmentId = dept.Id, StaffId = Guid.NewGuid(), WorkDate = AppointmentsController.GetVietnamNow().Date, TimeSlot = "09:00 - 09:30", MaxPatients = 20 };
+        var oldCancelled = new Appointment { Id = Guid.NewGuid(), PatientId = oldPatient.Id, ScheduleId = schedule.Id, AppointmentDate = AppointmentsController.GetVietnamNow().Date.AddDays(-2), Status = "Cancelled", Symptoms = "Cũ" };
+        var todayActive = new Appointment { Id = Guid.NewGuid(), PatientId = oldPatient.Id, ScheduleId = schedule.Id, AppointmentDate = AppointmentsController.GetVietnamNow().Date.AddHours(9), Status = "Pending", Symptoms = "Mới" };
+        db.Patients.Add(oldPatient);
+        db.Departments.Add(dept);
+        db.DoctorSchedules.Add(schedule);
+        db.Appointments.AddRange(oldCancelled, todayActive);
+        await db.SaveChangesAsync();
+
+        var checkInRes = Assert.IsType<OkObjectResult>(await staffCtrl.CheckInWithQr(new CheckInQrDto { QrCodeOrId = $"MEDQR|{todayActive.Id}|BN-BUG04-01" }));
+        var checkedIn = Assert.IsType<OnlineAppointmentItem>(checkInRes.Value);
+        Assert.Equal("CheckedIn", checkedIn.Status);
+        Assert.Equal(todayActive.Id.ToString(), checkedIn.Id);
+    }
+
+    [Fact]
+    public async Task ExaminationsAndPharmacy_MustPreventCrossDoctorAccess_AndFixBugs01And02()
+    {
+        using var db = CreateInMemoryDb();
+        var hasher = new PasswordHasher();
+        var docAId = Guid.NewGuid();
+        var docBId = Guid.NewGuid();
+        var patient = new Patient { Id = Guid.NewGuid(), PatientCode = "BN-XDOC-01", FullName = "BN XDoc", IdentityCardNumber = "079091888999", DateOfBirth = DateTime.UtcNow.AddYears(-30) };
+        var docA = new User { Id = docAId, Username = "dr.a", FullName = "BS. A", PasswordHash = hasher.HashPassword("DocAPass@2026!") };
+        var docB = new User { Id = docBId, Username = "dr.b", FullName = "BS. B", PasswordHash = hasher.HashPassword("DocBPass@2026!") };
+        var dept = new Department { Id = Guid.NewGuid(), DepartmentName = "Khoa Nội Tổng Hợp", Location = "P102" };
+        db.Patients.Add(patient);
+        db.Users.AddRange(docA, docB);
+        db.Departments.Add(dept);
+        db.StaffProfiles.AddRange(
+            new StaffProfile { Id = Guid.NewGuid(), UserId = docAId, DepartmentId = dept.Id, FullName = "BS. A", PracticeLicenseNumber = "CCHN-A", PracticeStatus = "Active" },
+            new StaffProfile { Id = Guid.NewGuid(), UserId = docBId, DepartmentId = dept.Id, FullName = "BS. B", PracticeLicenseNumber = "CCHN-B", PracticeStatus = "Active" }
+        );
+        await db.SaveChangesAsync();
+
+        var config = BuildTestConfig(new Dictionary<string, string?>
+        {
+            ["DigitalSignature:SecretKey"] = "UNIT_TEST_HMAC_SECRET_KEY_2026_SECURE"
+        });
+        var examService = new ExamEngine(db, null, config, passwordHasher: hasher);
+
+        var ctrlA = new ExaminationsController(examService)
+        {
+            ControllerContext = CreateUserContext("Doctor", docAId.ToString(), "dr.a")
+        };
+        var ctrlB = new ExaminationsController(examService)
+        {
+            ControllerContext = CreateUserContext("Doctor", docBId.ToString(), "dr.b")
+        };
+        var pharmCtrlB = new PharmacyController(db)
+        {
+            ControllerContext = CreateUserContext("Doctor", docBId.ToString(), "dr.b")
+        };
+
+        // BS A tạo phiếu khám Chờ CLS kèm đơn thuốc
+        var createdRes = Assert.IsType<CreatedAtActionResult>(await ctrlA.CreateExamination(new CreateExaminationDto
+        {
+            PatientId = patient.Id,
+            DoctorId = docAId,
+            Subjective = "Ho sốt",
+            Assessment = "Theo dõi viêm họng",
+            ICD10Code = "J02.9",
+            ICD10Name = "Viêm họng cấp",
+            Plan = "Chờ XN",
+            Status = "Chờ CLS",
+            PrescriptionDetails = new List<PrescriptionDetailDto>
+            {
+                new() { MedicineName = "Paracetamol 500mg", Unit = "Viên", Quantity = 10, DosageInstruction = "Sáng 1v", UnitPrice = 2000 }
+            }
+        }));
+        var exam = Assert.IsType<ExaminationDto>(createdRes.Value);
+
+        // Cross-Doctor: BS B không được sửa, yêu cầu OTP ký, ký số, hay hủy đơn của BS A
+        Assert.IsType<ForbidResult>(await ctrlB.UpdateExamination(exam.Id, new CreateExaminationDto
+        {
+            PatientId = patient.Id,
+            DoctorId = docBId,
+            Subjective = "Sửa trộm",
+            Assessment = "Sửa trộm",
+            ICD10Code = "J02.9",
+            ICD10Name = "Viêm họng cấp",
+            Status = "Hoàn thành"
+        }));
+        Assert.IsType<ForbidResult>(await ctrlB.RequestSignOtp(exam.Id));
+        Assert.IsType<ForbidResult>(await ctrlB.SignExamination(exam.Id, new SignExaminationRequestDto { PinCode = "DocBPass@2026!" }));
+        Assert.IsType<ForbidResult>(await pharmCtrlB.CancelPrescription(exam.Id, "Hủy trộm"));
+
+        // BUG-01: BS A cập nhật hoàn thành kèm đơn thuốc mới không văng DbUpdateConcurrencyException
+        var updRes = Assert.IsType<OkObjectResult>(await ctrlA.UpdateExamination(exam.Id, new CreateExaminationDto
+        {
+            PatientId = patient.Id,
+            DoctorId = docAId,
+            Subjective = "Đã đủ KQ",
+            Assessment = "Viêm họng cấp",
+            ICD10Code = "J02.9",
+            ICD10Name = "Viêm họng cấp",
+            Plan = "Điều trị ngoại trú",
+            Status = "Hoàn thành",
+            PrescriptionDetails = new List<PrescriptionDetailDto>
+            {
+                new() { MedicineName = "Amoxicillin 500mg", Unit = "Viên", Quantity = 14, DosageInstruction = "Sáng 1v, Chiều 1v", UnitPrice = 3000 }
+            }
+        }));
+        var updDto = Assert.IsType<ExaminationDto>(updRes.Value);
+        Assert.Single(updDto.PrescriptionDetails);
+
+        // BUG-02: Ký số xong giả lập SQL Server đọc SignedAt mất DateTimeKind.Utc -> VerifySignature vẫn trả true
+        Assert.IsType<OkObjectResult>(await ctrlA.SignExamination(exam.Id, new SignExaminationRequestDto { PinCode = "DocAPass@2026!" }));
+        var dbExam = await db.Examinations.FindAsync(exam.Id);
+        dbExam!.SignedAt = DateTime.SpecifyKind(dbExam.SignedAt!.Value, DateTimeKind.Unspecified);
+        await db.SaveChangesAsync();
+
+        var verifyRes = Assert.IsType<OkObjectResult>(await ctrlA.VerifySignature(exam.Id));
+        var verifyDto = Assert.IsType<VerifySignatureResponseDto>(verifyRes.Value);
+        Assert.True(verifyDto.IsValid);
+    }
+
+    [Fact]
+    public void StrictRbacAttributes_MustExcludeCashierAndReceptionistWhereRestricted()
+    {
+        var aptUpdateRoles = typeof(AppointmentsController)
+            .GetMethod(nameof(AppointmentsController.UpdateStatus))!
+            .GetCustomAttribute<AuthorizeAttribute>()!.Roles!.Split(',');
+        Assert.DoesNotContain("Cashier", aptUpdateRoles);
+
+        var qStatusRoles = typeof(QueueController)
+            .GetMethod(nameof(QueueController.UpdateStatus))!
+            .GetCustomAttribute<AuthorizeAttribute>()!.Roles!.Split(',');
+        Assert.DoesNotContain("Cashier", qStatusRoles);
+        Assert.DoesNotContain("Pharmacy", qStatusRoles);
+
+        var qIssueRoles = typeof(QueueController)
+            .GetMethod(nameof(QueueController.IssueTicket))!
+            .GetCustomAttribute<AuthorizeAttribute>()!.Roles!.Split(',');
+        Assert.DoesNotContain("Cashier", qIssueRoles);
+        Assert.DoesNotContain("Pharmacy", qIssueRoles);
+
+        var qTriageRoles = typeof(QueueController)
+            .GetMethod(nameof(QueueController.TriageRoute))!
+            .GetCustomAttribute<AuthorizeAttribute>()!.Roles!.Split(',');
+        Assert.DoesNotContain("Receptionist", qTriageRoles);
+        Assert.Contains("Triage", qTriageRoles);
     }
 }

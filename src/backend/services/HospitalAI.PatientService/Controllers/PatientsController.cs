@@ -127,14 +127,16 @@ public class PatientsController : ControllerBase
         }
         catch (Exception ex)
         {
-            return BadRequest(new { message = ex.Message });
+            Console.Error.WriteLine($"[PatientsController.CreatePatient Error] {ex}");
+            return StatusCode(500, new { message = "Không thể tạo hồ sơ bệnh nhân. Vui lòng thử lại sau." });
         }
     }
 
     /// <summary>
-    /// Cập nhật thông tin hồ sơ Bệnh nhân
+    /// Cập nhật thông tin hồ sơ Bệnh nhân (Chỉ Lễ tân, Sàng lọc, Y tế, Bác sĩ và Admin — khóa Thu ngân & Nhà thuốc)
     /// </summary>
     [HttpPut("{id:guid}")]
+    [Authorize(Roles = "Admin,Receptionist,Triage,Nurse,Doctor")]
     public async Task<IActionResult> UpdatePatient(Guid id, [FromBody] UpdatePatientDto dto)
     {
         if (id == Guid.Empty)
@@ -145,9 +147,6 @@ public class PatientsController : ControllerBase
             var existingPatient = await _patientService.GetPatientByIdAsync(id);
             if (existingPatient == null)
                 return NotFound(new { message = "Không tìm thấy hồ sơ bệnh nhân." });
-
-            if (!IsAuthorizedForPatient(existingPatient))
-                return Forbid();
 
             var result = await _patientService.UpdatePatientAsync(id, dto);
             return Ok(result);
@@ -166,7 +165,8 @@ public class PatientsController : ControllerBase
         }
         catch (Exception ex)
         {
-            return BadRequest(new { message = ex.Message });
+            Console.Error.WriteLine($"[PatientsController.UpdatePatient Error] {ex}");
+            return StatusCode(500, new { message = "Không thể cập nhật hồ sơ bệnh nhân. Vui lòng thử lại sau." });
         }
     }
 

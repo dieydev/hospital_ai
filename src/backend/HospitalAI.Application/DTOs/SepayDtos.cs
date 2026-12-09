@@ -55,6 +55,8 @@ public class PaymentQrPublicConfigDto
     public string AccountName { get; set; } = string.Empty;
     public string PaymentPrefix { get; set; } = "HAI";
     public bool IsConfigured { get; set; }
+    /// <summary>Bật true khi máy chủ đã cấu hình SEPAY_API_TOKEN để tự động đồng bộ giao dịch thật từ SePay về localhost.</summary>
+    public bool SepayApiSyncEnabled { get; set; }
     /// <summary>VNPay chỉ bật khi có đủ cấu hình Merchant (TmnCode/HashSecret/BaseUrl HTTPS).</summary>
     public bool VnpayEnabled { get; set; }
     public bool VnpayIsSandbox { get; set; } = true;
@@ -88,4 +90,9 @@ public class SepayDiscrepancyLogDto
     public string ProcessingStatus { get; set; } = string.Empty;
     public string? Note { get; set; }
     public DateTime ReceivedAt { get; set; }
+}
+
+public class SepaySyncRequestDto
+{
+    public Guid? BillingId { get; set; }
 }

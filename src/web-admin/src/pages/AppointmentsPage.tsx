@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import {
   Card,
@@ -21,7 +21,11 @@ import {
   Form,
   Statistic,
   Divider,
+  Tooltip,
+  Alert,
 } from 'antd';
+import { usePermissions } from '../hooks/usePermissions';
+import { RbacButton } from '../components/RbacButton';
 import {
   SearchOutlined,
   CheckCircleOutlined,
@@ -58,6 +62,7 @@ const { Option } = Select;
 
 export const AppointmentsPage: React.FC = () => {
   const { isDarkMode } = useThemeStore();
+  const permissions = usePermissions();
 
   // Active Tab: 'appointments' or 'slots'
   const [activeTab, setActiveTab] = useState<'appointments' | 'slots'>('appointments');
@@ -114,23 +119,28 @@ export const AppointmentsPage: React.FC = () => {
     }
   }, [slotDate]);
 
+  const activeTabRef = useRef<'appointments' | 'slots'>(activeTab);
+  activeTabRef.current = activeTab;
+
   useEffect(() => {
     setLoading(true);
     fetchAppointments().finally(() => setLoading(false));
     fetchTimeSlots();
 
-    // Polling sync fallback
+    // Chỉ polling dự phòng mỗi 20s khi SignalR chưa kết nối
     const interval = setInterval(() => {
-      fetchAppointments();
-      if (activeTab === 'slots') {
-        fetchTimeSlots();
+      if (!signalrService.isConnected()) {
+        fetchAppointments();
+        if (activeTabRef.current === 'slots') {
+          fetchTimeSlots();
+        }
       }
-    }, 4000);
+    }, 20000);
 
     // Real-time SignalR Event Sync
     const unsubscribe = signalrService.subscribeQueueUpdates(() => {
       fetchAppointments();
-      if (activeTab === 'slots') {
+      if (activeTabRef.current === 'slots') {
         fetchTimeSlots();
       }
     });
@@ -139,16 +149,29 @@ export const AppointmentsPage: React.FC = () => {
       clearInterval(interval);
       unsubscribe();
     };
-  }, [fetchAppointments, fetchTimeSlots, activeTab]);
+  }, [fetchAppointments, fetchTimeSlots]);
+
+  useEffect(() => {
+    if (activeTab === 'slots') {
+      fetchTimeSlots();
+    }
+  }, [activeTab, fetchTimeSlots]);
 
   // Actions: Confirm Appointment
   const handleConfirmAppointment = async (item: OnlineAppointmentItem) => {
-    await appointmentService.updateStatus(item.id, 'Confirmed');
-    fetchAppointments();
-    showSuccessAlert(
-      'Đã xác nhận Lịch hẹn!',
-      `Lịch hẹn của bệnh nhân ${item.patientName} (${item.appointmentTime} ngày ${item.appointmentDate}) đã được duyệt thành công. Mã QR tiếp nhận đã sẵn sàng.`
-    );
+    try {
+      await appointmentService.updateStatus(item.id, 'Confirmed');
+      await fetchAppointments();
+      showSuccessAlert(
+        'Đã xác nhận Lịch hẹn!',
+        `Lịch hẹn của bệnh nhân ${item.patientName} (${item.appointmentTime} ngày ${item.appointmentDate}) đã được duyệt thành công. Mã QR tiếp nhận đã sẵn sàng.`
+      );
+    } catch (err: any) {
+      showErrorAlert(
+        'Duyệt lịch hẹn thất bại',
+        err?.response?.data?.message || 'Không thể xác nhận lịch hẹn. Vui lòng thử lại.'
+      );
+    }
   };
 
   // Actions: Direct QR Check-in (BỎ CẤP STT, DÙNG MÃ QR ĐIỆN TỬ)
@@ -243,25 +266,29 @@ export const AppointmentsPage: React.FC = () => {
     }
   };
 
-  // Filtered Appointments
-  const filteredAppointments = appointments.filter((item) => {
-    const matchSearch =
-      item.patientName.toLowerCase().includes(searchText.toLowerCase()) ||
-      item.patientCode.toLowerCase().includes(searchText.toLowerCase()) ||
-      item.patientPhone.includes(searchText) ||
-      (item.qrCode && item.qrCode.toLowerCase().includes(searchText.toLowerCase()));
-    const isFollowUp = item.appointmentType === 'FollowUp' || item.symptomsReason?.toLowerCase().includes('tái khám');
-    const matchType =
-      typeFilter === 'ALL' ||
-      (typeFilter === 'FollowUp' && isFollowUp) ||
-      (typeFilter === 'New' && !isFollowUp);
-    const matchStatus = statusFilter === 'ALL' || item.status === statusFilter;
-    const matchDept = selectedDept === 'ALL' || item.departmentName === selectedDept;
-    return matchType && matchSearch && matchStatus && matchDept;
-  });
+  // Filtered Appointments (memoized)
+  const filteredAppointments = useMemo(() => {
+    const kw = searchText.toLowerCase();
+    return appointments.filter((item) => {
+      const matchSearch =
+        !kw ||
+        item.patientName.toLowerCase().includes(kw) ||
+        item.patientCode.toLowerCase().includes(kw) ||
+        item.patientPhone.includes(searchText) ||
+        (item.qrCode && item.qrCode.toLowerCase().includes(kw));
+      const isFollowUp = item.appointmentType === 'FollowUp' || item.symptomsReason?.toLowerCase().includes('tái khám');
+      const matchType =
+        typeFilter === 'ALL' ||
+        (typeFilter === 'FollowUp' && isFollowUp) ||
+        (typeFilter === 'New' && !isFollowUp);
+      const matchStatus = statusFilter === 'ALL' || item.status === statusFilter;
+      const matchDept = selectedDept === 'ALL' || item.departmentName === selectedDept;
+      return matchType && matchSearch && matchStatus && matchDept;
+    });
+  }, [appointments, searchText, typeFilter, statusFilter, selectedDept]);
 
   // Table Columns: Appointments
-  const appointmentColumns = [
+  const appointmentColumns = useMemo(() => [
     {
       title: 'Bệnh nhân',
       key: 'patientName',
@@ -433,31 +460,37 @@ export const AppointmentsPage: React.FC = () => {
     {
       title: 'Thao tác',
       key: 'actions',
-      width: 200,
+      width: 210,
       fixed: 'right' as const,
       render: (record: OnlineAppointmentItem) => (
         <Space size={6} wrap={false}>
           {record.status === 'Pending' && (
-            <Button
+            <RbacButton
+              allowed={permissions.canConfirmAppointments && !permissions.isCashier}
+              lockTooltip="Khóa theo RBAC: Vai trò hiện tại chỉ xem lịch hẹn"
+              allowedTooltip="Duyệt xác nhận lịch hẹn"
               type="primary"
               size="small"
               icon={<CheckCircleOutlined />}
               onClick={() => handleConfirmAppointment(record)}
             >
               Duyệt
-            </Button>
+            </RbacButton>
           )}
 
           {record.status === 'Confirmed' && (
-            <Button
+            <RbacButton
+              allowed={permissions.canCheckInAppointmentQr}
+              lockTooltip={permissions.getLockTooltip('canCheckInAppointmentQr')}
+              allowedTooltip="Tiếp nhận Check-in bằng QR"
               type="primary"
               size="small"
-              style={{ backgroundColor: '#0284c7', borderColor: '#0284c7' }}
+              allowedStyle={{ backgroundColor: '#0284c7', borderColor: '#0284c7' }}
               icon={<CheckOutlined />}
               onClick={() => handleCheckInDirect(record)}
             >
               Check-in QR
-            </Button>
+            </RbacButton>
           )}
 
           {record.status === 'Completed' && (
@@ -467,7 +500,10 @@ export const AppointmentsPage: React.FC = () => {
           )}
 
           {record.status !== 'Cancelled' && record.status !== 'Completed' && (
-            <Button
+            <RbacButton
+              allowed={permissions.canConfirmAppointments && !permissions.isCashier}
+              lockTooltip="Khóa theo RBAC: Không có quyền hủy lịch hẹn"
+              allowedTooltip="Hủy lịch hẹn này"
               type="text"
               danger
               size="small"
@@ -475,15 +511,15 @@ export const AppointmentsPage: React.FC = () => {
               onClick={() => handleCancelAppointment(record)}
             >
               Hủy
-            </Button>
+            </RbacButton>
           )}
         </Space>
       ),
     },
-  ];
+  ], [isDarkMode, permissions]);
 
   // Table Columns: Time Slots Quota Management
-  const slotColumns = [
+  const slotColumns = useMemo(() => [
     {
       title: 'Khung giờ khám',
       key: 'timeSlot',
@@ -574,31 +610,37 @@ export const AppointmentsPage: React.FC = () => {
       },
     },
     {
-      title: 'Khóa / Mở (Admin)',
+      title: 'Khóa / Mở (Lịch hẹn)',
       key: 'lockAction',
       width: 170,
       render: (slot: TimeSlotQuotaItem) => (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <Switch
-            checked={!slot.isLocked}
-            onChange={() => handleToggleLockSlot(slot)}
-            checkedChildren={<UnlockOutlined />}
-            unCheckedChildren={<LockOutlined />}
-            style={{ backgroundColor: !slot.isLocked ? '#0284c7' : '#ef4444' }}
-          />
-          <span style={{ fontSize: 12, fontWeight: 600, color: slot.isLocked ? '#ef4444' : '#0284c7' }}>
-            {slot.isLocked ? 'Đang khóa' : 'Đang mở'}
-          </span>
-        </div>
+        <Tooltip title={!permissions.canManageAppointmentSlots ? permissions.getLockTooltip('canManageAppointmentSlots') : 'Bật/Tắt khóa khung giờ trên App'}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <Switch
+              checked={!slot.isLocked}
+              disabled={!permissions.canManageAppointmentSlots}
+              onChange={() => handleToggleLockSlot(slot)}
+              checkedChildren={<UnlockOutlined />}
+              unCheckedChildren={<LockOutlined />}
+              style={{ backgroundColor: !slot.isLocked ? '#0284c7' : '#ef4444' }}
+            />
+            <span style={{ fontSize: 12, fontWeight: 600, color: slot.isLocked ? '#ef4444' : '#0284c7' }}>
+              {slot.isLocked ? 'Đang khóa' : 'Đang mở'}
+            </span>
+          </div>
+        </Tooltip>
       ),
     },
     {
       title: 'Thao tác',
       key: 'editAction',
-      width: 120,
+      width: 125,
       fixed: 'right' as const,
       render: (slot: TimeSlotQuotaItem) => (
-        <Button
+        <RbacButton
+          allowed={permissions.canManageAppointmentSlots}
+          lockTooltip={permissions.getLockTooltip('canManageAppointmentSlots')}
+          allowedTooltip="Cấu hình sức chứa khung giờ"
           size="small"
           icon={<SettingOutlined />}
           onClick={() => {
@@ -612,10 +654,10 @@ export const AppointmentsPage: React.FC = () => {
           }}
         >
           Cấu hình
-        </Button>
+        </RbacButton>
       ),
     },
-  ];
+  ], [isDarkMode, permissions]);
 
   // Calculations for Slot Dashboard
   const totalSlots = slots.length;
@@ -641,15 +683,19 @@ export const AppointmentsPage: React.FC = () => {
           </p>
         </div>
         <Space wrap>
-          <Button
+          <RbacButton
+            allowed={permissions.canCheckInAppointmentQr}
+            lockTooltip={permissions.getLockTooltip('canCheckInAppointmentQr')}
+            allowedTooltip="Quét hoặc nhập mã QR để đón tiếp bệnh nhân"
             type="primary"
             icon={<ScanOutlined />}
             size="large"
-            style={{ backgroundColor: '#10b981', borderColor: '#10b981', fontWeight: 'bold' }}
+            allowedStyle={{ backgroundColor: '#10b981', borderColor: '#10b981', fontWeight: 'bold' }}
+            style={{ fontWeight: 'bold' }}
             onClick={() => setScanModalVisible(true)}
           >
             Quét / Nhập QR Tiếp Nhận
-          </Button>
+          </RbacButton>
           <Button
             icon={<ReloadOutlined />}
             onClick={() => {
@@ -768,13 +814,31 @@ export const AppointmentsPage: React.FC = () => {
 
           {/* Main Appointments Table */}
           <Card bordered={false} className="rounded-xl bg-white dark:bg-slate-800 hover-lift">
+            {(!permissions.canCheckInAppointmentQr || !permissions.canManageAppointmentSlots) && (
+              <Alert
+                type="info"
+                showIcon
+                icon={<LockOutlined />}
+                style={{ marginBottom: 14, borderRadius: 10, border: '1px solid #bae6fd' }}
+                message={
+                  <span>
+                    <strong>Phân quyền Lịch hẹn ({permissions.roleNameVN}):</strong>{' '}
+                    {permissions.isCashier
+                      ? 'Thu ngân ở chế độ Chỉ xem lịch hẹn (các nút Duyệt, Check-in QR, Hủy và Cấu hình khung giờ bị khóa).'
+                      : !permissions.canCheckInAppointmentQr
+                        ? 'Thao tác Check-in QR chỉ dành riêng cho Lễ tân (Receptionist) và Sàng lọc (Triage). Các nút ngoài thẩm quyền được khóa theo RBAC.'
+                        : 'Cấu hình/Khóa khung giờ chỉ dành cho Quản trị viên, Lễ tân và Sàng lọc.'}
+                  </span>
+                }
+              />
+            )}
             <Table
               dataSource={filteredAppointments}
               columns={appointmentColumns}
               rowKey="id"
               loading={loading}
               pagination={{ pageSize: 8 }}
-              scroll={{ x: 1100 }}
+              scroll={{ x: 'max-content' }}
             />
           </Card>
         </div>

@@ -32,10 +32,13 @@ import {
   CopyOutlined,
   DownloadOutlined,
   AuditOutlined,
+  LockOutlined,
 } from '@ant-design/icons';
 import { Invoice } from '../types';
 import { formatCurrency, getStatusTagColor } from '../utils/formatters';
 import { useThemeStore } from '../store/useThemeStore';
+import { usePermissions } from '../hooks/usePermissions';
+import { RbacButton } from '../components/RbacButton';
 import { showSuccessAlert, showToast } from '../utils/sweetAlert';
 import { signalrService } from '../services/signalrService';
 import {
@@ -50,6 +53,7 @@ const { Option } = Select;
 
 export const BillingPage: React.FC = () => {
   const location = useLocation();
+  const permissions = usePermissions();
   const [activeTab, setActiveTab] = useState<'invoices' | 'bhyt79a' | 'sepay'>(
     location.pathname === '/insurance' ? 'bhyt79a' : 'invoices'
   );
@@ -76,12 +80,8 @@ export const BillingPage: React.FC = () => {
   const fetchBillings = useCallback(async () => {
     setLoading(true);
     try {
-      const [data, logs] = await Promise.all([
-        billingService.getBillings(statusFilter, typeFilter),
-        billingService.getSepayLogs().catch(() => []),
-      ]);
+      const data = await billingService.getBillings(statusFilter, typeFilter);
       setInvoices(data);
-      setSepayLogs(logs);
     } catch (error: any) {
       console.error('Failed to fetch billings:', error);
       message.error(error?.response?.data?.message || 'Lỗi khi tải danh sách hóa đơn từ máy chủ');
@@ -90,15 +90,33 @@ export const BillingPage: React.FC = () => {
     }
   }, [statusFilter, typeFilter]);
 
+  const fetchSepayLogs = useCallback(async () => {
+    try {
+      const logs = await billingService.getSepayLogs();
+      setSepayLogs(logs);
+    } catch {
+      // Giữ danh sách log hiện tại nếu tải thất bại
+    }
+  }, []);
+
   useEffect(() => {
     fetchBillings();
     const unsubscribe = signalrService.subscribeQueueUpdates((event: any) => {
       if (event?.type === 'BillingUpdated' || event?.billingId) {
         fetchBillings();
+        if (activeTab === 'sepay') {
+          fetchSepayLogs();
+        }
       }
     });
     return () => unsubscribe();
-  }, [fetchBillings]);
+  }, [fetchBillings, fetchSepayLogs, activeTab]);
+
+  useEffect(() => {
+    if (activeTab === 'sepay') {
+      fetchSepayLogs();
+    }
+  }, [activeTab, fetchSepayLogs]);
 
   useEffect(() => {
     billingService
@@ -151,20 +169,22 @@ export const BillingPage: React.FC = () => {
     };
   }, [isQrModalOpen, selectedInvoice, fetchBillings]);
 
-  const filteredInvoices = invoices.filter((inv) => {
-    const code = (inv.maThanhToan || inv.maHoaDon || '').toLowerCase();
+  const filteredInvoices = useMemo(() => {
     const kw = searchKeyword.toLowerCase();
-    const matchKw =
-      !searchKeyword ||
-      code.includes(kw) ||
-      (inv.tenBenhNhan || '').toLowerCase().includes(kw) ||
-      (inv.maBenhNhan || '').toLowerCase().includes(kw) ||
-      (inv.transactionRef || '').toLowerCase().includes(kw);
+    return invoices.filter((inv) => {
+      const code = (inv.maThanhToan || inv.maHoaDon || '').toLowerCase();
+      const matchKw =
+        !kw ||
+        code.includes(kw) ||
+        (inv.tenBenhNhan || '').toLowerCase().includes(kw) ||
+        (inv.maBenhNhan || '').toLowerCase().includes(kw) ||
+        (inv.transactionRef || '').toLowerCase().includes(kw);
 
-    const matchStatus = statusFilter === 'ALL' || inv.trangThai === statusFilter || inv.status === statusFilter;
-    const matchType = typeFilter === 'ALL' || inv.loaiHoaDon === typeFilter;
-    return matchKw && matchStatus && matchType;
-  });
+      const matchStatus = statusFilter === 'ALL' || inv.trangThai === statusFilter || inv.status === statusFilter;
+      const matchType = typeFilter === 'ALL' || inv.loaiHoaDon === typeFilter;
+      return matchKw && matchStatus && matchType;
+    });
+  }, [invoices, searchKeyword, statusFilter, typeFilter]);
 
   const handleOpenQrModal = (inv: Invoice) => {
     setSelectedInvoice(inv);
@@ -184,7 +204,7 @@ export const BillingPage: React.FC = () => {
     setIsPrintModalOpen(true);
   };
 
-  const handleConfirmPayment = async (id: string, isTransfer: boolean = false) => {
+  const handleConfirmPayment = useCallback(async (id: string, isTransfer: boolean = false) => {
     const inv = invoices.find((i) => i.id === id);
     const displayCode = inv?.maThanhToan || inv?.maHoaDon || '';
     setSubmittingPayment(true);
@@ -217,7 +237,33 @@ export const BillingPage: React.FC = () => {
     } finally {
       setSubmittingPayment(false);
     }
-  };
+  }, [invoices, manualTxnRef, fetchBillings]);
+
+  const handleSyncSepayNow = useCallback(async (inv: Invoice) => {
+    setSubmittingPayment(true);
+    try {
+      const res = await billingService.syncSepayTransactions(inv.id);
+      await Promise.all([fetchBillings(), fetchSepayLogs()]);
+      if (res?.status === 'Paid' || Number(res?.matchedProcessedCount ?? 0) > 0) {
+        showSuccessAlert(
+          'Đối soát SePay Thành công!',
+          res?.message || `Hóa đơn ${inv.maThanhToan || inv.maHoaDon} đã nhận tiền thật qua VietQR SePay.`
+        );
+        handleCloseQrModal();
+      } else {
+        message.info(res?.message || 'Chưa phát hiện giao dịch chuyển khoản khớp hóa đơn này trên SePay.');
+      }
+    } catch (error: any) {
+      const serverMsg =
+        error?.response?.data?.message ||
+        error?.response?.data?.Message ||
+        error?.message ||
+        'Không thể đồng bộ giao dịch trực tiếp từ SePay.';
+      message.warning(serverMsg);
+    } finally {
+      setSubmittingPayment(false);
+    }
+  }, [fetchBillings, fetchSepayLogs]);
 
   const renderLoaiHoaDonTag = (loai: string) => {
     switch (loai) {
@@ -280,7 +326,7 @@ export const BillingPage: React.FC = () => {
     showSuccessAlert('Xuất Bảng kê BHYT 79a-HD thành công!', `Đã xuất ${bhyt79aRecords.length} hồ sơ BHYT hợp lệ.`);
   };
 
-  const columns = [
+  const columns = useMemo(() => [
     {
       title: 'Mã Thanh Toán',
       dataIndex: 'maHoaDon',
@@ -335,23 +381,38 @@ export const BillingPage: React.FC = () => {
       key: 'action',
       render: (_: unknown, record: Invoice) => {
         const isUnpaid = record.status ? record.status === 'Unpaid' : record.trangThai === 'Chưa thanh toán';
+        const canSettleThisBill = permissions.canSettleBillType(record.loaiHoaDon);
+        const lockReason = !permissions.canProcessBilling
+          ? permissions.getLockTooltip('canProcessBilling')
+          : 'Khóa theo RBAC: Nhân viên Tiếp nhận chỉ thu phí Khám ban đầu (Registration). Hóa đơn Cận lâm sàng & Toa thuốc thuộc thẩm quyền Quầy Thu ngân.';
+
         return (
-          <Space>
+          <Space wrap size={[6, 6]}>
             {isUnpaid ? (
               <>
-                <Button
+                <RbacButton
+                  allowed={canSettleThisBill}
+                  lockTooltip={lockReason}
+                  allowedTooltip="Xác nhận đã thu tiền mặt tại quầy"
                   icon={<CheckCircleOutlined />}
                   type="primary"
                   size="small"
                   loading={submittingPayment}
-                  style={{ background: '#10b981', borderColor: '#10b981' }}
+                  allowedStyle={{ background: '#10b981', borderColor: '#10b981' }}
                   onClick={() => handleConfirmPayment(record.id, false)}
                 >
                   Thu tiền mặt
-                </Button>
-                <Button icon={<QrcodeOutlined />} size="small" onClick={() => handleOpenQrModal(record)}>
+                </RbacButton>
+                <RbacButton
+                  allowed={canSettleThisBill}
+                  lockTooltip={lockReason}
+                  allowedTooltip="Mở mã VietQR SePay & đối soát giao dịch"
+                  icon={<QrcodeOutlined />}
+                  size="small"
+                  onClick={() => handleOpenQrModal(record)}
+                >
                   QR SePay / Đối soát
-                </Button>
+                </RbacButton>
               </>
             ) : (
               <Button icon={<PrinterOutlined />} size="small" type="dashed" onClick={() => handleOpenPrintModal(record)}>
@@ -362,19 +423,19 @@ export const BillingPage: React.FC = () => {
         );
       },
     },
-  ];
+  ], [isDarkMode, permissions, submittingPayment, handleConfirmPayment]);
 
   const activeQrUrl = liveBillingStatus?.vietQrUrl || selectedInvoice?.vietQrUrl;
   const activePaymentCode = liveBillingStatus?.paymentCode || selectedInvoice?.maThanhToan || selectedInvoice?.maHoaDon || '';
   const activeDiscrepancyNote = liveBillingStatus?.discrepancyNote || selectedInvoice?.ghiChuDoiSoat;
-  const isSandboxMode = liveBillingStatus?.isSandbox ?? selectedInvoice?.isSandbox ?? qrConfig?.isSandbox ?? true;
+  const isSandboxMode = liveBillingStatus?.isSandbox ?? selectedInvoice?.isSandbox ?? qrConfig?.isSandbox ?? false;
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-5 min-w-0">
       {/* Modern Medical Header Banner */}
-      <div className="medical-hero-banner relative overflow-hidden rounded-2xl p-6 md:p-8 text-white shadow-lg flex flex-col md:flex-row justify-between items-start md:items-center gap-6">
-        <div>
-          <div className="flex items-center gap-2.5 mb-1.5">
+      <div className="medical-hero-banner relative overflow-hidden rounded-2xl p-5 md:p-7 text-white shadow-lg flex flex-col lg:flex-row justify-between items-start lg:items-center gap-5">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2.5 mb-1.5">
             <span className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full text-xs font-semibold bg-white/20 text-white border border-white/30 backdrop-blur-md">
               <span className="status-dot-active bg-emerald-400" /> Viện Phí & Thanh Toán • BHYT & SePay VietQR
             </span>
@@ -392,21 +453,21 @@ export const BillingPage: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-2 w-full md:w-auto">
+        <div className="flex flex-wrap gap-2 w-full lg:w-auto">
           <Input
             placeholder="Tìm mã thanh toán (HAI...), tên BN, mã GD..."
             prefix={<SearchOutlined className="text-sky-300" />}
             value={searchKeyword}
             onChange={(e) => setSearchKeyword(e.target.value)}
-            className="w-full md:w-64 rounded-xl bg-white/95 text-slate-800 border-0"
+            className="w-full sm:w-64 rounded-xl bg-white/95 text-slate-800 border-0"
           />
-          <Select value={statusFilter} onChange={setStatusFilter} className="w-40" dropdownStyle={{ borderRadius: '10px' }}>
+          <Select value={statusFilter} onChange={setStatusFilter} className="w-full sm:w-40" dropdownStyle={{ borderRadius: '10px' }}>
             <Option value="ALL">Tất cả Trạng thái</Option>
             <Option value="Unpaid">Chưa thanh toán</Option>
             <Option value="Paid">Đã thanh toán</Option>
             <Option value="Cancelled">Đã hủy</Option>
           </Select>
-          <Select value={typeFilter} onChange={setTypeFilter} className="w-40" dropdownStyle={{ borderRadius: '10px' }}>
+          <Select value={typeFilter} onChange={setTypeFilter} className="w-full sm:w-40" dropdownStyle={{ borderRadius: '10px' }}>
             <Option value="ALL">Tất cả Loại HĐ</Option>
             <Option value="Registration">Khám ban đầu</Option>
             <Option value="ServiceOrder">Cận lâm sàng</Option>
@@ -414,6 +475,24 @@ export const BillingPage: React.FC = () => {
           </Select>
         </div>
       </div>
+
+      {/* Role RBAC Lock Banner */}
+      {!permissions.isCashier && (
+        <Alert
+          type="info"
+          showIcon
+          icon={<LockOutlined />}
+          message={
+            <span>
+              <strong>Phân quyền Thu viện phí ({permissions.roleNameVN}):</strong>{' '}
+              {permissions.isReceptionist
+                ? 'Nhân viên Tiếp nhận chỉ được phép thu phí Khám ban đầu (Registration). Hóa đơn Cận lâm sàng (CLS) và Toa thuốc đã được khóa an toàn, chỉ Quầy Thu ngân (Cashier) mới có quyền gạch nợ.'
+                : 'Quản trị viên (Admin) ở chế độ Chỉ xem, giám sát BHYT 79a và kiểm tra Nhật ký Webhook SePay. Thao tác thu tiền mặt & đối soát gạch nợ đã khóa theo phân quyền RBAC dành riêng cho Thu ngân.'}
+            </span>
+          }
+          style={{ borderRadius: 12, border: '1px solid #bae6fd' }}
+        />
+      )}
 
       {isSandboxMode && (
         <Alert
@@ -493,6 +572,7 @@ export const BillingPage: React.FC = () => {
                   columns={columns}
                   rowKey="id"
                   loading={loading}
+                  scroll={{ x: 'max-content' }}
                   pagination={{ pageSize: 10, showTotal: (t) => `Tổng ${t} hóa đơn` }}
                 />
               ),
@@ -528,6 +608,7 @@ export const BillingPage: React.FC = () => {
                     dataSource={bhyt79aRecords}
                     rowKey="id"
                     loading={loading}
+                    scroll={{ x: 'max-content' }}
                     pagination={{ pageSize: 10 }}
                     columns={[
                       { title: 'Mã Hồ sơ', dataIndex: 'maThanhToan', key: 'maThanhToan', render: (v: string, r: any) => <Tag color="blue" className="font-mono">{v || r.maHoaDon}</Tag> },
@@ -564,6 +645,7 @@ export const BillingPage: React.FC = () => {
                   dataSource={sepayLogs}
                   rowKey="id"
                   loading={loading}
+                  scroll={{ x: 'max-content' }}
                   pagination={{ pageSize: 10 }}
                   columns={[
                     { title: 'SePay Txn ID', dataIndex: 'sepayTransactionId', key: 'sepayTransactionId', render: (v: number) => <Tag color="blue" className="font-mono">#{v}</Tag> },
@@ -717,6 +799,28 @@ export const BillingPage: React.FC = () => {
               </div>
             </div>
 
+            {qrConfig?.sepayApiSyncEnabled && permissions.canSettleBillType(selectedInvoice.loaiHoaDon) && (
+              <div style={{ marginTop: 14, padding: 12, borderRadius: 10, backgroundColor: isDarkMode ? '#0f172a' : '#f0f9ff', border: '1px solid #bae6fd', textAlign: 'left' }}>
+                <Text strong style={{ fontSize: 12.5, color: '#0369a1', display: 'block', marginBottom: 6 }}>
+                  Đồng bộ giao dịch SePay thật về máy chủ nội bộ (Local):
+                </Text>
+                <Text type="secondary" style={{ fontSize: 12, display: 'block', marginBottom: 10 }}>
+                  Sau khi khách chuyển khoản thật vào VietQR bên trên, bấm nút dưới để kéo trực tiếp sao kê mới nhất từ SePay mà không cần chờ Webhook hoặc dùng ngrok.
+                </Text>
+                <Button
+                  type="primary"
+                  block
+                  size="large"
+                  icon={<SyncOutlined />}
+                  loading={submittingPayment}
+                  style={{ backgroundColor: '#0284c7', borderColor: '#0284c7', fontWeight: 700, borderRadius: 8 }}
+                  onClick={() => handleSyncSepayNow(selectedInvoice)}
+                >
+                  Kiểm tra giao dịch SePay ngay
+                </Button>
+              </div>
+            )}
+
             <div style={{ marginTop: 14, padding: 12, borderRadius: 10, border: '1px dashed #cbd5e1', textAlign: 'left' }}>
               <Text strong style={{ fontSize: 12.5, display: 'block', marginBottom: 6 }}>
                 Đối soát thủ công dự phòng (nếu Webhook chậm hoặc xử lý chênh lệch tiền):
@@ -724,21 +828,25 @@ export const BillingPage: React.FC = () => {
               <Input
                 placeholder="Nhập mã giao dịch / mã chuẩn chi ngân hàng (≥ 6 ký tự)..."
                 value={manualTxnRef}
+                disabled={!permissions.canSettleBillType(selectedInvoice.loaiHoaDon)}
                 onChange={(e) => setManualTxnRef(e.target.value)}
                 style={{ marginBottom: 10 }}
               />
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, flexWrap: 'wrap' }}>
                 <Button onClick={handleCloseQrModal}>Đóng</Button>
-                <Button
+                <RbacButton
+                  allowed={permissions.canSettleBillType(selectedInvoice.loaiHoaDon)}
+                  lockTooltip={permissions.getLockTooltip('canProcessBilling')}
+                  allowedTooltip="Xác nhận đối soát giao dịch chuyển khoản"
                   type="primary"
                   icon={<CheckCircleOutlined />}
                   loading={submittingPayment}
-                  disabled={manualTxnRef.trim().length < 6}
-                  style={{ background: '#10b981', borderColor: '#10b981' }}
+                  extraDisabled={manualTxnRef.trim().length < 6}
+                  allowedStyle={{ background: '#10b981', borderColor: '#10b981' }}
                   onClick={() => handleConfirmPayment(selectedInvoice.id, true)}
                 >
                   Xác nhận Đối soát Thủ công
-                </Button>
+                </RbacButton>
               </div>
             </div>
           </div>

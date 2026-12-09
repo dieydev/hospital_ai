@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Http.Timeouts;
 using Microsoft.AspNetCore.RateLimiting;
+using System.Net;
 using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -20,15 +21,9 @@ builder.Services.AddRequestTimeouts(options =>
     };
 });
 
-// Rate Limiting phân tách theo từng Client IP: 150 requests / phút / IP
+// Rate Limiting phân tách theo IP thực tế sau ForwardedHeaders
 static string ResolveClientIp(HttpContext ctx)
 {
-    var forwarded = ctx.Request.Headers["X-Forwarded-For"].FirstOrDefault();
-    if (!string.IsNullOrWhiteSpace(forwarded))
-    {
-        var firstIp = forwarded.Split(',')[0].Trim();
-        if (!string.IsNullOrEmpty(firstIp)) return firstIp;
-    }
     return ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown";
 }
 
@@ -71,8 +66,14 @@ if (allowedOrigins.Length == 0)
 builder.Services.Configure<ForwardedHeadersOptions>(options =>
 {
     options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.ForwardLimit = 2;
     options.KnownNetworks.Clear();
     options.KnownProxies.Clear();
+    options.KnownNetworks.Add(new Microsoft.AspNetCore.HttpOverrides.IPNetwork(IPAddress.Loopback, 8));
+    options.KnownNetworks.Add(new Microsoft.AspNetCore.HttpOverrides.IPNetwork(IPAddress.Parse("10.0.0.0"), 8));
+    options.KnownNetworks.Add(new Microsoft.AspNetCore.HttpOverrides.IPNetwork(IPAddress.Parse("172.16.0.0"), 12));
+    options.KnownNetworks.Add(new Microsoft.AspNetCore.HttpOverrides.IPNetwork(IPAddress.Parse("192.168.0.0"), 16));
+    options.KnownProxies.Add(IPAddress.IPv6Loopback);
 });
 
 builder.Services.AddCors(options =>

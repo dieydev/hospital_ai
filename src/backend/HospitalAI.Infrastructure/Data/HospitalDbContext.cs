@@ -90,6 +90,7 @@ public class HospitalDbContext : DbContext
             entity.Property(e => e.PhoneNumber).HasColumnName("SoDienThoai").HasMaxLength(20).IsRequired();
             entity.Property(e => e.IsActive).HasColumnName("TrangThaiKichHoat");
             entity.Property(e => e.TwoFactorEnabled).HasColumnName("BaoMatHaiLop");
+            entity.Property(e => e.TokenVersion).HasColumnName("TokenVersion").HasDefaultValue(1);
             entity.Property(e => e.CreatedAt).HasColumnName("NgayTao");
 
             // Ignore properties not in TaiKhoan table

@@ -28,6 +28,7 @@ namespace HospitalAI.ExaminationService.Controllers
         private readonly ILogger<PaymentController>? _logger;
         private readonly Func<DateTimeOffset>? _utcNowProvider;
         private readonly IPaymentRealtimeNotifier? _realtimeNotifier;
+        private readonly ISepayTransactionSyncService? _sepaySyncService;
 
         private static readonly JsonSerializerOptions WebhookJsonOptions = new()
         {
@@ -40,7 +41,8 @@ namespace HospitalAI.ExaminationService.Controllers
             IConfiguration? configuration = null,
             ILogger<PaymentController>? logger = null,
             Func<DateTimeOffset>? utcNowProvider = null,
-            IPaymentRealtimeNotifier? realtimeNotifier = null)
+            IPaymentRealtimeNotifier? realtimeNotifier = null,
+            ISepayTransactionSyncService? sepaySyncService = null)
         {
             _paymentService = paymentService;
             _dbContext = dbContext;
@@ -48,6 +50,7 @@ namespace HospitalAI.ExaminationService.Controllers
             _logger = logger;
             _utcNowProvider = utcNowProvider;
             _realtimeNotifier = realtimeNotifier;
+            _sepaySyncService = sepaySyncService;
         }
 
         [HttpGet("qr-config")]
@@ -67,6 +70,7 @@ namespace HospitalAI.ExaminationService.Controllers
                 AccountName = options.AccountName,
                 PaymentPrefix = options.PaymentPrefix,
                 IsConfigured = options.HasValidQrConfig,
+                SepayApiSyncEnabled = options.HasApiToken,
                 VnpayEnabled = VnpayConfig.IsConfigured(_configuration),
                 VnpayIsSandbox = VnpayConfig.IsSandbox(_configuration)
             });
@@ -507,6 +511,102 @@ namespace HospitalAI.ExaminationService.Controllers
                 status = result.ProcessingStatus ?? result.Code.ToString(),
                 billingId = result.Billing?.Id,
                 paymentCode = result.Billing?.PaymentCode
+            });
+        }
+
+        /// <summary>
+        /// Đồng bộ trực tiếp các giao dịch chuyển khoản VietQR thật từ SePay UserAPI (my.sepay.vn) về localhost/mạng nội bộ.
+        /// Hữu ích khi chạy trên localhost không có domain công khai/ngrok hoặc muốn kiểm tra khớp lệnh tức thì.
+        /// </summary>
+        [HttpPost("sepay-sync")]
+        [Authorize(Roles = "Cashier,Receptionist,Patient")]
+        public async Task<IActionResult> SyncSepayTransactions([FromBody] SepaySyncRequestDto? request = null)
+        {
+            var options = PaymentQrHelper.ResolveOptions(_configuration);
+
+            if (request?.BillingId != null && request.BillingId.Value != Guid.Empty)
+            {
+                var targetBilling = await _dbContext.Billings
+                    .Include(b => b.Patient)
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(b => b.Id == request.BillingId.Value);
+
+                if (targetBilling == null)
+                {
+                    return NotFound(new { success = false, message = "Không tìm thấy hóa đơn viện phí cần kiểm tra." });
+                }
+
+                if (!IsStaffUser())
+                {
+                    var currentUserId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+                    var isOwner = targetBilling.Patient != null &&
+                                  targetBilling.Patient.UserId.HasValue &&
+                                  Guid.TryParse(currentUserId, out var parsedUid) &&
+                                  targetBilling.Patient.UserId.Value == parsedUid;
+                    if (!isOwner)
+                    {
+                        return Forbid();
+                    }
+                }
+                else if (User.IsInRole("Receptionist") && !User.IsInRole("Cashier"))
+                {
+                    if (!string.Equals(targetBilling.BillingType, "Registration", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return Forbid();
+                    }
+                }
+            }
+            else if (!User.IsInRole("Cashier") && !User.IsInRole("Receptionist"))
+            {
+                return Forbid();
+            }
+
+            if (!options.HasApiToken || _sepaySyncService == null)
+            {
+                return StatusCode(503, new
+                {
+                    success = false,
+                    message = "Chưa cấu hình SEPAY_API_TOKEN trên máy chủ để tự kéo giao dịch từ SePay. Vui lòng thêm SEPAY_API_TOKEN vào .env hoặc kết nối Webhook qua HTTPS/Tunnel."
+                });
+            }
+
+            var syncResult = await _sepaySyncService.SyncRecentTransactionsAsync(
+                _dbContext,
+                options,
+                _realtimeNotifier,
+                bypassCooldown: true,
+                HttpContext.RequestAborted);
+
+            if (request?.BillingId != null && request.BillingId.Value != Guid.Empty)
+            {
+                var updated = await _dbContext.Billings
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(b => b.Id == request.BillingId.Value);
+
+                if (updated != null)
+                {
+                    return Ok(new
+                    {
+                        success = true,
+                        billingId = updated.Id,
+                        status = updated.Status,
+                        paymentCode = PaymentQrHelper.ResolveFallbackDisplayCode(updated, options.PaymentPrefix),
+                        transactionRef = updated.TransactionRef,
+                        discrepancyNote = updated.DiscrepancyNote,
+                        matchedProcessedCount = syncResult.MatchedProcessedCount,
+                        message = updated.Status == "Paid"
+                            ? $"Đã xác nhận thanh toán thật từ SePay (Ref: {updated.TransactionRef})."
+                            : (syncResult.Message ?? "Chưa phát hiện giao dịch chuyển khoản khớp hóa đơn này.")
+                    });
+                }
+            }
+
+            return Ok(new
+            {
+                success = true,
+                matchedProcessedCount = syncResult.MatchedProcessedCount,
+                fetchedCount = syncResult.FetchedCount,
+                message = syncResult.Message ?? "Đã kiểm tra danh sách giao dịch SePay."
             });
         }
     }

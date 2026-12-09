@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { useLocation } from 'react-router-dom';
 import { geminiService, ICD10SuggestionItem } from '../services/geminiService';
 import { QRCodeSVG } from 'qrcode.react';
@@ -47,9 +47,12 @@ import {
   CalendarOutlined,
   CloudUploadOutlined,
   GlobalOutlined,
+  LockOutlined,
 } from '@ant-design/icons';
 import { useThemeStore } from '../store/useThemeStore';
 import { useAuthStore } from '../store/useAuthStore';
+import { usePermissions } from '../hooks/usePermissions';
+import { RbacButton } from '../components/RbacButton';
 import {
   examinationService,
   ExaminationItem,
@@ -285,6 +288,7 @@ export const ExaminationsPage: React.FC = () => {
   const location = useLocation();
   const { isDarkMode } = useThemeStore();
   const { user } = useAuthStore();
+  const permissions = usePermissions();
 
   const [loading, setLoading] = useState(false);
   const [examinations, setExaminations] = useState<ExaminationItem[]>([]);
@@ -336,7 +340,24 @@ export const ExaminationsPage: React.FC = () => {
     setClsFilterTab(location.pathname === '/cls-pacs' ? 'cls' : 'all');
   }, [location.pathname]);
 
-  // Prescriptions & Services lists in Modal
+  const {
+    filteredQueueList,
+    initialWaitingCount,
+    clsWaitingCount,
+  } = useMemo(() => {
+    let initCount = 0;
+    let clsCount = 0;
+    const filtered: any[] = [];
+    for (const q of queueList) {
+      if (q.queueType === 'ParaclinicalResult') clsCount += 1;
+      else initCount += 1;
+
+      if (clsFilterTab === 'cls' && q.queueType === 'ParaclinicalResult') filtered.push(q);
+      else if (clsFilterTab === 'new' && q.queueType !== 'ParaclinicalResult') filtered.push(q);
+      else if (clsFilterTab === 'all') filtered.push(q);
+    }
+    return { filteredQueueList: filtered, initialWaitingCount: initCount, clsWaitingCount: clsCount };
+  }, [queueList, clsFilterTab]);
   const [prescriptions, setPrescriptions] = useState<PrescriptionDetailItem[]>([
     { medicineName: 'Paracetamol 500mg (Panadol/Hasan)', activeIngredient: 'Paracetamol 500mg', unit: 'Viên', quantity: 15, dosageInstruction: 'Sáng 1v, Tối 1v sau ăn (uống khi sốt > 38.5°C)', unitPrice: 1500 },
     { medicineName: 'Augmentin 1g (Amoxicillin/Clavulanate)', activeIngredient: 'Amoxicillin 875mg + Acid Clavulanic 125mg', unit: 'Viên', quantity: 10, dosageInstruction: 'Sáng 1 viên, Tối 1 viên sau ăn no (cách 12 giờ)', unitPrice: 18500 },
@@ -518,11 +539,11 @@ export const ExaminationsPage: React.FC = () => {
         });
         setPreviousExam(sorted[0]);
       } else {
-        // Fallback đọc từ cache tiếp nhận tái khám nếu chưa lưu vào DB
-        const localCached = localStorage.getItem(`previous_exam_${patientId}`);
-        if (localCached) {
+        // Fallback đọc từ cache phiên hiện tại nếu chưa lưu vào DB
+        const sessionCached = sessionStorage.getItem(`previous_exam_${patientId}`);
+        if (sessionCached) {
           try {
-            const parsed = JSON.parse(localCached);
+            const parsed = JSON.parse(sessionCached);
             const cachedExam: any = {
               id: `prev-${Date.now()}`,
               examinationCode: 'EMR-PREV-2026',
@@ -749,9 +770,17 @@ export const ExaminationsPage: React.FC = () => {
           `• Chuẩn tuân thủ: Thông tư 26/2025/TT-BYT & QĐ 808/QĐ-BYT\n\n` +
           `Đơn thuốc điện tử đã được mã hóa bảo mật và sẵn sàng tra cứu trên Cổng Donthuocquocgia.vn!`
         );
+      } else {
+        showErrorAlert('Liên thông ERX thất bại', res?.message || 'Cổng Đơn thuốc điện tử quốc gia từ chối tiếp nhận đơn.');
       }
-    } catch {
-      showErrorAlert('Lỗi liên thông', 'Không thể kết nối Cổng Đơn thuốc điện tử quốc gia.');
+    } catch (err: any) {
+      const status = err?.response?.status;
+      const errMsg =
+        err?.response?.data?.message ||
+        (status === 404
+          ? 'Máy chủ chưa hỗ trợ API liên thông Cổng Đơn thuốc điện tử quốc gia (/sync-national-erx).'
+          : 'Không thể kết nối Cổng Đơn thuốc điện tử quốc gia.');
+      showErrorAlert('Lỗi liên thông ERX', errMsg);
     } finally {
       setSyncingErxId(null);
     }
@@ -776,9 +805,6 @@ export const ExaminationsPage: React.FC = () => {
           isComplication: false,
         };
       });
-
-      const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-      const nationalCode = `74001_${todayStr}_${Math.floor(Math.random() * 900000 + 100000)}`;
 
       await examinationService.createExamination({
         patientId: values.patientId,
@@ -805,11 +831,10 @@ export const ExaminationsPage: React.FC = () => {
           : 'Hoàn thành',
         prescriptionDetails: prescriptions,
         serviceOrderDetails: services,
-        doctorLicenseNumber: '004568/BD-GPHN',
+        doctorLicenseNumber: user?.chucDanh ? undefined : undefined,
         doctorScopeOfPractice: 'Khám bệnh, chữa bệnh chuyên khoa Nội khoa (theo TT 32/2023/TT-BYT)',
         doctorDegreeLevel: 'BS.CKII',
-        nationalPrescriptionCode: nationalCode,
-        nationalSyncStatus: 'Synced',
+        nationalSyncStatus: 'NotSynced',
       });
 
       // Kiểm tra trạng thái cận lâm sàng: Không xóa khỏi hàng đợi nếu đang chờ kết quả CLS
@@ -865,19 +890,23 @@ export const ExaminationsPage: React.FC = () => {
         const fDateStr = fDate.toLocaleDateString('vi-VN');
         const appCode = `HEN-${patient?.maBenhNhan?.slice(-4) || '2026'}-${Date.now().toString().slice(-4)}`;
 
-        // Lưu thông tin giấy hẹn tái khám vào cache liên thông
+        // Lưu thông tin giấy hẹn tái khám vào cache phiên tab hiện tại (không ghi localStorage dài hạn)
         if (patient) {
-          localStorage.setItem(`followup_appointment_${patient.maBenhNhan}`, JSON.stringify({
-            code: appCode,
-            patientId: patient.id,
-            patientName: patient.hoTen,
-            patientCode: patient.maBenhNhan,
-            date: fDateStr,
-            department: user?.chuyenKhoa || 'Khoa Nội Tổng Hợp',
-            doctor: user?.hoTen || 'BS. CKII. Nguyễn Thanh Duy',
-            diagnosis: `${selectedICD.code} - ${selectedICD.name}`,
-            notes: values.followUpNote || 'Nhịn ăn sáng nếu cần xét nghiệm lại.',
-          }));
+          try {
+            sessionStorage.setItem(`followup_appointment_${patient.maBenhNhan}`, JSON.stringify({
+              code: appCode,
+              patientId: patient.id,
+              patientName: patient.hoTen,
+              patientCode: patient.maBenhNhan,
+              date: fDateStr,
+              department: user?.chuyenKhoa || 'Khoa Nội Tổng Hợp',
+              doctor: user?.hoTen || 'BS. CKII. Nguyễn Thanh Duy',
+              diagnosis: `${selectedICD.code} - ${selectedICD.name}`,
+              notes: values.followUpNote || 'Nhịn ăn sáng nếu cần xét nghiệm lại.',
+            }));
+          } catch {
+            // ignore
+          }
         }
 
         setAppointmentSlipData({
@@ -1054,16 +1083,19 @@ export const ExaminationsPage: React.FC = () => {
           >
             Xem EMR
           </Button>
-          <Button
+          <RbacButton
+            allowed={permissions.canPrescribe}
+            lockTooltip={permissions.getLockTooltip('canPrescribe')}
+            allowedTooltip="Liên thông đơn thuốc quốc gia"
             type="primary"
             size="small"
             icon={<CloudUploadOutlined />}
             loading={syncingErxId === record.id}
-            style={{ backgroundColor: '#7c3aed', borderColor: '#7c3aed' }}
+            allowedStyle={{ backgroundColor: '#7c3aed', borderColor: '#7c3aed' }}
             onClick={() => handleSyncNationalPrescription(record)}
           >
             Liên Thông ERX
-          </Button>
+          </RbacButton>
           <Button
             icon={<PrinterOutlined />}
             size="small"
@@ -1124,7 +1156,8 @@ export const ExaminationsPage: React.FC = () => {
             Khám bệnh Lâm sàng & Hồ sơ EMR (SOAP Note)
           </h1>
           <p className="text-sky-100 text-xs md:text-sm mt-1">
-            Bác sĩ khám trực tiếp: <strong className="text-white font-bold">{user?.hoTen || 'BS. CKII. Nguyễn Thanh Duy'}</strong> • Chẩn đoán ICD-10, kê đơn thuốc và kiểm tra an toàn tương tác AI
+            {permissions.isDoctor ? 'Bác sĩ khám trực tiếp:' : 'Cán bộ thực hiện:'}{' '}
+            <strong className="text-white font-bold">{user?.hoTen || 'BS. CKII. Nguyễn Thanh Duy'}</strong> • Chẩn đoán ICD-10, kê đơn thuốc và kiểm tra an toàn tương tác AI
           </p>
         </div>
         <Space wrap>
@@ -1155,7 +1188,10 @@ export const ExaminationsPage: React.FC = () => {
               {isSoundOn ? 'Chuông: Bật' : 'Chuông: Tắt'}
             </Button>
           </Tooltip>
-          <Button
+          <RbacButton
+            allowed={permissions.canPrescribe}
+            lockTooltip={permissions.getLockTooltip('canPrescribe')}
+            allowedTooltip="Tạo phiếu khám SOAP, chẩn đoán ICD-10 & kê đơn"
             type="primary"
             icon={<PlusOutlined />}
             size="large"
@@ -1169,9 +1205,26 @@ export const ExaminationsPage: React.FC = () => {
             }}
           >
             Tạo Phiếu Khám SOAP Mới
-          </Button>
+          </RbacButton>
         </Space>
       </div>
+
+      {!permissions.canPrescribe && (
+        <Alert
+          type="info"
+          showIcon
+          icon={<LockOutlined />}
+          style={{ borderRadius: 12, border: '1px solid #bae6fd' }}
+          message={
+            <span>
+              <strong>Phân quyền Khám bệnh & Lâm sàng ({permissions.roleNameVN}):</strong>{' '}
+              {permissions.isNurse
+                ? 'Nhân viên Y tế (Nurse) xem hàng chờ, hỗ trợ Quét QR quay lại đọc KQ CLS và in đơn đã lập. Thao tác Tạo phiếu khám SOAP, Chẩn đoán, Kê đơn thuốc và Ký số EMR bị khóa theo RBAC dành riêng cho Bác sĩ (Doctor).'
+                : 'Quản trị viên (Admin) ở chế độ Giám sát & Xem hồ sơ EMR. Thao tác khám bệnh, kê đơn thuốc và ký số điện tử được khóa an toàn dành riêng cho Bác sĩ lâm sàng.'}
+            </span>
+          }
+        />
+      )}
 
       {/* Hàng Đợi Bệnh Nhân Đang Chờ (Waiting Queue) */}
       <Card
@@ -1191,9 +1244,9 @@ export const ExaminationsPage: React.FC = () => {
               size="middle"
             >
               <Radio.Button value="all">Tất cả ({queueList.length})</Radio.Button>
-              <Radio.Button value="new">Chờ khám ban đầu ({queueList.filter((q) => q.queueType !== 'ParaclinicalResult').length})</Radio.Button>
+              <Radio.Button value="new">Chờ khám ban đầu ({initialWaitingCount})</Radio.Button>
               <Radio.Button value="cls" style={{ color: '#ea580c', fontWeight: 700 }}>
-                ⚡ Chờ đọc KQ CLS ({queueList.filter((q) => q.queueType === 'ParaclinicalResult').length})
+                ⚡ Chờ đọc KQ CLS ({clsWaitingCount})
               </Radio.Button>
             </Radio.Group>
             <Button
@@ -1215,14 +1268,11 @@ export const ExaminationsPage: React.FC = () => {
         bodyStyle={{ padding: 0 }}
       >
         <Table
-          dataSource={queueList.filter((item) => {
-            if (clsFilterTab === 'cls') return item.queueType === 'ParaclinicalResult';
-            if (clsFilterTab === 'new') return item.queueType !== 'ParaclinicalResult';
-            return true;
-          })}
+          dataSource={filteredQueueList}
           rowKey="id"
+          loading={loading}
           pagination={false}
-          scroll={{ x: 800 }}
+          scroll={{ x: 'max-content' }}
           columns={[
             {
               title: 'STT',
@@ -1270,47 +1320,42 @@ export const ExaminationsPage: React.FC = () => {
                   >
                     Gọi Loa
                   </Button>
-                  <Button
+                  <RbacButton
+                    allowed={permissions.canPrescribe}
+                    lockTooltip={permissions.getLockTooltip('canPrescribe')}
+                    allowedTooltip="Mở phiếu khám SOAP & kê đơn cho bệnh nhân"
                     type="primary"
-                    style={{ backgroundColor: '#0284c7', borderColor: '#0284c7' }}
+                    allowedStyle={{ backgroundColor: '#0284c7', borderColor: '#0284c7' }}
                     icon={<MedicineBoxOutlined />}
                     onClick={() => {
                       form.resetFields();
                       setDrugSafetyWarnings([]);
                       setSelectedPatientId(record.patientId);
                       loadPreviousExam(record.patientId);
-                      const patient = patients.find((p) => p.id === record.patientId);
-                      if (patient) {
-                        try {
-                          const cachedVitals = localStorage.getItem(`vitals_${patient.maBenhNhan}`);
-                          if (cachedVitals) {
-                            const parsed = JSON.parse(cachedVitals);
-                            form.setFieldsValue({
-                              pulseRate: parsed.pulse || 78,
-                              temperature: parsed.temperature || 36.8,
-                              bloodPressure: parsed.bloodPressure || '120/80',
-                              respiratoryRate: parsed.respiratoryRate || 18,
-                              weight: parsed.weight || 65,
-                              height: parsed.height || 168,
-                              chiefComplaint: parsed.initialSymptoms || '',
-                            });
-                            if (parsed.weight) setWeight(parsed.weight);
-                            if (parsed.height) setHeight(parsed.height);
-                          }
-                        } catch (e) {
-                          console.warn('Error loading cached vitals', e);
-                        }
+                      const serverVitals = record.vitals;
+                      if (serverVitals) {
+                        form.setFieldsValue({
+                          pulseRate: serverVitals.pulse || 78,
+                          temperature: serverVitals.temperature || 36.8,
+                          bloodPressure: serverVitals.bloodPressure || '120/80',
+                          respiratoryRate: serverVitals.respiratoryRate || 18,
+                          weight: serverVitals.weight || 65,
+                          height: serverVitals.height || 168,
+                          chiefComplaint: serverVitals.initialSymptoms || '',
+                        });
+                        if (serverVitals.weight) setWeight(serverVitals.weight);
+                        if (serverVitals.height) setHeight(serverVitals.height);
                       }
                       form.setFieldsValue({
                         patientId: record.patientId,
-                        subjective: '', // Yêu cầu bác sĩ tự điền hoặc lấy từ lúc tiếp đón
-                        ticketId: record.id, // Lưu lại ID của vé chờ
+                        subjective: serverVitals?.initialSymptoms || '',
+                        ticketId: record.id,
                       });
                       setIsModalOpen(true);
                     }}
                   >
                     Khám Bệnh
-                  </Button>
+                  </RbacButton>
                 </Space>
               ),
             }
@@ -1326,7 +1371,7 @@ export const ExaminationsPage: React.FC = () => {
           rowKey="id"
           loading={loading}
           pagination={{ pageSize: 8 }}
-          scroll={{ x: 1200 }}
+          scroll={{ x: 'max-content' }}
         />
       </Card>
 
@@ -2423,16 +2468,18 @@ export const ExaminationsPage: React.FC = () => {
           <div style={{ textAlign: 'right', marginTop: 24 }}>
             <Space>
               <Button onClick={() => setIsModalOpen(false)}>Hủy bỏ</Button>
-              <Button
+              <RbacButton
+                allowed={permissions.canPrescribe}
+                lockTooltip={permissions.getLockTooltip('canPrescribe')}
                 type="primary"
                 htmlType="submit"
                 size="large"
                 icon={<SaveOutlined />}
                 loading={submitting}
-                style={{ backgroundColor: '#0284c7', borderColor: '#0284c7' }}
+                allowedStyle={{ backgroundColor: '#0284c7', borderColor: '#0284c7' }}
               >
                 Lưu Bệnh Án & Ký Chữ Ký Số
-              </Button>
+              </RbacButton>
             </Space>
           </div>
         </Form>

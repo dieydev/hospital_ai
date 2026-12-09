@@ -156,10 +156,20 @@ public class ServiceOrderDetailDto
 
 public class SignExaminationRequestDto
 {
-    public string? DoctorLicenseNumber { get; set; } // So CCHN bac si
-    public string? CertificateSerial { get; set; }   // Serial chung thu so SmartCA
-    public string? PinCode { get; set; }             // Ma PIN / OTP xac thuc ky so
+    public string? PinCode { get; set; }             // Ma PIN / OTP hoac mat khau xac thuc ky so
     public string? Notes { get; set; }
+    // Giữ lại property optional để tương thích backward contract nhưng server sẽ bỏ qua và đọc từ DB
+    public string? DoctorLicenseNumber { get; set; }
+    public string? CertificateSerial { get; set; }
+}
+
+public class SignOtpChallengeDto
+{
+    public bool Success { get; set; }
+    public string ChallengeId { get; set; } = string.Empty;
+    public string Message { get; set; } = string.Empty;
+    public int ExpiresInSeconds { get; set; }
+    public string? SandboxOtpHint { get; set; }
 }
 
 public class DigitalSignatureResultDto

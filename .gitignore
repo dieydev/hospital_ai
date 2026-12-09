@@ -65,5 +65,6 @@ skills-lock.json
 *.pem
 *.key
 
-
+# Large local demo videos
+*.mp4
 

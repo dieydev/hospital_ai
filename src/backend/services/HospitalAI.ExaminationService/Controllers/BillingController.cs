@@ -21,15 +21,18 @@ public class BillingController : ControllerBase
     private readonly HospitalDbContext _dbContext;
     private readonly IConfiguration? _configuration;
     private readonly IPaymentRealtimeNotifier? _realtimeNotifier;
+    private readonly ISepayTransactionSyncService? _sepaySyncService;
 
     public BillingController(
         HospitalDbContext dbContext,
         IConfiguration? configuration = null,
-        IPaymentRealtimeNotifier? realtimeNotifier = null)
+        IPaymentRealtimeNotifier? realtimeNotifier = null,
+        ISepayTransactionSyncService? sepaySyncService = null)
     {
         _dbContext = dbContext;
         _configuration = configuration;
         _realtimeNotifier = realtimeNotifier;
+        _sepaySyncService = sepaySyncService;
     }
 
     private bool IsStaff()
@@ -154,6 +157,24 @@ public class BillingController : ControllerBase
         }
 
         var options = PaymentQrHelper.ResolveOptions(_configuration);
+
+        if (string.Equals(billing.Status, "Unpaid", StringComparison.OrdinalIgnoreCase) &&
+            options.HasApiToken &&
+            _sepaySyncService != null)
+        {
+            await _sepaySyncService.SyncRecentTransactionsAsync(
+                _dbContext,
+                options,
+                _realtimeNotifier,
+                bypassCooldown: false,
+                HttpContext.RequestAborted);
+
+            billing = await _dbContext.Billings
+                .Include(b => b.Patient)
+                .AsNoTracking()
+                .FirstOrDefaultAsync(b => b.Id == id) ?? billing;
+        }
+
         var paymentCode = PaymentQrHelper.ResolveFallbackDisplayCode(billing, options.PaymentPrefix);
         var vietQrUrl = billing.Status == "Unpaid"
             ? PaymentQrHelper.BuildVietQrImageUrl(options, billing.TotalAmount, paymentCode)

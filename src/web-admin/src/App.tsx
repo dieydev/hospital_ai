@@ -5,10 +5,12 @@ import viVN from 'antd/locale/vi_VN';
 import { AppRoutes } from './routes/AppRoutes';
 import { useThemeStore } from './store/useThemeStore';
 import { useAuthStore } from './store/useAuthStore';
+import { useElderlyMode } from './hooks/useElderlyMode';
 
 export const App: React.FC = () => {
   const { isDarkMode } = useThemeStore();
   const { syncCurrentUser } = useAuthStore();
+  useElderlyMode();
 
   // Tự động đồng bộ thông tin hồ sơ người dùng/bệnh nhân từ CSDL Backend khi khởi động
   useEffect(() => {
@@ -27,19 +29,6 @@ export const App: React.FC = () => {
       document.body.classList.remove('dark', 'dark-mode');
     }
   }, [isDarkMode]);
-
-  // Khôi phục Chế độ Chữ To Dễ Đọc (Elderly Mode) khi người dùng truy cập trang
-  useEffect(() => {
-    try {
-      const isElderly = localStorage.getItem('dmedical_elderly_mode') === 'true';
-      if (isElderly) {
-        document.documentElement.classList.add('elderly-mode');
-        document.body.classList.add('elderly-mode');
-      }
-    } catch {
-      // ignore
-    }
-  }, []);
 
   return (
     <ConfigProvider

@@ -13,7 +13,7 @@ import {
 } from '@ant-design/icons';
 import { formatCurrency } from '../utils/formatters';
 import { useThemeStore } from '../store/useThemeStore';
-import { showSuccessAlert } from '../utils/sweetAlert';
+import { showErrorAlert, showSuccessAlert } from '../utils/sweetAlert';
 import api from '../services/api';
 import { HOSPITAL_DRUG_CATALOG } from '../data/drugCatalogData';
 
@@ -159,8 +159,7 @@ export const CatalogsPage: React.FC = () => {
             bookedSlots: d.bookedSlots || 0,
             trangThai: 'Hoạt động',
           }));
-          // Giữ các khoa chuẩn nếu API ít hơn
-          if (apiDepts.length >= departmentsData.length) {
+          if (apiDepts.length > 0) {
             setDepartmentsData(apiDepts);
           }
         }
@@ -204,21 +203,32 @@ export const CatalogsPage: React.FC = () => {
     setIsModalOpen(true);
   };
 
-  const handleCreateSubmit = (values: any) => {
+  const handleCreateSubmit = async (values: any) => {
     if (activeTab === 'departments') {
-      const newDept = {
-        id: `dept-${Date.now()}`,
-        maKhoa: values.maKhoa || `K${String(departmentsData.length + 1).padStart(2, '0')}`,
-        tenKhoa: values.tenKhoa,
-        viTri: values.viTri || 'Tầng 1 - Khu Khám bệnh',
-        truongKhoa: values.truongKhoa || 'Đang cập nhật',
-        soBacSi: values.soBacSi || 3,
-        maxSlots: values.maxSlots || 40,
-        bookedSlots: 0,
-        trangThai: 'Hoạt động',
-      };
-      setDepartmentsData([newDept, ...departmentsData]);
-      showSuccessAlert('Thêm Khoa/Phòng thành công', `Đã thêm ${values.tenKhoa} vào danh mục chuyên khoa`);
+      try {
+        const res = await api.post('/queue/departments', {
+          departmentName: values.tenKhoa,
+          location: values.viTri || 'Tầng 1 - Khu Khám bệnh',
+          roomType: 'Clinical',
+        });
+        const created = res.data || {};
+        const newDept = {
+          id: created.id || `dept-${Date.now()}`,
+          maKhoa: values.maKhoa || `K${String(departmentsData.length + 1).padStart(2, '0')}`,
+          tenKhoa: created.departmentName || values.tenKhoa,
+          viTri: created.location || values.viTri || 'Tầng 1 - Khu Khám bệnh',
+          truongKhoa: values.truongKhoa || 'Đang cập nhật',
+          soBacSi: values.soBacSi || 3,
+          maxSlots: values.maxSlots || 40,
+          bookedSlots: 0,
+          trangThai: 'Hoạt động',
+        };
+        setDepartmentsData([newDept, ...departmentsData]);
+        showSuccessAlert('Thêm Khoa/Phòng thành công', `Đã lưu ${newDept.tenKhoa} vào cơ sở dữ liệu.`);
+      } catch (err: any) {
+        showErrorAlert('Không thể lưu Khoa/Phòng', err?.response?.data?.message || err?.message || 'Lỗi kết nối máy chủ.');
+        return;
+      }
     } else if (activeTab === 'doctors') {
       const newDoc = {
         id: String(Date.now()),
@@ -431,7 +441,7 @@ export const CatalogsPage: React.FC = () => {
                     ]}
                     rowKey="id"
                     pagination={{ pageSize: 8 }}
-                    scroll={{ x: 1000 }}
+                    scroll={{ x: 'max-content' }}
                   />
                 </div>
               ),
@@ -451,6 +461,7 @@ export const CatalogsPage: React.FC = () => {
                     { title: 'Trạng thái', dataIndex: 'trangThai', key: 'trangThai', render: (s: string) => <Tag color="green">{s}</Tag> },
                   ]}
                   rowKey="id"
+                  scroll={{ x: 'max-content' }}
                 />
               ),
             },
@@ -471,6 +482,7 @@ export const CatalogsPage: React.FC = () => {
                     { title: 'Nhà sản xuất', dataIndex: 'nhaSanXuat', key: 'nhaSanXuat' },
                   ]}
                   rowKey="id"
+                  scroll={{ x: 'max-content' }}
                 />
               ),
             },
@@ -488,6 +500,7 @@ export const CatalogsPage: React.FC = () => {
                     { title: 'BHYT Thanh toán', dataIndex: 'donGiaBHYT', key: 'donGiaBHYT', render: (v: number) => <Text style={{ color: '#10b981', fontWeight: 600 }}>{formatCurrency(v)}</Text> },
                   ]}
                   rowKey="id"
+                  scroll={{ x: 'max-content' }}
                 />
               ),
             },
@@ -503,6 +516,7 @@ export const CatalogsPage: React.FC = () => {
                     { title: 'Chương / Nhóm bệnh', dataIndex: 'category', key: 'category' },
                   ]}
                   rowKey="code"
+                  scroll={{ x: 'max-content' }}
                 />
               ),
             },

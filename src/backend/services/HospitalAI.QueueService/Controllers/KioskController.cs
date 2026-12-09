@@ -962,13 +962,16 @@ public class KioskController : ControllerBase
         };
     }
 
-    private async Task BroadcastQueueSignalsAsync(string primaryEvent, object payload)
+    private async Task BroadcastQueueSignalsAsync(string primaryEvent, QueueTicketDto ticket)
     {
         try
         {
-            await _hubContext.Clients.All.SendAsync(primaryEvent, payload);
-            await _hubContext.Clients.All.SendAsync("ReceiveQueueUpdate", payload);
-            await _hubContext.Clients.All.SendAsync("ReceiveGlobalQueueUpdate", payload);
+            var ownerUserId = await _dbContext.Patients
+                .AsNoTracking()
+                .Where(p => p.Id == ticket.PatientId)
+                .Select(p => p.UserId)
+                .FirstOrDefaultAsync();
+            await QueueHub.BroadcastTicketAsync(_hubContext, ticket, ownerUserId, primaryEvent, "ReceiveQueueUpdate", "ReceiveGlobalQueueUpdate");
         }
         catch (Exception ex)
         {

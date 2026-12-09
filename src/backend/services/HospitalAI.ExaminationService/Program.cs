@@ -64,9 +64,11 @@ builder.Services.AddDbContext<HospitalDbContext>(options =>
         b => b.MigrationsAssembly("HospitalAI.Infrastructure")
     ));
 
+builder.Services.AddScoped<IPasswordHasher, PasswordHasher>();
 builder.Services.AddScoped<IExaminationService, ExaminationService>();
 builder.Services.AddSingleton<IFcmNotificationService, FcmNotificationService>();
 builder.Services.AddScoped<IPaymentService, VNPayService>();
+builder.Services.AddSingleton<ISepayTransactionSyncService, SepayTransactionSyncService>();
 builder.Services.AddScoped<IPaymentRealtimeNotifier, HttpPaymentRealtimeNotifier>();
 builder.Services.AddSingleton<MongoDbContext>();
 builder.Services.AddScoped<IAILogService, AILogService>();
@@ -100,6 +102,7 @@ builder.Services.AddAuthentication(options =>
         ValidAudience = audience,
         IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(secretKey))
     };
+    options.Events = ServiceHostExtensions.CreateHospitalJwtBearerEvents();
 });
 
 builder.Services.AddAuthorization();
@@ -131,19 +134,7 @@ var app = builder.Build();
 
 PaymentQrHelper.EnsureLiveConfigurationOrThrow(app.Configuration);
 
-using (var scope = app.Services.CreateScope())
-{
-    try
-    {
-        var db = scope.ServiceProvider.GetRequiredService<HospitalDbContext>();
-        await DataSeeder.EnsureSchemaUpdatedAsync(db);
-    }
-    catch (Exception ex)
-    {
-        var logger = scope.ServiceProvider.GetRequiredService<ILogger<Program>>();
-        logger.LogWarning(ex, "Tự động đồng bộ schema kiểm tra hoàn tất.");
-    }
-}
+await app.EnsureHospitalDatabaseReadyAsync(seedIdentityData: false);
 
 app.UseGlobalExceptionHandler();
 

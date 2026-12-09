@@ -109,6 +109,7 @@ export const PatientBookingPage: React.FC = () => {
   const [qrConfig, setQrConfig] = useState<PaymentQrPublicConfig | null>(null);
   const [liveBillingStatus, setLiveBillingStatus] = useState<BillingStatusSummary | null>(null);
   const [isVietQrPaid, setIsVietQrPaid] = useState(false);
+  const [syncingSepay, setSyncingSepay] = useState(false);
   const [isBillingCancelled, setIsBillingCancelled] = useState(false);
   const [isVnPayPaid, setIsVnPayPaid] = useState(false);
   const [vnPayTransactionInfo, setVnPayTransactionInfo] = useState<{
@@ -3637,7 +3638,7 @@ export const PatientBookingPage: React.FC = () => {
                           <span style={{ fontWeight: 800, fontSize: 14.5, color: '#0369a1' }}>
                             THANH TOÁN VIETQR SEPAY
                           </span>
-                          {(liveBillingStatus?.isSandbox ?? qrConfig?.isSandbox ?? true) && (
+                          {(liveBillingStatus?.isSandbox ?? qrConfig?.isSandbox ?? false) && (
                             <Tag color="orange" style={{ margin: 0, fontWeight: 800, fontSize: 10.5 }}>
                               SANDBOX
                             </Tag>
@@ -3658,7 +3659,7 @@ export const PatientBookingPage: React.FC = () => {
                         )}
                       </div>
 
-                      {(liveBillingStatus?.isSandbox ?? qrConfig?.isSandbox ?? true) && (
+                      {(liveBillingStatus?.isSandbox ?? qrConfig?.isSandbox ?? false) && (
                         <Alert
                           type="info"
                           showIcon
@@ -3796,20 +3797,62 @@ export const PatientBookingPage: React.FC = () => {
                             message="Hóa đơn đã bị hủy. Vui lòng đặt lịch mới hoặc liên hệ Quầy Thu Ngân."
                           />
                         ) : (
-                          <div
-                            style={{
-                              padding: '10px 12px',
-                              borderRadius: 10,
-                              backgroundColor: '#f0f9ff',
-                              border: '1px dashed #0284c7',
-                              color: '#0369a1',
-                              textAlign: 'center',
-                              fontSize: 12,
-                              fontWeight: 700,
-                            }}
-                          >
-                            <SyncOutlined spin style={{ marginRight: 6 }} />
-                            Hệ thống đang đối soát tự động qua Webhook SePay (3s/lần)...
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                            <div
+                              style={{
+                                padding: '10px 12px',
+                                borderRadius: 10,
+                                backgroundColor: '#f0f9ff',
+                                border: '1px dashed #0284c7',
+                                color: '#0369a1',
+                                textAlign: 'center',
+                                fontSize: 12,
+                                fontWeight: 700,
+                              }}
+                            >
+                              <SyncOutlined spin style={{ marginRight: 6 }} />
+                              Hệ thống đang đối soát tự động qua Webhook SePay (3s/lần)...
+                            </div>
+                            {qrConfig?.sepayApiSyncEnabled && createdAppointment.billingId && (
+                              <Button
+                                type="primary"
+                                block
+                                icon={<SyncOutlined />}
+                                loading={syncingSepay}
+                                style={{
+                                  backgroundColor: '#0284c7',
+                                  borderColor: '#0284c7',
+                                  fontWeight: 700,
+                                  borderRadius: 10,
+                                  height: 40,
+                                }}
+                                onClick={async () => {
+                                  setSyncingSepay(true);
+                                  try {
+                                    const syncRes = await billingService.syncSepayTransactions(createdAppointment.billingId!);
+                                    const latest = await billingService.getBillingStatus(createdAppointment.billingId!);
+                                    setLiveBillingStatus(latest);
+                                    if (latest.status === 'Paid') {
+                                      setIsVietQrPaid(true);
+                                      setIsVnPayPaid(true);
+                                      showSuccessAlert(
+                                        'Thanh toán SePay Thành công!',
+                                        `Hóa đơn ${latest.paymentCode} đã được xác thực chuyển khoản thật từ SePay.`
+                                      );
+                                    } else {
+                                      showToast(syncRes?.message || 'Chưa nhận được giao dịch khớp trên SePay, vui lòng đợi vài giây.', 'info');
+                                    }
+                                  } catch (err: any) {
+                                    const msg = err?.response?.data?.message || err?.message || 'Không thể kiểm tra giao dịch SePay.';
+                                    showErrorAlert('Lỗi kiểm tra SePay', msg);
+                                  } finally {
+                                    setSyncingSepay(false);
+                                  }
+                                }}
+                              >
+                                Tôi đã chuyển khoản — Kiểm tra SePay ngay
+                              </Button>
+                            )}
                           </div>
                         )}
                       </div>

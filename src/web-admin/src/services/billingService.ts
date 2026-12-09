@@ -12,6 +12,7 @@ export interface PaymentQrPublicConfig {
   accountName: string;
   paymentPrefix: string;
   isConfigured: boolean;
+  sepayApiSyncEnabled?: boolean;
   vnpayEnabled?: boolean;
   vnpayIsSandbox?: boolean;
 }
@@ -99,6 +100,11 @@ export const billingService = {
     const response = await api.post(`/billing/${id}/pay-transfer`, null, {
       params: { transactionRef: cleanRef },
     });
+    return response.data;
+  },
+
+  syncSepayTransactions: async (billingId?: string): Promise<any> => {
+    const response = await api.post('/payment/sepay-sync', billingId ? { billingId } : {});
     return response.data;
   },
 };

@@ -108,48 +108,47 @@ export const CompleteProfileModal: React.FC<CompleteProfileModalProps> = ({
         user?.maBenhNhan ||
         `BN-${dayjs().format('YYYY')}-${Math.floor(10000 + Math.random() * 90000)}`;
 
-      // 1. Lưu trực tiếp vào CSDL Backend SQL Server qua API (nếu có Token hợp lệ và không phải token giả lập)
+      // 1. Bắt buộc lưu trực tiếp vào CSDL Backend SQL Server qua API
       let backendUpdatedUser: any = null;
       const currentToken = localStorage.getItem('token') || '';
       const isMockOrOfflineToken = !currentToken || currentToken.startsWith('token_') || currentToken.startsWith('mock_');
 
-      if (!isMockOrOfflineToken) {
-        try {
-          const payload = {
-            fullName: values.hoTen.trim(),
-            phoneNumber: values.soDienThoai.trim(),
-            identityCardNumber: values.soCCCD.trim(),
-            dateOfBirth: ngaySinhStr ? `${ngaySinhStr}T00:00:00Z` : undefined,
-            gender: values.gioiTinh,
-            address: values.diaChi.trim(),
-            healthInsuranceNumber: values.maTheBHYT?.trim() || null,
-            avatarUrl: selectedAvatarUrl,
-          };
-
-          const res = await api.post('/auth/complete-profile', payload);
-          if (res.data) {
-            backendUpdatedUser = res.data;
-          }
-
-          try {
-            await api.put('/auth/avatar', { avatarUrl: selectedAvatarUrl });
-          } catch {
-            // ignore
-          }
-        } catch (apiErr: any) {
-          const status = apiErr?.response?.status;
-          const errorMsg = apiErr?.response?.data?.message || apiErr?.message;
-          console.warn('Lưu CSDL hồ sơ bệnh nhân qua API gặp phản hồi (chuyển sang lưu trữ bảo vệ hồ sơ cục bộ):', errorMsg);
-          // Chỉ chặn nếu lỗi là 400 Validation rõ ràng từ nghiệp vụ CSDL (ví dụ trùng CCCD)
-          if (status === 400 && errorMsg && !errorMsg.includes('Unauthorized') && !errorMsg.includes('401')) {
-            showErrorAlert('Không thể lưu hồ sơ', errorMsg);
-            setLoading(false);
-            return;
-          }
-        }
+      if (isMockOrOfflineToken) {
+        showErrorAlert('Phiên không hợp lệ', 'Vui lòng đăng nhập lại bằng tài khoản hợp lệ trước khi cập nhật hồ sơ.');
+        setLoading(false);
+        return;
       }
 
-      // 2. Cập nhật state Auth & Local User
+      try {
+        const payload = {
+          fullName: values.hoTen.trim(),
+          phoneNumber: values.soDienThoai.trim(),
+          identityCardNumber: values.soCCCD.trim(),
+          dateOfBirth: ngaySinhStr ? `${ngaySinhStr}T00:00:00Z` : undefined,
+          gender: values.gioiTinh,
+          address: values.diaChi.trim(),
+          healthInsuranceNumber: values.maTheBHYT?.trim() || null,
+          avatarUrl: selectedAvatarUrl,
+        };
+
+        const res = await api.post('/auth/complete-profile', payload);
+        if (res.data) {
+          backendUpdatedUser = res.data;
+        }
+
+        try {
+          await api.put('/auth/avatar', { avatarUrl: selectedAvatarUrl });
+        } catch {
+          // ignore avatar warning
+        }
+      } catch (apiErr: any) {
+        const errorMsg = apiErr?.response?.data?.message || apiErr?.message || 'Không thể lưu hồ sơ lên máy chủ.';
+        showErrorAlert('Không thể lưu hồ sơ', errorMsg);
+        setLoading(false);
+        return;
+      }
+
+      // 2. Cập nhật state Auth từ phản hồi máy chủ
       const updatedMaBenhNhan = backendUpdatedUser?.patientCode || user?.maBenhNhan || maBenhNhan;
       const updatedData: Partial<UserAccount> = {
         hoTen: backendUpdatedUser?.fullName || values.hoTen.trim(),
@@ -169,7 +168,6 @@ export const CompleteProfileModal: React.FC<CompleteProfileModalProps> = ({
 
       updateUser(updatedData);
 
-      // Cập nhật lại user mới từ state
       const updatedUser: UserAccount = {
         ...(user || {
           id: backendUpdatedUser?.id || `pat-${Date.now()}`,
@@ -180,41 +178,8 @@ export const CompleteProfileModal: React.FC<CompleteProfileModalProps> = ({
         ...updatedData,
       } as UserAccount;
 
-      // 3. Lưu đồng bộ vào CSDL Bệnh nhân Local (Persistent Store cho cả Offline)
       try {
-        const storedStr = localStorage.getItem('hospital_registered_users');
-        const userList = storedStr ? JSON.parse(storedStr) : [];
-        const userEmail = (user?.email || updatedUser.email || '').toLowerCase();
-        const idx = userList.findIndex(
-          (u: any) =>
-            (userEmail && u.email && u.email.toLowerCase() === userEmail) ||
-            (userEmail && u.username && u.username.toLowerCase() === userEmail) ||
-            u.username === user?.tenDangNhap ||
-            u.tenDangNhap === user?.tenDangNhap ||
-            u.phoneNumber === values.soDienThoai.trim() ||
-            u.soDienThoai === values.soDienThoai.trim() ||
-            u.id === user?.id
-        );
-        const persistentUserObj = {
-          ...updatedUser,
-          email: user?.email || updatedUser.email,
-          username: updatedUser.tenDangNhap,
-          fullName: updatedUser.hoTen,
-          phoneNumber: updatedUser.soDienThoai,
-          identityCardNumber: updatedUser.soCCCD,
-          dateOfBirth: updatedUser.ngaySinh,
-          address: updatedUser.diaChi,
-          healthInsuranceNumber: updatedUser.maTheBHYT,
-          patientCode: updatedUser.maBenhNhan,
-          isProfileComplete: true,
-        };
-
-        if (idx >= 0) {
-          userList[idx] = { ...userList[idx], ...persistentUserObj };
-        } else {
-          userList.push(persistentUserObj);
-        }
-        localStorage.setItem('hospital_registered_users', JSON.stringify(userList));
+        localStorage.removeItem('hospital_registered_users');
         localStorage.setItem('user', JSON.stringify(updatedUser));
       } catch {
         // ignore

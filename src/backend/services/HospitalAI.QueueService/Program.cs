@@ -77,19 +77,16 @@ builder.Services.AddAuthentication(options =>
         ValidAudience = audience,
         IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(secretKey))
     };
-    options.Events = new JwtBearerEvents
+    options.Events = ServiceHostExtensions.CreateHospitalJwtBearerEvents(context =>
     {
-        OnMessageReceived = context =>
+        var accessToken = context.Request.Query["access_token"];
+        var path = context.HttpContext.Request.Path;
+        if (!string.IsNullOrEmpty(accessToken) && path.StartsWithSegments("/hubs/queue"))
         {
-            var accessToken = context.Request.Query["access_token"];
-            var path = context.HttpContext.Request.Path;
-            if (!string.IsNullOrEmpty(accessToken) && path.StartsWithSegments("/hubs/queue"))
-            {
-                context.Token = accessToken;
-            }
-            return Task.CompletedTask;
+            context.Token = accessToken;
         }
-    };
+        return Task.CompletedTask;
+    });
 });
 
 builder.Services.AddAuthorization();
@@ -118,6 +115,8 @@ builder.Services.AddSwaggerGen(c =>
 });
 
 var app = builder.Build();
+
+await app.EnsureHospitalDatabaseReadyAsync(seedIdentityData: false);
 
 PaymentQrHelper.EnsureLiveConfigurationOrThrow(app.Configuration);
 

@@ -332,17 +332,17 @@ export const kioskService = {
           ticket: foundTicket,
           unpaidBilling: foundTicket.paymentStatus === 'Unpaid'
             ? {
-                billingId: foundTicket.unpaidBillingId || foundTicket.id,
-                billingCode: `HAI${String(foundTicket.sequenceNumber).padStart(8, '0')}`,
-                billingType: 'Registration',
-                amount: foundTicket.unpaidAmount || 150000,
-                status: 'Unpaid',
-                patientName: foundTicket.patientName,
-                patientCode: foundTicket.patientCode,
-                description: 'Phí khám ban đầu (Thanh toán tại Quầy Thu ngân)',
-                vietQrPayload: '',
-                createdAt: new Date().toISOString(),
-              }
+              billingId: foundTicket.unpaidBillingId || foundTicket.id,
+              billingCode: `HAI${String(foundTicket.sequenceNumber).padStart(8, '0')}`,
+              billingType: 'Registration',
+              amount: foundTicket.unpaidAmount || 150000,
+              status: 'Unpaid',
+              patientName: foundTicket.patientName,
+              patientCode: foundTicket.patientCode,
+              description: 'Phí khám ban đầu (Thanh toán tại Quầy Thu ngân)',
+              vietQrPayload: '',
+              createdAt: new Date().toISOString(),
+            }
             : undefined,
           parsedQr: parsed,
           terminalId,

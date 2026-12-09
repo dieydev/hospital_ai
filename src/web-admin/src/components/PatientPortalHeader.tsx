@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Avatar, Button, Dropdown, Tag, Drawer, Divider, Switch, Badge, Tooltip } from 'antd';
 import {
@@ -28,9 +28,10 @@ import {
   QuestionCircleOutlined,
 } from '@ant-design/icons';
 import { useAuthStore } from '../store/useAuthStore';
-import { ElderlyModeWidget, ELDERLY_MODE_STORAGE_KEY } from './ElderlyModeWidget';
-import { showToast } from '../utils/sweetAlert';
+import { ElderlyModeWidget } from './ElderlyModeWidget';
+import { useElderlyMode } from '../hooks/useElderlyMode';
 import { isPatientProfileComplete } from '../utils/authHelper';
+import '../pages/PatientBookingPage.css';
 
 interface PatientPortalHeaderProps {
   onOpenLookup?: () => void;
@@ -47,55 +48,7 @@ export const PatientPortalHeader: React.FC<PatientPortalHeaderProps> = ({
   const location = useLocation();
   const { user, logout } = useAuthStore();
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
-  const [isElderlyMode, setIsElderlyMode] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem(ELDERLY_MODE_STORAGE_KEY) === 'true';
-    } catch {
-      return false;
-    }
-  });
-
-  // Đồng bộ trạng thái Chế độ Người cao tuổi
-  useEffect(() => {
-    const handleSync = () => {
-      const active = localStorage.getItem(ELDERLY_MODE_STORAGE_KEY) === 'true';
-      setIsElderlyMode(active);
-      if (active) {
-        document.documentElement.classList.add('elderly-mode');
-        document.body.classList.add('elderly-mode');
-      } else {
-        document.documentElement.classList.remove('elderly-mode');
-        document.body.classList.remove('elderly-mode');
-      }
-    };
-    window.addEventListener('storage', handleSync);
-    window.addEventListener('dmedical_elderly_mode_change', handleSync as EventListener);
-    return () => {
-      window.removeEventListener('storage', handleSync);
-      window.removeEventListener('dmedical_elderly_mode_change', handleSync as EventListener);
-    };
-  }, []);
-
-  const toggleElderlyMode = () => {
-    const nextState = !isElderlyMode;
-    setIsElderlyMode(nextState);
-    try {
-      if (nextState) {
-        document.documentElement.classList.add('elderly-mode');
-        document.body.classList.add('elderly-mode');
-        localStorage.setItem(ELDERLY_MODE_STORAGE_KEY, 'true');
-        showToast('Đã BẬT Chế độ Chữ To & Dễ Đọc dành cho Người Cao Tuổi!', 'success');
-      } else {
-        document.documentElement.classList.remove('elderly-mode');
-        document.body.classList.remove('elderly-mode');
-        localStorage.setItem(ELDERLY_MODE_STORAGE_KEY, 'false');
-        showToast('Đã chuyển về Giao diện Tiêu chuẩn.', 'info');
-      }
-    } catch {
-      // ignore
-    }
-    window.dispatchEvent(new CustomEvent('dmedical_elderly_mode_change', { detail: nextState }));
-  };
+  const { isElderlyMode, toggleElderlyMode } = useElderlyMode();
 
   const currentPath = location.pathname;
 

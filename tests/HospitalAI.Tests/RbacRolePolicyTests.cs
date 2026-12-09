@@ -99,4 +99,28 @@ public class RbacRolePolicyTests
         // Assert
         Assert.Equal(expectedAllowed, isAllowed);
     }
+
+    [Fact]
+    public void UpdatePatient_MustEnforceClinicalAndReceptionRoles_AndExcludeCashierAndPharmacy()
+    {
+        var method = typeof(HospitalAI.PatientService.Controllers.PatientsController)
+            .GetMethod(nameof(HospitalAI.PatientService.Controllers.PatientsController.UpdatePatient));
+        Assert.NotNull(method);
+
+        var attrs = method!
+            .GetCustomAttributes(typeof(Microsoft.AspNetCore.Authorization.AuthorizeAttribute), true)
+            as Microsoft.AspNetCore.Authorization.AuthorizeAttribute[];
+        Assert.NotNull(attrs);
+        Assert.NotEmpty(attrs!);
+
+        var roles = attrs![0].Roles?.Split(',') ?? System.Array.Empty<string>();
+        Assert.Contains("Admin", roles);
+        Assert.Contains("Receptionist", roles);
+        Assert.Contains("Triage", roles);
+        Assert.Contains("Nurse", roles);
+        Assert.Contains("Doctor", roles);
+        Assert.DoesNotContain("Cashier", roles);
+        Assert.DoesNotContain("Pharmacy", roles);
+        Assert.DoesNotContain("Patient", roles);
+    }
 }

@@ -22,4 +22,5 @@ public interface IAuthService
     Task<UserAccountItemDto> CreateUserAccountAsync(CreateAccountPayloadDto payload);
     Task<bool> ToggleUserStatusAsync(Guid userId);
     Task<bool> AdminResetPasswordAsync(Guid userId, string newPassword);
+    Task<bool> LogoutAsync(Guid userId);
 }

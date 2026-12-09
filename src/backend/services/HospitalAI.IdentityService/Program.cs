@@ -34,10 +34,7 @@ builder.Services.AddRateLimiter(options =>
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
     options.AddPolicy("auth-limit", httpContext =>
     {
-        var forwarded = httpContext.Request.Headers["X-Forwarded-For"].FirstOrDefault();
-        var clientIp = !string.IsNullOrWhiteSpace(forwarded)
-            ? forwarded.Split(',')[0].Trim()
-            : (httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown");
+        var clientIp = ServiceHostExtensions.ResolveClientIp(httpContext);
 
         return RateLimitPartition.GetFixedWindowLimiter(clientIp, _ => new FixedWindowRateLimiterOptions
         {
@@ -92,6 +89,7 @@ builder.Services.AddAuthentication(options =>
         ValidAudience = audience,
         IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(secretKey))
     };
+    options.Events = ServiceHostExtensions.CreateHospitalJwtBearerEvents();
 });
 
 builder.Services.AddAuthorization();
@@ -121,22 +119,7 @@ builder.Services.AddSwaggerGen(c =>
 
 var app = builder.Build();
 
-using (var scope = app.Services.CreateScope())
-{
-    var services = scope.ServiceProvider;
-    try
-    {
-        var dbContext = services.GetRequiredService<HospitalDbContext>();
-        dbContext.Database.EnsureCreated();
-        var passwordHasher = services.GetRequiredService<IPasswordHasher>();
-        await DataSeeder.SeedAsync(dbContext, passwordHasher);
-    }
-    catch (Exception ex)
-    {
-        var logger = services.GetRequiredService<ILogger<Program>>();
-        logger.LogError(ex, "Lỗi xảy ra khi khởi tạo Database & Seed Data.");
-    }
-}
+await app.EnsureHospitalDatabaseReadyAsync(seedIdentityData: true);
 
 app.UseGlobalExceptionHandler();
 

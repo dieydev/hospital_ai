@@ -18,6 +18,8 @@ import {
   Drawer,
   Empty,
 } from 'antd';
+import { usePermissions } from '../hooks/usePermissions';
+import { RbacButton } from '../components/RbacButton';
 import {
   FilePdfOutlined,
   PrinterOutlined,
@@ -140,6 +142,7 @@ const CleanInfoGrid: React.FC<{ items: InfoFieldItem[]; isDarkMode?: boolean }> 
 
 export const MedicalRecordsPage: React.FC = () => {
   const { isDarkMode } = useThemeStore();
+  const permissions = usePermissions();
 
   const cardBg = isDarkMode ? '#1e293b' : '#ffffff';
   const borderCol = isDarkMode ? '#334155' : '#bae6fd';
@@ -159,6 +162,11 @@ export const MedicalRecordsPage: React.FC = () => {
 
   const [isPdfModalOpen, setIsPdfModalOpen] = useState(false);
   const [isSigning, setIsSigning] = useState(false);
+  const [isSignPinModalOpen, setIsSignPinModalOpen] = useState(false);
+  const [signingExamId, setSigningExamId] = useState<string | null>(null);
+  const [signPinInput, setSignPinInput] = useState('');
+  const [otpChallengeMsg, setOtpChallengeMsg] = useState<string | null>(null);
+  const [requestingOtp, setRequestingOtp] = useState(false);
 
   useEffect(() => {
     loadInitialData();
@@ -216,17 +224,49 @@ export const MedicalRecordsPage: React.FC = () => {
     setIsPdfModalOpen(true);
   };
 
-  const handleSignExam = async (examId?: string) => {
-    if (!examId && !currentExam?.id) return;
-    const targetId = examId || currentExam!.id;
+  const handleOpenSignModal = (examId?: string) => {
+    const targetId = examId || currentExam?.id;
+    if (!targetId) return;
+    setSigningExamId(targetId);
+    setSignPinInput('');
+    setOtpChallengeMsg(null);
+    setIsSignPinModalOpen(true);
+  };
+
+  const handleRequestSignOtp = async () => {
+    if (!signingExamId) return;
+    setRequestingOtp(true);
+    try {
+      const challenge = await examinationService.requestSignOtp(signingExamId);
+      setOtpChallengeMsg(
+        challenge.sandboxOtpHint
+          ? `${challenge.message} (Mã OTP Dev: ${challenge.sandboxOtpHint})`
+          : challenge.message
+      );
+      showToast('Đã khởi tạo thử thách OTP SmartCA!', 'info');
+    } catch (err: any) {
+      showToast(err?.response?.data?.message || 'Không thể gửi yêu cầu OTP SmartCA', 'error');
+    } finally {
+      setRequestingOtp(false);
+    }
+  };
+
+  const handleConfirmSignExam = async () => {
+    if (!signingExamId) return;
+    const cleanPin = signPinInput.trim();
+    if (cleanPin.length < 6) {
+      showToast('Vui lòng nhập mã PIN/OTP SmartCA hoặc mật khẩu Bác sĩ (tối thiểu 6 ký tự).', 'warning');
+      return;
+    }
+
     setIsSigning(true);
     try {
-      const res = await examinationService.signExamination(targetId, '123456');
+      const res = await examinationService.signExamination(signingExamId, cleanPin);
       if (res && res.isDigitallySigned) {
         showToast('Ký số Bệnh án EMR thành công theo chuẩn Bộ Y Tế!', 'success');
         setPatientExams((prev) =>
           prev.map((e) =>
-            e.id === targetId
+            e.id === signingExamId
               ? {
                   ...e,
                   isDigitallySigned: true,
@@ -239,9 +279,11 @@ export const MedicalRecordsPage: React.FC = () => {
               : e
           )
         );
+        setIsSignPinModalOpen(false);
+        setSignPinInput('');
       }
     } catch (err: any) {
-      showToast(err?.response?.data?.message || 'Lỗi khi ký số bệnh án', 'error');
+      showToast(err?.response?.data?.message || 'Xác thực ký số thất bại', 'error');
     } finally {
       setIsSigning(false);
     }
@@ -858,6 +900,7 @@ export const MedicalRecordsPage: React.FC = () => {
                             rowKey="medicineName"
                             pagination={false}
                             size="middle"
+                            scroll={{ x: 'max-content' }}
                             className="medical-emr-table"
                             locale={{ emptyText: <Empty description="Không có đơn thuốc trong đợt khám này" /> }}
                             columns={[
@@ -973,6 +1016,7 @@ export const MedicalRecordsPage: React.FC = () => {
                             rowKey="testName"
                             pagination={false}
                             size="middle"
+                            scroll={{ x: 'max-content' }}
                             className="medical-emr-table"
                             columns={[
                               { title: 'STT', width: 55, align: 'center', render: (_, __, i) => i + 1 },
@@ -1247,20 +1291,24 @@ export const MedicalRecordsPage: React.FC = () => {
                           </div>
 
                           <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                            <Button
+                            <RbacButton
+                              allowed={permissions.canSignEMR}
+                              lockTooltip={permissions.getLockTooltip('canSignEMR')}
+                              allowedTooltip="Ký chữ ký số SmartCA trên bệnh án"
                               type="primary"
                               icon={<SafetyCertificateOutlined />}
                               loading={isSigning}
-                              style={{
+                              allowedStyle={{
                                 backgroundColor: currentExam.isDigitallySigned ? '#059669' : '#0284c7',
                                 borderColor: currentExam.isDigitallySigned ? '#059669' : '#0284c7',
                                 fontWeight: 700,
                                 borderRadius: 10,
                               }}
-                              onClick={() => handleSignExam(currentExam.id)}
+                              style={{ fontWeight: 700, borderRadius: 10 }}
+                              onClick={() => handleOpenSignModal(currentExam.id)}
                             >
                               {currentExam.isDigitallySigned ? '✓ Đã Ký Số SmartCA' : 'Ký Số Bệnh Án'}
-                            </Button>
+                            </RbacButton>
                             <Button
                               icon={<PrinterOutlined />}
                               style={{ borderRadius: 10, fontWeight: 600 }}
@@ -1377,19 +1425,22 @@ export const MedicalRecordsPage: React.FC = () => {
           <Button key="close" onClick={() => setIsPdfModalOpen(false)}>
             Đóng
           </Button>,
-          <Button
+          <RbacButton
             key="sign"
+            allowed={permissions.canSignEMR}
+            lockTooltip={permissions.getLockTooltip('canSignEMR')}
+            allowedTooltip="Ký số bệnh án SmartCA"
             type="primary"
             icon={<SafetyCertificateOutlined />}
             loading={isSigning}
-            style={{
-              backgroundColor: currentExam?.isDigitallySigned ? '#059669' : '#dc2626',
-              borderColor: currentExam?.isDigitallySigned ? '#059669' : '#dc2626',
+            allowedStyle={{
+              backgroundColor: currentExam?.isDigitallySigned ? '#059669' : '#0284c7',
+              borderColor: currentExam?.isDigitallySigned ? '#059669' : '#0284c7',
             }}
-            onClick={() => handleSignExam(currentExam?.id)}
+            onClick={() => handleOpenSignModal(currentExam?.id)}
           >
             {currentExam?.isDigitallySigned ? '✓ Đã Ký Số SmartCA' : 'Ký Số Bệnh Án (SmartCA)'}
-          </Button>,
+          </RbacButton>,
           <Button
             key="print"
             type="primary"
@@ -1618,6 +1669,55 @@ export const MedicalRecordsPage: React.FC = () => {
             </div>
           </div>
         )}
+      </Modal>
+
+      {/* Modal Xác Thực Ký Số SmartCA (PIN / OTP / Mật khẩu Bác sĩ) */}
+      <Modal
+        title={
+          <span style={{ color: '#0369a1', fontWeight: 700 }}>
+            <SafetyCertificateOutlined style={{ marginRight: 8 }} />
+            Xác thực Ký số Bệnh án Điện tử (SmartCA)
+          </span>
+        }
+        open={isSignPinModalOpen}
+        onCancel={() => {
+          setIsSignPinModalOpen(false);
+          setSignPinInput('');
+        }}
+        onOk={handleConfirmSignExam}
+        okText="Xác thực & Ký số"
+        cancelText="Hủy"
+        confirmLoading={isSigning}
+        okButtonProps={{
+          style: { backgroundColor: '#0284c7', borderColor: '#0284c7' },
+          disabled: signPinInput.trim().length < 6,
+        }}
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div style={{ fontSize: 13, color: '#334155', lineHeight: 1.55 }}>
+            Để bảo vệ toàn vẹn pháp lý của hồ sơ bệnh án điện tử, hệ thống yêu cầu xác thực tại máy chủ bằng{' '}
+            <strong>mật khẩu tài khoản Bác sĩ</strong> hoặc <strong>mã OTP SmartCA</strong>. Số CCHN và Serial chứng thư sẽ được lấy trực tiếp từ hồ sơ nhân viên trên máy chủ.
+          </div>
+
+          {otpChallengeMsg && (
+            <div style={{ padding: '8px 12px', borderRadius: 8, background: '#f0f9ff', border: '1px solid #bae6fd', fontSize: 12.5, color: '#0369a1' }}>
+              {otpChallengeMsg}
+            </div>
+          )}
+
+          <div style={{ display: 'flex', gap: 8 }}>
+            <Input.Password
+              size="large"
+              placeholder="Nhập mật khẩu Bác sĩ hoặc mã OTP SmartCA (≥ 6 ký tự)..."
+              value={signPinInput}
+              onChange={(e) => setSignPinInput(e.target.value)}
+              onPressEnter={handleConfirmSignExam}
+            />
+            <Button size="large" loading={requestingOtp} onClick={handleRequestSignOtp}>
+              Lấy OTP
+            </Button>
+          </div>
+        </div>
       </Modal>
     </div>
   );

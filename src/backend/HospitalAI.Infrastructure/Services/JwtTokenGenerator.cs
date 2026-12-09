@@ -44,6 +44,7 @@ public class JwtTokenGenerator : IJwtTokenGenerator
             new(ClaimTypes.Name, user.Username),
             new(ClaimTypes.GivenName, user.FullName),
             new(ClaimTypes.Email, user.Email ?? string.Empty),
+            new("tv", user.TokenVersion.ToString()),
         };
 
         foreach (var role in roles)

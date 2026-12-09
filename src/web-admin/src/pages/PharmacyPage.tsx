@@ -38,6 +38,7 @@ import {
 } from '@ant-design/icons';
 import { formatCurrency } from '../utils/formatters';
 import { usePermissions } from '../hooks/usePermissions';
+import { RbacButton } from '../components/RbacButton';
 import { showSuccessAlert, showToast } from '../utils/sweetAlert';
 import {
   HospitalDrugItem,
@@ -259,18 +260,13 @@ export const PharmacyPage: React.FC = () => {
           ...item,
           status: 'Đã cấp phát' as const,
           dispensedAt: new Date().toLocaleString('vi-VN'),
-          dispensedBy: permissions.isAdmin ? 'Quản trị viên (Admin)' : 'Nhà thuốc (D-Medical)',
+          dispensedBy: 'Nhà thuốc (D-Medical)',
         };
       }
       return item;
     });
 
     setPrescriptions(updated);
-    try {
-      localStorage.setItem('hospital_dispensing_prescriptions', JSON.stringify(updated));
-    } catch {
-      // ignore
-    }
 
     // Tự động trừ kho thuốc tương ứng
     const updatedCatalog = drugCatalog.map((drug) => {
@@ -287,11 +283,6 @@ export const PharmacyPage: React.FC = () => {
     });
 
     setDrugCatalog(updatedCatalog);
-    try {
-      localStorage.setItem('hospital_drug_catalog_store', JSON.stringify(updatedCatalog));
-    } catch {
-      // ignore
-    }
 
     showSuccessAlert(
       'Cấp phát thuốc thành công!',
@@ -334,11 +325,6 @@ export const PharmacyPage: React.FC = () => {
 
     const nextCatalog = [newDrug, ...drugCatalog];
     setDrugCatalog(nextCatalog);
-    try {
-      localStorage.setItem('hospital_drug_catalog_store', JSON.stringify(nextCatalog));
-    } catch {
-      // ignore
-    }
 
     setIsAddDrugModalOpen(false);
     addDrugForm.resetFields();
@@ -363,11 +349,6 @@ export const PharmacyPage: React.FC = () => {
     });
 
     setDrugCatalog(updated);
-    try {
-      localStorage.setItem('hospital_drug_catalog_store', JSON.stringify(updated));
-    } catch {
-      // ignore
-    }
 
     setIsStockModalOpen(false);
     showToast(`Đã cập nhật tồn kho cho thuốc ${editingDrug.name}: ${nextQty} ${editingDrug.unit}`, 'success');
@@ -453,7 +434,7 @@ export const PharmacyPage: React.FC = () => {
               <strong>Thông báo phân quyền nghiệp vụ y tế:</strong> Bạn đang truy cập Nhà thuốc dưới vai trò{' '}
               <Tag color="blue">{permissions.roleNameVN}</Tag>. Chức năng <strong>Xác nhận cấp phát thuốc</strong> và{' '}
               <strong>Nhập kho/Chỉnh sửa số lượng</strong> được khóa an toàn, chỉ dành riêng cho{' '}
-              <strong>Dược sĩ Nhà thuốc (Pharmacy)</strong> và <strong>Quản trị viên (Admin)</strong>.
+              <strong>Dược sĩ Nhà thuốc (Pharmacy)</strong>.
             </span>
           }
           type="info"
@@ -590,6 +571,7 @@ export const PharmacyPage: React.FC = () => {
                     rowKey="id"
                     dataSource={prescriptions}
                     loading={loadingPrescriptions}
+                    scroll={{ x: 'max-content' }}
                     pagination={{ pageSize: 8, showTotal: (t) => `Tổng cộng ${t} đơn thuốc` }}
                     bordered
                     columns={[
@@ -689,21 +671,21 @@ export const PharmacyPage: React.FC = () => {
 
                             {/* Nút Cấp phát thuốc - Được khóa bằng RBAC nếu không phải Dược sĩ / Admin */}
                             {record.status === 'Chờ cấp phát' ? (
-                              <Tooltip title={!permissions.canDispenseMedicine ? permissions.getLockTooltip('canDispenseMedicine') : 'Xác nhận cấp phát thuốc cho người bệnh'}>
-                                <Button
-                                  size="small"
-                                  type="primary"
-                                  icon={permissions.canDispenseMedicine ? <CheckCircleOutlined /> : <LockOutlined />}
-                                  disabled={!permissions.canDispenseMedicine}
-                                  onClick={() => handleDispense(record)}
-                                  style={{
-                                    backgroundColor: permissions.canDispenseMedicine ? '#0284c7' : undefined,
-                                    borderColor: permissions.canDispenseMedicine ? '#0284c7' : undefined,
-                                  }}
-                                >
-                                  Cấp Phát
-                                </Button>
-                              </Tooltip>
+                              <RbacButton
+                                allowed={permissions.canDispenseMedicine}
+                                lockTooltip={permissions.getLockTooltip('canDispenseMedicine')}
+                                allowedTooltip="Xác nhận cấp phát thuốc cho người bệnh"
+                                size="small"
+                                type="primary"
+                                icon={<CheckCircleOutlined />}
+                                onClick={() => handleDispense(record)}
+                                allowedStyle={{
+                                  backgroundColor: '#0284c7',
+                                  borderColor: '#0284c7',
+                                }}
+                              >
+                                Cấp Phát
+                              </RbacButton>
                             ) : (
                               <Tooltip title="In Phiếu Cấp Phát / Toa Thuốc">
                                 <Button size="small" icon={<PrinterOutlined />} onClick={() => handlePrintPrescription(record)}>
@@ -768,20 +750,20 @@ export const PharmacyPage: React.FC = () => {
                       </Select>
                     </Col>
                     <Col xs={24} md={5} style={{ textAlign: 'right' }}>
-                      <Tooltip title={!permissions.canManagePharmacyInventory ? permissions.getLockTooltip('canManagePharmacyInventory') : 'Nhập mặt hàng thuốc mới vào kho'}>
-                        <Button
-                          type="primary"
-                          icon={permissions.canManagePharmacyInventory ? <PlusOutlined /> : <LockOutlined />}
-                          disabled={!permissions.canManagePharmacyInventory}
-                          onClick={() => setIsAddDrugModalOpen(true)}
-                          style={{
-                            backgroundColor: permissions.canManagePharmacyInventory ? '#0284c7' : undefined,
-                            borderColor: permissions.canManagePharmacyInventory ? '#0284c7' : undefined,
-                          }}
-                        >
-                          Nhập Thuốc Mới
-                        </Button>
-                      </Tooltip>
+                      <RbacButton
+                        allowed={permissions.canManagePharmacyInventory}
+                        lockTooltip={permissions.getLockTooltip('canManagePharmacyInventory')}
+                        allowedTooltip="Nhập mặt hàng thuốc mới vào kho"
+                        type="primary"
+                        icon={<PlusOutlined />}
+                        onClick={() => setIsAddDrugModalOpen(true)}
+                        allowedStyle={{
+                          backgroundColor: '#0284c7',
+                          borderColor: '#0284c7',
+                        }}
+                      >
+                        Nhập Thuốc Mới
+                      </RbacButton>
                     </Col>
                   </Row>
 
@@ -789,6 +771,7 @@ export const PharmacyPage: React.FC = () => {
                   <Table
                     rowKey="id"
                     dataSource={filteredDrugs}
+                    scroll={{ x: 'max-content' }}
                     pagination={{ pageSize: 10, showTotal: (t) => `Hiển thị ${t} / ${drugCatalog.length} loại thuốc` }}
                     bordered
                     columns={[
@@ -889,22 +872,22 @@ export const PharmacyPage: React.FC = () => {
                         width: 110,
                         align: 'center',
                         render: (_, record) => (
-                          <Tooltip title={!permissions.canManagePharmacyInventory ? permissions.getLockTooltip('canManagePharmacyInventory') : 'Điều chỉnh số lượng thực tế trong kho'}>
-                            <Button
-                              size="small"
-                              disabled={!permissions.canManagePharmacyInventory}
-                              onClick={() => {
-                                setEditingDrug(record);
-                                stockForm.setFieldsValue({
-                                  stockQuantity: record.stockQuantity,
-                                  minStock: record.minStock,
-                                });
-                                setIsStockModalOpen(true);
-                              }}
-                            >
-                              Chỉnh Kho
-                            </Button>
-                          </Tooltip>
+                          <RbacButton
+                            allowed={permissions.canManagePharmacyInventory}
+                            lockTooltip={permissions.getLockTooltip('canManagePharmacyInventory')}
+                            allowedTooltip="Điều chỉnh số lượng thực tế trong kho"
+                            size="small"
+                            onClick={() => {
+                              setEditingDrug(record);
+                              stockForm.setFieldsValue({
+                                stockQuantity: record.stockQuantity,
+                                minStock: record.minStock,
+                              });
+                              setIsStockModalOpen(true);
+                            }}
+                          >
+                            Chỉnh Kho
+                          </RbacButton>
                         ),
                       },
                     ]}
@@ -1023,20 +1006,18 @@ export const PharmacyPage: React.FC = () => {
             In Toa Thuốc
           </Button>,
           selectedPrescription?.status === 'Chờ cấp phát' && (
-            <Tooltip
+            <RbacButton
               key="dispense"
-              title={!permissions.canDispenseMedicine ? permissions.getLockTooltip('canDispenseMedicine') : 'Xác nhận cấp phát toa thuốc'}
+              allowed={permissions.canDispenseMedicine}
+              lockTooltip={permissions.getLockTooltip('canDispenseMedicine')}
+              allowedTooltip="Xác nhận cấp phát toa thuốc"
+              type="primary"
+              icon={<CheckCircleOutlined />}
+              onClick={() => selectedPrescription && handleDispense(selectedPrescription)}
+              allowedStyle={{ backgroundColor: '#0284c7' }}
             >
-              <Button
-                type="primary"
-                icon={<CheckCircleOutlined />}
-                disabled={!permissions.canDispenseMedicine}
-                onClick={() => selectedPrescription && handleDispense(selectedPrescription)}
-                style={{ backgroundColor: '#0284c7' }}
-              >
-                Xác Nhận Cấp Phát
-              </Button>
-            </Tooltip>
+              Xác Nhận Cấp Phát
+            </RbacButton>
           ),
         ]}
         width={750}
@@ -1077,6 +1058,7 @@ export const PharmacyPage: React.FC = () => {
               dataSource={selectedPrescription.medicines}
               rowKey="drugCode"
               pagination={false}
+              scroll={{ x: 'max-content' }}
               size="small"
               bordered
               columns={[

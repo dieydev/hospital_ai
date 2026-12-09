@@ -180,6 +180,10 @@ class SignalRService {
     };
   }
 
+  public isConnected(): boolean {
+    return this.connection?.state === signalR.HubConnectionState.Connected;
+  }
+
   public async broadcastUpdate(_data: any) {
     // Đã vô hiệu hóa broadcast từ phía client để ngăn giả mạo sự kiện hàng chờ SignalR;
     // mọi tín hiệu cập nhật hàng chờ do Backend phát qua IHubContext<QueueHub>.

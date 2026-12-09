@@ -7,6 +7,21 @@ export interface DepartmentItem {
   roomType: string;
 }
 
+export interface TriageVitalSignsItem {
+  bloodPressure: string;
+  pulse?: number;
+  temperature?: number;
+  spO2?: number;
+  respiratoryRate?: number;
+  height?: number;
+  weight?: number;
+  bmi?: number;
+  bmiClassification?: string;
+  initialSymptoms?: string;
+  triageLevel?: string;
+  triagedAt?: string;
+}
+
 export interface QueueTicketItem {
   id: string;
   patientId: string;
@@ -30,6 +45,7 @@ export interface QueueTicketItem {
   unpaidAmount?: number;
   previousRecordCode?: string;
   appointmentId?: string;
+  vitals?: TriageVitalSignsItem;
   createdAt: string;
 }
 
@@ -39,6 +55,7 @@ export interface TriageRoutePayload {
   visitType?: 'New' | 'FollowUp';
   initialSymptoms?: string;
   vitalSignsSummary?: string;
+  vitals?: TriageVitalSignsItem;
   isEmergencyConfirmed?: boolean;
   emergencyReason?: string;
 }
@@ -68,8 +85,6 @@ export interface IssueTicketParams {
   paymentStatus?: 'Paid' | 'Unpaid' | 'InsuranceWaived' | 'PendingTriage';
   appointmentId?: string;
 }
-
-const QUEUE_STORAGE_KEY = 'hospital_local_queue_tickets';
 
 const initialQueueTickets: QueueTicketItem[] = [
   {
@@ -150,27 +165,10 @@ const initialQueueTickets: QueueTicketItem[] = [
   },
 ];
 
-const loadStoredTickets = (): QueueTicketItem[] => {
-  try {
-    const raw = typeof window !== 'undefined' ? localStorage.getItem(QUEUE_STORAGE_KEY) : null;
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed;
-      }
-    }
-  } catch {}
-  return [...initialQueueTickets];
-};
-
-export const localQueueTickets: QueueTicketItem[] = loadStoredTickets();
+export const localQueueTickets: QueueTicketItem[] = [...initialQueueTickets];
 
 const persistLocalTickets = () => {
-  try {
-    if (typeof window !== 'undefined') {
-      localStorage.setItem(QUEUE_STORAGE_KEY, JSON.stringify(localQueueTickets));
-    }
-  } catch {}
+  // Chỉ giữ trong bộ nhớ phiên để tránh lưu dữ liệu y tế (PHI) vào localStorage lâu dài
 };
 
 export const localDepartments: DepartmentItem[] = [

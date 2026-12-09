@@ -88,6 +88,7 @@ CREATE TABLE dbo.TaiKhoan (
     SoDienThoai VARCHAR(20) NOT NULL,
     TrangThaiKichHoat BIT NOT NULL DEFAULT 1,
     BaoMatHaiLop BIT NOT NULL DEFAULT 0,
+    TokenVersion INT NOT NULL DEFAULT 1,
     NgayTao DATETIME NOT NULL DEFAULT GETDATE(),
     CONSTRAINT PK_TaiKhoan PRIMARY KEY (Id),
     CONSTRAINT UQ_TaiKhoan_TenDangNhap UNIQUE (TenDangNhap)

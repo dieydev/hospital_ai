@@ -321,55 +321,8 @@ export const LoginPage: React.FC = () => {
       isProfileComplete: isProfileComplete,
     };
 
-    // Kiểm tra trong danh sách người dùng đã lưu xem đã có hồ sơ hoàn chỉnh trước đó chưa
     try {
-      const storedUsersStr = localStorage.getItem('hospital_registered_users');
-      const userList = storedUsersStr ? JSON.parse(storedUsersStr) : [];
-      const idx = userList.findIndex(
-        (item: any) =>
-          (item.email && authUser.email && item.email.toLowerCase() === authUser.email.toLowerCase()) ||
-          item.username === authUser.tenDangNhap ||
-          item.tenDangNhap === authUser.tenDangNhap ||
-          (item.soDienThoai && authUser.soDienThoai && item.soDienThoai === authUser.soDienThoai) ||
-          item.id === authUser.id
-      );
-
-      if (idx >= 0) {
-        const existing = userList[idx];
-        const isCccdPlaceholder = !authUser.soCCCD || authUser.soCCCD.startsWith('P') || authUser.soCCCD.startsWith('CD') || authUser.soCCCD === authUser.soDienThoai || authUser.soCCCD === '0900000000';
-        if (isCccdPlaceholder && (existing.soCCCD || existing.identityCardNumber)) {
-          authUser.soCCCD = existing.soCCCD || existing.identityCardNumber;
-        }
-        if ((!authUser.soDienThoai || authUser.soDienThoai === '0900000000') && (existing.soDienThoai || existing.phoneNumber)) {
-          authUser.soDienThoai = existing.soDienThoai || existing.phoneNumber;
-        }
-        if ((!authUser.hoTen || authUser.hoTen === 'Bệnh nhân' || authUser.hoTen.startsWith('Bệnh nhân 09')) && (existing.hoTen || existing.fullName)) {
-          authUser.hoTen = existing.hoTen || existing.fullName;
-        }
-        if (!authUser.ngaySinh && (existing.ngaySinh || existing.dateOfBirth)) {
-          authUser.ngaySinh = existing.ngaySinh || existing.dateOfBirth;
-        }
-        if (!authUser.namSinh && existing.namSinh) {
-          authUser.namSinh = existing.namSinh;
-        }
-        if ((!authUser.diaChi || authUser.diaChi === 'Chưa cập nhật') && (existing.diaChi || existing.address)) {
-          authUser.diaChi = existing.diaChi || existing.address;
-        }
-        if (!authUser.maTheBHYT && (existing.maTheBHYT || existing.healthInsuranceNumber)) {
-          authUser.maTheBHYT = existing.maTheBHYT || existing.healthInsuranceNumber;
-        }
-        if (!authUser.maBenhNhan && (existing.maBenhNhan || existing.patientCode)) {
-          authUser.maBenhNhan = existing.maBenhNhan || existing.patientCode;
-        }
-        if (existing.isProfileComplete === true) {
-          authUser.isProfileComplete = true;
-        }
-
-        userList[idx] = { ...existing, ...authUser };
-      } else {
-        userList.push(authUser);
-      }
-      localStorage.setItem('hospital_registered_users', JSON.stringify(userList));
+      localStorage.removeItem('hospital_registered_users');
     } catch {
       // ignore
     }

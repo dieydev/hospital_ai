@@ -500,13 +500,37 @@ public class RealSqlServerValidationTests
                     ["JwtSettings:Audience"] = "HospitalAI.Clients"
                 })
                 .Build();
+            var user1 = new User
+            {
+                Id = Guid.NewGuid(),
+                Username = phone1,
+                PasswordHash = "synthetic-hash",
+                PhoneNumber = phone1,
+                FullName = "Patient Alpha",
+                Email = "alpha@test.local",
+                IsActive = true,
+                TokenVersion = 1
+            };
+            var user2 = new User
+            {
+                Id = Guid.NewGuid(),
+                Username = phone2,
+                PasswordHash = "synthetic-hash",
+                PhoneNumber = phone2,
+                FullName = "Patient Beta",
+                Email = "beta@test.local",
+                IsActive = true,
+                TokenVersion = 1
+            };
+            using (var userSeedContext = new HospitalDbContext(options))
+            {
+                userSeedContext.Users.AddRange(user1, user2);
+                await userSeedContext.SaveChangesAsync();
+            }
+
             var jwtGen = new HospitalAI.Infrastructure.Services.JwtTokenGenerator(jwtConfig);
-            var (token1, _) = jwtGen.GenerateToken(
-                new User { Id = Guid.NewGuid(), Username = phone1, FullName = "Patient Alpha", Email = "alpha@test.local" },
-                new[] { "Patient" });
-            var (token2, _) = jwtGen.GenerateToken(
-                new User { Id = Guid.NewGuid(), Username = phone2, FullName = "Patient Beta", Email = "beta@test.local" },
-                new[] { "Patient" });
+            var (token1, _) = jwtGen.GenerateToken(user1, new[] { "Patient" });
+            var (token2, _) = jwtGen.GenerateToken(user2, new[] { "Patient" });
 
             var body1 = System.Text.Json.JsonSerializer.Serialize(new
             {

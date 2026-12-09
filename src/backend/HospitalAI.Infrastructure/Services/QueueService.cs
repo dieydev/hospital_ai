@@ -72,7 +72,8 @@ public class QueueService : IQueueService
         string? Reason,
         string? QueueType = null,
         string? PreviousRecordCode = null,
-        string? VisitType = null);
+        string? VisitType = null,
+        TriageVitalSignsDto? Vitals = null);
 
     public QueueService(HospitalDbContext context, IFcmNotificationService? fcmService = null)
     {
@@ -479,6 +480,38 @@ public class QueueService : IQueueService
             ? "FollowUp"
             : (string.Equals(dto.VisitType, "New", StringComparison.OrdinalIgnoreCase) ? "New" : existingAudit?.VisitType);
 
+        TriageVitalSignsDto? persistedVitals = dto.Vitals ?? existingAudit?.Vitals;
+        if (dto.Vitals != null)
+        {
+            decimal? bmiVal = dto.Vitals.Bmi;
+            string? bmiClass = dto.Vitals.BmiClassification;
+            if (dto.Vitals.Height is > 0 && dto.Vitals.Weight is > 0)
+            {
+                var hM = dto.Vitals.Height.Value / 100m;
+                bmiVal = Math.Round(dto.Vitals.Weight.Value / (hM * hM), 1);
+                bmiClass = bmiVal < 18.5m ? "Thiếu cân (Gầy)"
+                    : bmiVal < 23m ? "Thể trạng Chuẩn"
+                    : bmiVal < 25m ? "Thừa cân (Tiền béo phì)"
+                    : "Béo phì (Cần chú ý)";
+            }
+
+            persistedVitals = new TriageVitalSignsDto
+            {
+                BloodPressure = dto.Vitals.BloodPressure?.Trim() ?? string.Empty,
+                Pulse = dto.Vitals.Pulse,
+                Temperature = dto.Vitals.Temperature,
+                SpO2 = dto.Vitals.SpO2,
+                RespiratoryRate = dto.Vitals.RespiratoryRate,
+                Height = dto.Vitals.Height,
+                Weight = dto.Vitals.Weight,
+                Bmi = bmiVal,
+                BmiClassification = bmiClass,
+                InitialSymptoms = dto.Vitals.InitialSymptoms ?? dto.InitialSymptoms,
+                TriageLevel = priority,
+                TriagedAt = DateTime.UtcNow
+            };
+        }
+
         _auditRecords[ticket.Id] = new PriorityAuditRecord(
             priorityReason,
             confirmedBy,
@@ -486,7 +519,8 @@ public class QueueService : IQueueService
             emergencyReason ?? dto.InitialSymptoms,
             existingAudit?.QueueType ?? "Exam",
             existingAudit?.PreviousRecordCode,
-            visitType);
+            visitType,
+            persistedVitals);
         SaveAuditRecordsToFile();
 
         var resultDto = MapToDto(ticket);
@@ -671,6 +705,7 @@ public class QueueService : IQueueService
             if (!string.IsNullOrWhiteSpace(audit.QueueType)) dto.QueueType = audit.QueueType;
             if (!string.IsNullOrWhiteSpace(audit.PreviousRecordCode)) dto.PreviousRecordCode = audit.PreviousRecordCode;
             if (!string.IsNullOrWhiteSpace(audit.VisitType)) dto.VisitType = audit.VisitType;
+            if (audit.Vitals != null) dto.Vitals = audit.Vitals;
         }
 
         return dto;

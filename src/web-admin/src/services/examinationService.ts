@@ -242,12 +242,38 @@ export const examinationService = {
     return response.data;
   },
 
-  async signExamination(id: string, pinCode?: string, doctorLicenseNumber?: string): Promise<any> {
+  async requestSignOtp(id: string): Promise<{
+    success: boolean;
+    challengeId: string;
+    message: string;
+    expiresInSeconds: number;
+    sandboxOtpHint?: string | null;
+  }> {
+    const response = await api.post(`/examinations/${id}/sign-otp`);
+    return response.data;
+  },
+
+  async signExamination(id: string, pinCode: string): Promise<any> {
     const response = await api.post(`/examinations/${id}/sign`, {
-      pinCode: pinCode || '123456',
-      doctorLicenseNumber: doctorLicenseNumber || '004568/BD-GPHN',
-      certificateSerial: `5404-B7A1-${Math.floor(Math.random() * 90000000 + 10000000)}`
+      pinCode,
     });
+    return response.data;
+  },
+
+  async recordVitalSigns(
+    id: string,
+    dto: {
+      pulseRate?: number;
+      temperature?: number;
+      bloodPressure?: string;
+      respiratoryRate?: number;
+      weight?: number;
+      height?: number;
+      spO2?: number;
+      triageNotes?: string;
+    }
+  ): Promise<any> {
+    const response = await api.post(`/examinations/${id}/vital-signs`, dto);
     return response.data;
   },
 
@@ -265,24 +291,8 @@ export const examinationService = {
     message: string;
     lookupUrl: string;
   }> {
-    try {
-      const response = await api.post(`/examinations/${examId}/sync-national-erx`);
-      return response.data;
-    } catch {
-      const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-      const randomSeq = String(Math.floor(Math.random() * 900000 + 100000));
-      const nationalCode = `74001_${dateStr}_${randomSeq}`;
-      const transId = `ERX-VN-${Date.now().toString(36).toUpperCase()}-${Math.floor(Math.random() * 8999 + 1000)}`;
-      const timestamp = new Date().toISOString();
-      return {
-        success: true,
-        nationalPrescriptionCode: nationalCode,
-        nationalTransactionId: transId,
-        syncTimestamp: timestamp,
-        message: 'Đơn thuốc điện tử đã được mã hóa theo chuẩn TT 26/2025 và liên thông thành công lên Cổng Donthuocquocgia.vn!',
-        lookupUrl: `https://donthuocquocgia.vn/tra-cuu?code=${nationalCode}&cskcb=74001`,
-      };
-    }
+    const response = await api.post(`/examinations/${examId}/sync-national-erx`);
+    return response.data;
   },
 };
 

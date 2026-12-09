@@ -4,8 +4,11 @@ using HospitalAI.Domain.Entities;
 using HospitalAI.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 using System.Threading.Tasks;
 
 namespace HospitalAI.Infrastructure.Services;
@@ -15,14 +18,25 @@ public class ExaminationService : IExaminationService
     private readonly HospitalDbContext _context;
     private readonly IFcmNotificationService? _fcmService;
     private readonly Microsoft.Extensions.Configuration.IConfiguration? _configuration;
+    private readonly IPasswordHasher _passwordHasher;
     private static readonly System.Threading.SemaphoreSlim _examCodeLock = new(1, 1);
     private const string DevFallbackSigningKey = "DEV_LOCAL_SMARTCA_KEY_DO_NOT_USE_IN_PROD";
 
-    public ExaminationService(HospitalDbContext context, IFcmNotificationService? fcmService = null, Microsoft.Extensions.Configuration.IConfiguration? configuration = null)
+    private sealed record SignOtpEntry(string Code, DateTime ExpiresAtUtc, DateTime SentAtUtc);
+    private sealed record SignPinAttemptEntry(int FailedCount, DateTime? LockedUntilUtc);
+    private static readonly ConcurrentDictionary<string, SignOtpEntry> _signOtpStore = new();
+    private static readonly ConcurrentDictionary<string, SignPinAttemptEntry> _signAttemptStore = new();
+
+    public ExaminationService(
+        HospitalDbContext context,
+        IFcmNotificationService? fcmService = null,
+        Microsoft.Extensions.Configuration.IConfiguration? configuration = null,
+        IPasswordHasher? passwordHasher = null)
     {
         _context = context;
         _fcmService = fcmService;
         _configuration = configuration;
+        _passwordHasher = passwordHasher ?? new PasswordHasher();
     }
 
     private string ResolveSigningSecretKey()
@@ -363,13 +377,14 @@ public class ExaminationService : IExaminationService
             MeasurementTime = DateTime.UtcNow
         });
 
-        // Update Prescriptions
+        // Update Prescriptions (explicitly register new entities in DbSet so EF Core marks them Added)
         _context.PrescriptionDetails.RemoveRange(exam.PrescriptionDetails);
+        exam.PrescriptionDetails.Clear();
         if (dto.PrescriptionDetails != null)
         {
             foreach (var p in dto.PrescriptionDetails)
             {
-                exam.PrescriptionDetails.Add(new PrescriptionDetail
+                var detail = new PrescriptionDetail
                 {
                     Id = Guid.NewGuid(),
                     ExaminationId = exam.Id,
@@ -378,7 +393,9 @@ public class ExaminationService : IExaminationService
                     Quantity = p.Quantity,
                     DosageInstruction = p.DosageInstruction,
                     UnitPrice = p.UnitPrice
-                });
+                };
+                exam.PrescriptionDetails.Add(detail);
+                _context.PrescriptionDetails.Add(detail);
             }
         }
 
@@ -485,7 +502,89 @@ public class ExaminationService : IExaminationService
         };
     }
 
-    public async Task<DigitalSignatureResultDto> SignExaminationAsync(Guid id, SignExaminationRequestDto dto, string? doctorName)
+    public async Task<SignOtpChallengeDto> RequestSignOtpAsync(Guid examinationId, Guid doctorUserId)
+    {
+        var examExists = await _context.Examinations.AsNoTracking().AnyAsync(e => e.Id == examinationId);
+        if (!examExists)
+            throw new KeyNotFoundException($"Không tìm thấy phiếu khám bệnh với ID {examinationId}");
+
+        if (doctorUserId == Guid.Empty)
+            throw new UnauthorizedAccessException("Không xác định được danh tính Bác sĩ ký số.");
+
+        var key = $"{doctorUserId:N}:{examinationId:N}";
+        var now = DateTime.UtcNow;
+
+        if (_signOtpStore.TryGetValue(key, out var existing) &&
+            existing.ExpiresAtUtc > now &&
+            (now - existing.SentAtUtc).TotalSeconds < 20)
+        {
+            throw new InvalidOperationException("Vui lòng đợi ít nhất 20 giây trước khi yêu cầu cấp lại mã OTP ký số.");
+        }
+
+        var otpCode = RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
+        _signOtpStore[key] = new SignOtpEntry(otpCode, now.AddMinutes(3), now);
+
+        var env = Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT");
+        var isDev = string.Equals(env, "Development", StringComparison.OrdinalIgnoreCase);
+        if (isDev)
+        {
+            Console.WriteLine($"[DEV-OTP][EMR-SIGN] DoctorId={doctorUserId} ExamId={examinationId} OTP={otpCode}");
+        }
+
+        return new SignOtpChallengeDto
+        {
+            Success = true,
+            ChallengeId = key[..12],
+            ExpiresInSeconds = 180,
+            Message = isDev
+                ? "Đã cấp mã OTP SmartCA (Development). Vui lòng nhập OTP hoặc mật khẩu tài khoản Bác sĩ để xác nhận ký số."
+                : "Đã gửi yêu cầu xác thực SmartCA. Nhập mã OTP SmartCA hoặc mật khẩu tài khoản Bác sĩ để ký số.",
+            SandboxOtpHint = isDev ? otpCode : null
+        };
+    }
+
+    private static string FormatSignaturePayload(string hashHex, string licenseNumber, string certSerial, DateTime signedAt)
+    {
+        var utcTime = DateTime.SpecifyKind(signedAt, DateTimeKind.Utc);
+        return $"{hashHex}:{licenseNumber.Trim()}:{certSerial.Trim()}:{utcTime:O}";
+    }
+
+    public async Task<(bool Exists, bool IsOwner)> CheckDoctorOwnershipAsync(Guid examinationId, Guid doctorUserId)
+    {
+        var doctorId = await _context.Examinations
+            .AsNoTracking()
+            .Where(e => e.Id == examinationId)
+            .Select(e => (Guid?)e.DoctorId)
+            .FirstOrDefaultAsync();
+
+        if (!doctorId.HasValue)
+        {
+            return (false, false);
+        }
+
+        if (doctorId.Value == doctorUserId)
+        {
+            return (true, true);
+        }
+
+        var isLinkedStaff = await _context.StaffProfiles
+            .AsNoTracking()
+            .AnyAsync(s => s.Id == doctorId.Value && s.UserId == doctorUserId);
+        return (true, isLinkedStaff);
+    }
+
+    private static bool FixedTimeStringEquals(string a, string b)
+    {
+        var bytesA = Encoding.UTF8.GetBytes(a);
+        var bytesB = Encoding.UTF8.GetBytes(b);
+        return bytesA.Length == bytesB.Length && CryptographicOperations.FixedTimeEquals(bytesA, bytesB);
+    }
+
+    public async Task<DigitalSignatureResultDto> SignExaminationAsync(
+        Guid id,
+        SignExaminationRequestDto dto,
+        string? doctorName,
+        Guid? signingDoctorId = null)
     {
         var exam = await _context.Examinations
             .Include(e => e.Patient)
@@ -496,24 +595,112 @@ public class ExaminationService : IExaminationService
         if (exam == null)
             throw new KeyNotFoundException($"Không tìm thấy phiếu khám bệnh với ID {id}");
 
+        var resolvedDoctorId = signingDoctorId.HasValue && signingDoctorId.Value != Guid.Empty
+            ? signingDoctorId.Value
+            : exam.DoctorId;
+
+        if (resolvedDoctorId == Guid.Empty)
+            throw new UnauthorizedAccessException("Không xác định được danh tính Bác sĩ ký số.");
+
+        // 1. Xác thực mã PIN / OTP SmartCA hoặc mật khẩu Bác sĩ ở phía server (chống bỏ qua PIN ở client)
+        var rawPin = dto?.PinCode?.Trim() ?? string.Empty;
+        if (rawPin.Length < 6)
+            throw new UnauthorizedAccessException("Vui lòng nhập mã PIN/OTP ký số hoặc mật khẩu tài khoản Bác sĩ (tối thiểu 6 ký tự).");
+
+        var attemptKey = $"{resolvedDoctorId:N}:{exam.Id:N}";
+        var now = DateTime.UtcNow;
+        if (_signAttemptStore.TryGetValue(attemptKey, out var attemptState) &&
+            attemptState.LockedUntilUtc.HasValue &&
+            attemptState.LockedUntilUtc.Value > now)
+        {
+            throw new UnauthorizedAccessException("Bạn đã nhập sai mã xác thực ký số quá nhiều lần. Vui lòng thử lại sau 5 phút.");
+        }
+
+        var doctorUser = await _context.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == resolvedDoctorId)
+                         ?? exam.Doctor;
+
+        var verified = false;
+
+        // 1a. Kiểm tra OTP SmartCA cấp theo (DoctorId, ExaminationId)
+        if (_signOtpStore.TryGetValue(attemptKey, out var storedOtp) && storedOtp.ExpiresAtUtc >= now)
+        {
+            if (FixedTimeStringEquals(storedOtp.Code, rawPin))
+            {
+                _signOtpStore.TryRemove(attemptKey, out _);
+                verified = true;
+            }
+        }
+
+        // 1b. Kiểm tra PIN ký số cấu hình ở server (nếu có)
+        if (!verified)
+        {
+            var configuredPin = _configuration?["DigitalSignature:SigningPin"]
+                                ?? Environment.GetEnvironmentVariable("DIGITAL_SIGNATURE_PIN");
+            if (!string.IsNullOrWhiteSpace(configuredPin) && FixedTimeStringEquals(configuredPin.Trim(), rawPin))
+            {
+                verified = true;
+            }
+        }
+
+        // 1c. Kiểm tra xác thực lại bằng mật khẩu tài khoản Bác sĩ trong CSDL
+        if (!verified && doctorUser != null && !string.IsNullOrWhiteSpace(doctorUser.PasswordHash))
+        {
+            if (_passwordHasher.VerifyPassword(rawPin, doctorUser.PasswordHash))
+            {
+                verified = true;
+            }
+        }
+
+        if (!verified)
+        {
+            var prevCount = (attemptState != null && (!attemptState.LockedUntilUtc.HasValue || attemptState.LockedUntilUtc <= now))
+                ? attemptState.FailedCount
+                : 0;
+            var nextCount = prevCount + 1;
+            if (nextCount >= 5)
+            {
+                _signAttemptStore[attemptKey] = new SignPinAttemptEntry(nextCount, now.AddMinutes(5));
+                throw new UnauthorizedAccessException("Bạn đã nhập sai mã xác thực ký số 5 lần liên tiếp. Chức năng ký tạm khóa 5 phút.");
+            }
+            _signAttemptStore[attemptKey] = new SignPinAttemptEntry(nextCount, null);
+            throw new UnauthorizedAccessException($"Mã PIN/OTP ký số hoặc mật khẩu xác thực không chính xác (còn {5 - nextCount} lần thử).");
+        }
+
+        _signAttemptStore.TryRemove(attemptKey, out _);
+
+        // 2. Lấy số CCHN từ hồ sơ nhân viên (dbo.HoSoNhanVien) & sinh Serial chứng thư hoàn toàn tại server
+        var staffProfile = await _context.StaffProfiles.AsNoTracking()
+            .FirstOrDefaultAsync(s => s.UserId == resolvedDoctorId);
+
+        if (staffProfile != null &&
+            (string.Equals(staffProfile.PracticeStatus, "Suspended", StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(staffProfile.PracticeStatus, "Revoked", StringComparison.OrdinalIgnoreCase)))
+        {
+            throw new InvalidOperationException("Chứng chỉ hành nghề của Bác sĩ đang bị tạm đình chỉ hoặc thu hồi, không thể ký số bệnh án.");
+        }
+
+        var licenseNumber = !string.IsNullOrWhiteSpace(staffProfile?.PracticeLicenseNumber)
+            ? staffProfile.PracticeLicenseNumber.Trim()
+            : $"BYT-CCHN-{resolvedDoctorId.ToString("N")[..6].ToUpperInvariant()}";
+
+        var certSerial = $"5404-B7A1-{Convert.ToHexString(RandomNumberGenerator.GetBytes(4))}";
+
         // Tạo chuỗi nội dung dữ liệu lâm sàng cần bảo vệ toàn vẹn
         var prescriptionSummary = string.Join(";", exam.PrescriptionDetails.Select(p => $"{p.MedicineName}:{p.Quantity}:{p.DosageInstruction}"));
         var rawDataToSign = $"{exam.ExaminationCode}|{exam.Patient?.PatientCode}|{exam.ICD10Code}|{exam.Subjective}|{exam.Assessment}|{exam.Plan}|{prescriptionSummary}|{exam.ExaminationDate:yyyy-MM-ddTHH:mm:ss}";
 
         // Tính mã băm SHA-256 toàn vẹn
-        using var sha256 = System.Security.Cryptography.SHA256.Create();
-        var hashBytes = sha256.ComputeHash(System.Text.Encoding.UTF8.GetBytes(rawDataToSign));
+        using var sha256 = SHA256.Create();
+        var hashBytes = sha256.ComputeHash(Encoding.UTF8.GetBytes(rawDataToSign));
         var hashHex = Convert.ToHexString(hashBytes).ToLowerInvariant();
 
         // Tạo chữ ký số điện tử mô phỏng SmartCA (Mã hóa Hash kết hợp Secret Key cấu hình)
-        var timestamp = DateTime.UtcNow;
-        var licenseNumber = !string.IsNullOrWhiteSpace(dto.DoctorLicenseNumber) ? dto.DoctorLicenseNumber.Trim() : "029831/BYT-CCHN";
-        var certSerial = !string.IsNullOrWhiteSpace(dto.CertificateSerial) ? dto.CertificateSerial.Trim() : $"5404-B7A1-{(timestamp.Ticks % 100000000):D8}";
-        
-        var signaturePayload = $"{hashHex}:{licenseNumber}:{certSerial}:{timestamp:O}";
+        var utcNow = DateTime.UtcNow;
+        var timestamp = new DateTime(utcNow.Year, utcNow.Month, utcNow.Day, utcNow.Hour, utcNow.Minute, utcNow.Second, DateTimeKind.Utc);
+        var signaturePayload = FormatSignaturePayload(hashHex, licenseNumber, certSerial, timestamp);
         var secretKey = ResolveSigningSecretKey();
-        using var hmac = new System.Security.Cryptography.HMACSHA256(System.Text.Encoding.UTF8.GetBytes(secretKey));
-        var signatureBytes = hmac.ComputeHash(System.Text.Encoding.UTF8.GetBytes(signaturePayload));
+        using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(secretKey));
+        var signatureBytes = hmac.ComputeHash(Encoding.UTF8.GetBytes(signaturePayload));
         var digitalSignature = $"BYT.SMARTCA.{Convert.ToBase64String(signatureBytes)}";
 
         // Cập nhật trạng thái ký số vào Entity
@@ -527,7 +714,9 @@ public class ExaminationService : IExaminationService
 
         await _context.SaveChangesAsync();
 
-        var signingDoctorName = !string.IsNullOrWhiteSpace(doctorName) ? doctorName : (exam.Doctor?.FullName ?? "Bác sĩ điều trị");
+        var signingDoctorName = !string.IsNullOrWhiteSpace(doctorName)
+            ? doctorName
+            : (staffProfile?.FullName ?? doctorUser?.FullName ?? "Bác sĩ điều trị");
 
         if (_fcmService != null && exam.Patient != null)
         {
@@ -618,7 +807,7 @@ public class ExaminationService : IExaminationService
             !string.IsNullOrWhiteSpace(exam.DoctorLicenseNumber) &&
             !string.IsNullOrWhiteSpace(exam.SignatureCertificateSerial))
         {
-            var signaturePayload = $"{currentHash}:{exam.DoctorLicenseNumber.Trim()}:{exam.SignatureCertificateSerial.Trim()}:{exam.SignedAt.Value:O}";
+            var signaturePayload = FormatSignaturePayload(currentHash, exam.DoctorLicenseNumber, exam.SignatureCertificateSerial, exam.SignedAt.Value);
             var secretKey = ResolveSigningSecretKey();
             using var hmac = new System.Security.Cryptography.HMACSHA256(System.Text.Encoding.UTF8.GetBytes(secretKey));
             var expectedBytes = hmac.ComputeHash(System.Text.Encoding.UTF8.GetBytes(signaturePayload));

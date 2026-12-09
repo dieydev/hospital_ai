@@ -1,0 +1,130 @@
+=== BROWSER UI E2E TEST REPORT (2026-12-08T12:18:34.632Z) ===
+Total: 22 | Summary: {"Đạt":21,"Không đạt":1} | ConsoleErrors: 0
+
+[Đạt] UI-AUTH-01 | Đăng nhập & Đăng xuất (UI) | Bỏ trống cả Tài khoản và Mật khẩu trên form Đăng nhập
+  Input:      Username="", Password="" | Trình duyệt http://localhost:3000/login
+  Expected:   Ant Design hiển thị 2 lỗi inline bắt buộc: "Vui lòng nhập tên đăng nhập hoặc số điện thoại!" và "Vui lòng nhập mật khẩu!"
+  Actual:     Hiển thị đầy đủ 2 thông báo validation và chặn gọi API
+  Screenshot: docs/test-evidence/screenshots/01_login_empty_both.png
+
+[Đạt] UI-AUTH-02 | Đăng nhập & Đăng xuất (UI) | Bỏ trống Tài khoản, có nhập Mật khẩu
+  Input:      Username="", Password=HospitalAI@2026!
+  Expected:   Hiển thị lỗi validation "Vui lòng nhập tên đăng nhập hoặc số điện thoại!", không chuyển trang
+  Actual:     Hiển thị đúng lỗi thiếu tài khoản và giữ nguyên trang /login
+
+[Đạt] UI-AUTH-03 | Đăng nhập & Đăng xuất (UI) | Nhập Tài khoản nhưng bỏ trống Mật khẩu
+  Input:      Username="admin", Password=""
+  Expected:   Hiển thị lỗi validation "Vui lòng nhập mật khẩu!", không chuyển trang
+  Actual:     Hiển thị đúng lỗi thiếu mật khẩu trên UI
+
+[Đạt] UI-AUTH-04 | Đăng nhập & Đăng xuất (UI) | Thử đăng nhập admin/admin trên giao diện Web
+  Input:      Username="admin", Password="admin"
+  Expected:   Form chặn mật khẩu không đạt chuẩn (< 6 ký tự) bằng thông báo "Mật khẩu phải có tối thiểu 6 ký tự!"
+  Actual:     UI chặn ngay ở client: "Mật khẩu phải có tối thiểu 6 ký tự!" (và API đã xác minh trả HTTP 400)
+  Screenshot: docs/test-evidence/screenshots/02_login_admin_admin_blocked.png
+
+[Đạt] UI-AUTH-05 | Đăng nhập & Đăng xuất (UI) | Nhập đúng tên tài khoản nhưng sai mật khẩu (qua Server API)
+  Input:      Username="cashier01", Password="WrongPass@123"
+  Expected:   Server trả HTTP 400 và UI hiển thị Alert/Modal lỗi "Tên đăng nhập hoặc mật khẩu không chính xác"
+  Actual:     URL giữ tại /login, hiển thị hộp thoại lỗi: "Tên đăng nhập hoặc mật khẩu không chính xác."
+  Screenshot: docs/test-evidence/screenshots/03_login_wrong_password.png
+
+[Đạt] UI-AUTH-06 | Đăng nhập & Đăng xuất (UI) | Nhập tài khoản không tồn tại trong hệ thống
+  Input:      Username="khongtontai_ui_999", Password="WrongPass@123"
+  Expected:   Server từ chối và UI hiển thị lỗi chung không tiết lộ thông tin tài khoản
+  Actual:     Hiển thị thông báo "Tên đăng nhập hoặc mật khẩu không chính xác.", không có Token
+
+[Đạt] UI-AUTH-07 | Đăng nhập & Đăng xuất (UI) | Đăng nhập thành công với vai trò Quản trị viên (admin)
+  Input:      Username="admin", Password="HospitalAI@2026!"
+  Expected:   Điều hướng vào /dashboard, lưu JWT hợp lệ và hiển thị menu đầy đủ phân hệ quản trị
+  Actual:     URL=http://localhost:3000/dashboard, Header hiển thị "Quản trị viên", Layout không tràn ngang
+  Screenshot: docs/test-evidence/screenshots/04_admin_dashboard.png
+
+[Đạt] UI-AUTH-08 | Đăng nhập & Đăng xuất (UI) | Đăng xuất hệ thống, xóa sạch khóa token/PHI (vitals_*) và truy cập lại trang bảo vệ
+  Input:      HoveredDropdown=true, ClickedLogout=true | URL thử lại=/reception
+  Expected:   Xóa sạch token & vitals_* trong localStorage; truy cập lại /reception bị chặn bằng trang 404/Login không lộ dữ liệu
+  Actual:     hasToken=false, hasVitalsLeak=false, URL=http://localhost:3000/reception, PageHas404=true
+  Screenshot: docs/test-evidence/screenshots/05_logout_protected_route.png
+
+[Đạt] UI-PUB-01 | Cổng Bệnh nhân & Đặt lịch (UI) | Bệnh nhân đăng nhập điều hướng /booking, chặn truy cập /reception & kiểm tra bố cục không tràn
+  Input:      Account: patient01 | Routes: /, /booking, /reception
+  Expected:   Điều hướng về /booking; thử vào /reception bị chặn 404; không tràn ngang và ElderlyModeWidget thu gọn ở góc
+  Actual:     Redirect=http://localhost:3000/booking, Blocked404=true, OverflowX=false, ElderlyBtnWidth=0px
+  Screenshot: docs/test-evidence/screenshots/07_patient_booking_layout.png
+
+[Đạt] UI-PUB-02 | Tiếp nhận, Hàng chờ & Sàng lọc (UI) | Màn hình Kiosk tự phục vụ (/kiosk) tải đúng giao diện và các tab chức năng
+  Input:      Route: http://localhost:3000/kiosk
+  Expected:   Giao diện Kiosk hiển thị đầy đủ thông tin hướng dẫn & không lỗi crash
+  Actual:     Rendered=true, Snippet="D-MEDICAL SMART KIOSK Kiosk Sảnh A - Tiếp Nhận & Khám Bệnh • ● Kết nối SQL Server & SignalR Sảnh A - Tầng Trệt (KIOSK-SANH-A-01) Loa: Bật Ch"
+  Screenshot: docs/test-evidence/screenshots/08_kiosk_screen.png
+
+[Đạt] UI-REC-01 | Tiếp nhận, Hàng chờ & Sàng lọc (UI) | Tiếp nhận (receptionist): mở khóa Cấp số & Thu phí ban đầu, KHÓA nút Sàng lọc & Thu CLS/Thuốc
+  Input:      Account: receptionist | Routes: /reception, /billing
+  Expected:   Nút "Đăng ký & Cấp số mới" mở; mọi nút "Sàng lọc" bị khóa; tại /billing chỉ thu Registration, khóa các loại hóa đơn còn lại
+  Actual:     URL=http://localhost:3000/reception, TriageBtns=7, AnyTriageEnabled=false, IssueEnabled=true, DisabledBtnsOnBilling=true
+  Screenshot: docs/test-evidence/screenshots/09_receptionist_locked_triage.png
+
+[Đạt] UI-TRI-01 | Tiếp nhận, Hàng chờ & Sàng lọc (UI) | Nhân viên Sàng lọc (triage01): mặc định Tab 2 Bàn Sàng lọc, mở modal đo sinh hiệu & khóa Cấp số/Gọi loa
+  Input:      Account: triage01 | Route: /reception (Tab 2)
+  Expected:   Mặc định Tab Bàn Sàng lọc; nút Cấp số & Gọi loa bị khóa; bấm icon Trái tim mở form Đo sinh hiệu & Phân khoa
+  Actual:     URL=http://localhost:3000/reception, HeartBtns=7, IssueLocked=true, CallLocked=true, OpenedTriageModal=true
+  Screenshot: docs/test-evidence/screenshots/11_triage_workbench.png
+
+[Đạt] UI-DOC-01 | Khám bệnh SOAP, CLS & Ký số EMR (UI) | Bác sĩ (dr.dung): truy cập /examinations & kiểm tra nút "Liên Thông ERX" báo lỗi thật (không giả thành công)
+  Input:      Account: dr.dung | Route: /examinations
+  Expected:   Nếu bấm "Liên Thông ERX" phải hiển thị thông báo lỗi thật (404 từ Gateway), tuyệt đối không báo "Liên thông thành công"
+  Actual:     URL=http://localhost:3000/examinations, ClickedERX=true, ShownRealError=true
+  Screenshot: docs/test-evidence/screenshots/12_doctor_examinations_erx_error.png
+
+[Đạt] UI-DOC-02 | Khám bệnh SOAP, CLS & Ký số EMR (UI) | Bác sĩ (dr.dung) mở /emr, xem bản in A4 & mở hộp thoại xác thực PIN/OTP SmartCA
+  Input:      Account: dr.dung | Route: /emr
+  Expected:   Hiển thị đầy đủ EMR, bản in A4 và modal yêu cầu nhập mã PIN/OTP SmartCA (không cho ký mù không mật khẩu)
+  Actual:     HasEmrContent=true, OpenedA4=true, OpenedPinModal=true
+  Screenshot: docs/test-evidence/screenshots/13_doctor_emr_view.png
+
+[Đạt] UI-NUR-01 | Khám bệnh SOAP, CLS & Ký số EMR (UI) | Nhân viên Y tế (nurse01) bị khóa nút Tạo Phiếu Khám SOAP & Kê đơn tại /examinations
+  Input:      Account: nurse01 | Route: /examinations
+  Expected:   Hiển thị cảnh báo phân quyền Nurse và nút "Tạo Phiếu Khám SOAP Mới" ở trạng thái disabled
+  Actual:     SoapBtnFound=true, SoapDisabled=true, HasBanner=true
+  Screenshot: docs/test-evidence/screenshots/14_nurse_locked_soap.png
+
+[Đạt] UI-PHA-01 | Nhà thuốc & Cấp phát đơn (UI) | Dược sĩ (pharmacy01): tự động vào /pharmacy, xem danh sách đơn thuốc & tồn kho bệnh viện
+  Input:      Account: pharmacy01 | Route: /pharmacy
+  Expected:   Điều hướng về /pharmacy, hiển thị danh sách toa thuốc thực tế từ SQL Server & tồn kho từng lô
+  Actual:     URL=http://localhost:3000/pharmacy, HasPharmacyData=true
+  Screenshot: docs/test-evidence/screenshots/15_pharmacy_dispense_ui.png
+
+[Đạt] UI-CAS-01 | Viện phí & Thanh toán (UI) | Thu ngân (cashier01): xem hóa đơn, mở QR SePay VietQR, tab Giám định BHYT 79a-HD & Nhật ký Webhook SePay
+  Input:      Account: cashier01 | Route: /billing
+  Expected:   Hiển thị đầy đủ 3 tab nghiệp vụ, bảng nhật ký Webhook SePay và modal VietQR Sacombank + nút đối soát
+  Actual:     URL=http://localhost:3000/billing, HasBHYT79a=true, HasSepayTab=true, OpenedQrModal=true
+  Screenshot: docs/test-evidence/screenshots/17_cashier_billing_vietqr.png
+
+[Đạt] UI-ADM-01 | Quản trị & Phân quyền RBAC (UI) | Admin truy cập /billing ở chế độ Chỉ xem (khóa nút Thu tiền mặt & Đối soát)
+  Input:      Account: admin | Route: /billing
+  Expected:   Mọi nút thu tiền & đối soát giao dịch của Admin bị khóa (disabled) theo phân tách nhiệm vụ
+  Actual:     PaymentBtnsFound=4, AllDisabled=true
+
+[Đạt] UI-ADM-02 | Quản lý Tài khoản & Phân quyền (UI) | Admin xem danh sách tài khoản trên màn hình /accounts
+  Input:      Account: admin | Route: /accounts
+  Expected:   Hiển thị danh sách tài khoản nhân sự & nút thao tác Khóa/Đặt lại mật khẩu
+  Actual:     RenderedTable=true
+  Screenshot: docs/test-evidence/screenshots/18_admin_accounts.png
+
+[Không đạt] UI-ADM-03 | Quản trị Danh mục Hệ thống (UI) | Admin thêm mới danh mục trên /catalogs và tải lại trang (F5) kiểm tra lưu trữ CSDL
+  Input:      Item="Khoa Thu Nghiem UAT Reload" (Mã K99, Vị trí Tầng 9 UAT) | Route: /catalogs
+  Expected:   Dữ liệu thêm mới phải được lưu vào CSDL và vẫn còn hiển thị sau khi tải lại trang (F5)
+  Actual:     ClickedAdd=true, BeforeReloadVisible=true, AfterReloadVisible=false [BUG: CatalogsPage chỉ cập nhật React state cục bộ, mất toàn bộ khi reload F5]
+  Screenshot: docs/test-evidence/screenshots/19_admin_catalogs_not_persisted.png
+
+[Đạt] UI-ADM-04 | Trợ lý AI & Nhật ký kiểm toán (UI) | Admin mở màn hình /audit-logs xem cả Nhật ký SQL Server lẫn Nhật ký AI Prompts (MongoDB)
+  Input:      Account: admin | Route: /audit-logs
+  Expected:   Cả 2 tab hiển thị đầy đủ dữ liệu thật phát sinh trong phiên kiểm thử
+  Actual:     HasSqlLogs=true, HasMongoAILogs=true
+  Screenshot: docs/test-evidence/screenshots/20_admin_audit_logs.png
+
+[Đạt] UI-ADM-05 | Thống kê & Báo cáo BI (UI) | Admin mở màn hình /reports kiểm tra thống kê biểu đồ tổng hợp
+  Input:      Account: admin | Route: /reports
+  Expected:   Trang /reports hiển thị đầy đủ số liệu thống kê doanh thu, lượt khám, phân bố khoa phòng không lỗi JS
+  Actual:     RenderedReports=true
+  Screenshot: docs/test-evidence/screenshots/21_admin_reports.png

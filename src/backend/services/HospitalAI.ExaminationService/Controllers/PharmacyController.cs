@@ -320,6 +320,20 @@ namespace HospitalAI.ExaminationService.Controllers
                 return NotFound(new { message = $"Không tìm thấy đơn thuốc với mã {id}." });
             }
 
+            if (System.Security.Claims.ClaimTypes.NameIdentifier != null &&
+                Guid.TryParse(User.FindFirstValue(System.Security.Claims.ClaimTypes.NameIdentifier), out var callerDocId) &&
+                callerDocId != Guid.Empty &&
+                exam.DoctorId != callerDocId)
+            {
+                var isLinkedStaff = await _dbContext.StaffProfiles
+                    .AsNoTracking()
+                    .AnyAsync(s => s.Id == exam.DoctorId && s.UserId == callerDocId);
+                if (!isLinkedStaff)
+                {
+                    return Forbid();
+                }
+            }
+
             if (exam.PrescriptionDispenseStatus == "Đã cấp phát")
             {
                 return BadRequest(new { message = "Đơn thuốc đã được Nhà thuốc cấp phát và xuất kho, không thể hủy!" });

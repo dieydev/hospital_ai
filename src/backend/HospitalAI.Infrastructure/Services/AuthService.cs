@@ -22,7 +22,36 @@ public class AuthService : IAuthService
     private readonly IConfiguration _configuration;
 
     private sealed record OtpEntry(string Code, DateTime ExpiresAt, int FailedAttempts, DateTime SentAt);
+    private sealed record LoginAttemptEntry(int FailedCount, DateTime? LockedUntilUtc);
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, OtpEntry> _otpStore = new();
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, LoginAttemptEntry> _loginAttemptStore = new();
+    private static readonly HashSet<string> AllowedSystemRoles = new(StringComparer.Ordinal)
+    {
+        "Admin", "Doctor", "Receptionist", "Triage", "Pharmacy", "Nurse", "Cashier", "Patient"
+    };
+
+    private static void IncrementTokenVersion(User user)
+    {
+        user.TokenVersion = user.TokenVersion >= int.MaxValue - 1 ? 1 : user.TokenVersion + 1;
+    }
+
+    private static void ClearLoginFailures(User? user, string? rawLogin = null)
+    {
+        if (!string.IsNullOrWhiteSpace(rawLogin))
+        {
+            _loginAttemptStore.TryRemove(rawLogin.Trim().ToLowerInvariant(), out _);
+        }
+        if (user != null)
+        {
+            _loginAttemptStore.TryRemove($"uid:{user.Id:N}", out _);
+            if (!string.IsNullOrWhiteSpace(user.Username))
+                _loginAttemptStore.TryRemove(user.Username.Trim().ToLowerInvariant(), out _);
+            if (!string.IsNullOrWhiteSpace(user.Email))
+                _loginAttemptStore.TryRemove(user.Email.Trim().ToLowerInvariant(), out _);
+            if (!string.IsNullOrWhiteSpace(user.PhoneNumber))
+                _loginAttemptStore.TryRemove(user.PhoneNumber.Trim().ToLowerInvariant(), out _);
+        }
+    }
 
     public AuthService(HospitalDbContext context, IPasswordHasher passwordHasher, IJwtTokenGenerator tokenGenerator, IConfiguration configuration)
     {
@@ -77,6 +106,17 @@ public class AuthService : IAuthService
     public async Task<AuthResponseDto> LoginAsync(LoginRequestDto request)
     {
         var rawLogin = (request.Username ?? string.Empty).Trim();
+        var loginKey = rawLogin.ToLowerInvariant();
+        var now = DateTime.UtcNow;
+
+        if (!string.IsNullOrEmpty(loginKey) &&
+            _loginAttemptStore.TryGetValue(loginKey, out var nameLock) &&
+            nameLock.LockedUntilUtc.HasValue &&
+            nameLock.LockedUntilUtc.Value > now)
+        {
+            throw new Exception("Tài khoản tạm thời bị khóa đăng nhập 5 phút do nhập sai mật khẩu quá 5 lần liên tiếp.");
+        }
+
         var (localPhone, intlPhone) = GetPhoneVariants(rawLogin);
 
         var user = await _context.Users
@@ -87,12 +127,44 @@ public class AuthService : IAuthService
                 u.Email.ToLower() == rawLogin.ToLower() ||
                 (!string.IsNullOrEmpty(localPhone) && (u.PhoneNumber == localPhone || u.PhoneNumber == intlPhone)));
 
+        var uidKey = user != null ? $"uid:{user.Id:N}" : null;
+        if (uidKey != null &&
+            _loginAttemptStore.TryGetValue(uidKey, out var userLock) &&
+            userLock.LockedUntilUtc.HasValue &&
+            userLock.LockedUntilUtc.Value > now)
+        {
+            throw new Exception("Tài khoản tạm thời bị khóa đăng nhập 5 phút do nhập sai mật khẩu quá 5 lần liên tiếp.");
+        }
+
         var isPasswordValid = user != null &&
             !string.IsNullOrWhiteSpace(request.Password) &&
             _passwordHasher.VerifyPassword(request.Password, user.PasswordHash);
 
         if (user == null || !isPasswordValid)
         {
+            static int RecordFail(string k, DateTime utcNow)
+            {
+                var updated = _loginAttemptStore.AddOrUpdate(
+                    k,
+                    _ => new LoginAttemptEntry(1, null),
+                    (_, prev) =>
+                    {
+                        var count = prev.LockedUntilUtc.HasValue && prev.LockedUntilUtc.Value <= utcNow ? 1 : prev.FailedCount + 1;
+                        return count >= 5
+                            ? new LoginAttemptEntry(count, utcNow.AddMinutes(5))
+                            : new LoginAttemptEntry(count, null);
+                    });
+                return updated.FailedCount;
+            }
+
+            int fails = 0;
+            if (!string.IsNullOrEmpty(loginKey)) fails = Math.Max(fails, RecordFail(loginKey, now));
+            if (uidKey != null) fails = Math.Max(fails, RecordFail(uidKey, now));
+
+            if (fails >= 5)
+            {
+                throw new Exception("Bạn đã nhập sai mật khẩu 5 lần liên tiếp. Tài khoản tạm khóa đăng nhập trong 5 phút để bảo vệ an toàn.");
+            }
             throw new Exception("Tên đăng nhập hoặc mật khẩu không chính xác.");
         }
 
@@ -100,6 +172,8 @@ public class AuthService : IAuthService
         {
             throw new Exception("Tài khoản của bạn đã bị khóa.");
         }
+
+        ClearLoginFailures(user, rawLogin);
 
         var roles = user.UserRoles.Select(ur => ur.Role!.Name).ToList();
         var (token, expiresAt) = _tokenGenerator.GenerateToken(user, roles);
@@ -584,6 +658,8 @@ public class AuthService : IAuthService
             throw new Exception("Không tìm thấy tài khoản với số điện thoại này.");
 
         user.PasswordHash = _passwordHasher.HashPassword(request.NewPassword);
+        IncrementTokenVersion(user);
+        ClearLoginFailures(user);
         await _context.SaveChangesAsync();
 
         Console.WriteLine($"[RESET-PWD] SĐT: {localPhone} đã đặt lại mật khẩu thành công.");
@@ -888,6 +964,7 @@ public class AuthService : IAuthService
         }
 
         user.PasswordHash = _passwordHasher.HashPassword(request.NewPassword);
+        IncrementTokenVersion(user);
         _context.Users.Update(user);
         await _context.SaveChangesAsync();
         return true;
@@ -1396,7 +1473,11 @@ public class AuthService : IAuthService
         var rawPassword = !string.IsNullOrWhiteSpace(payload.Password) ? payload.Password : "HospitalAI@2026";
         ValidatePasswordStrong(rawPassword);
 
-        var roleName = string.IsNullOrWhiteSpace(payload.Role) ? "Doctor" : payload.Role;
+        var roleName = string.IsNullOrWhiteSpace(payload.Role) ? "Doctor" : payload.Role.Trim();
+        if (!AllowedSystemRoles.Contains(roleName))
+        {
+            throw new Exception($"Vai trò '{roleName}' không nằm trong danh sách phân quyền hợp lệ của hệ thống.");
+        }
         var role = await _context.Roles.FirstOrDefaultAsync(r => r.Name == roleName);
         if (role == null)
         {
@@ -1478,6 +1559,8 @@ public class AuthService : IAuthService
         var user = await _context.Users.FindAsync(userId);
         if (user == null) throw new Exception("Không tìm thấy tài khoản người dùng.");
         user.IsActive = !user.IsActive;
+        IncrementTokenVersion(user);
+        ClearLoginFailures(user);
         await _context.SaveChangesAsync();
         return user.IsActive;
     }
@@ -1488,6 +1571,18 @@ public class AuthService : IAuthService
         var user = await _context.Users.FindAsync(userId);
         if (user == null) throw new Exception("Không tìm thấy tài khoản người dùng.");
         user.PasswordHash = _passwordHasher.HashPassword(newPassword);
+        IncrementTokenVersion(user);
+        ClearLoginFailures(user);
+        await _context.SaveChangesAsync();
+        return true;
+    }
+
+    public async Task<bool> LogoutAsync(Guid userId)
+    {
+        if (userId == Guid.Empty) return false;
+        var user = await _context.Users.FindAsync(userId);
+        if (user == null) return false;
+        IncrementTokenVersion(user);
         await _context.SaveChangesAsync();
         return true;
     }

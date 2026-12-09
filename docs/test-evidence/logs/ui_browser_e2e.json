@@ -1,0 +1,253 @@
+{
+  "executedAt": "2026-12-08T12:18:34.632Z",
+  "summary": {
+    "Đạt": 21,
+    "Không đạt": 1
+  },
+  "total": 22,
+  "consoleErrors": [],
+  "cases": [
+    {
+      "code": "UI-AUTH-01",
+      "module": "Đăng nhập & Đăng xuất (UI)",
+      "scenario": "Bỏ trống cả Tài khoản và Mật khẩu trên form Đăng nhập",
+      "input": "Username=\"\", Password=\"\" | Trình duyệt http://localhost:3000/login",
+      "steps": "1) Truy cập /login -> 2) Không nhập cả 2 ô -> 3) Bấm \"Đăng Nhập Vào Hệ Thống\"",
+      "expected": "Ant Design hiển thị 2 lỗi inline bắt buộc: \"Vui lòng nhập tên đăng nhập hoặc số điện thoại!\" và \"Vui lòng nhập mật khẩu!\"",
+      "actual": "Hiển thị đầy đủ 2 thông báo validation và chặn gọi API",
+      "status": "Đạt",
+      "screenshot": "docs/test-evidence/screenshots/01_login_empty_both.png"
+    },
+    {
+      "code": "UI-AUTH-02",
+      "module": "Đăng nhập & Đăng xuất (UI)",
+      "scenario": "Bỏ trống Tài khoản, có nhập Mật khẩu",
+      "input": "Username=\"\", Password=HospitalAI@2026!",
+      "steps": "1) Bỏ trống ô Tài khoản, nhập Mật khẩu hợp lệ -> 2) Bấm Đăng nhập",
+      "expected": "Hiển thị lỗi validation \"Vui lòng nhập tên đăng nhập hoặc số điện thoại!\", không chuyển trang",
+      "actual": "Hiển thị đúng lỗi thiếu tài khoản và giữ nguyên trang /login",
+      "status": "Đạt",
+      "screenshot": ""
+    },
+    {
+      "code": "UI-AUTH-03",
+      "module": "Đăng nhập & Đăng xuất (UI)",
+      "scenario": "Nhập Tài khoản nhưng bỏ trống Mật khẩu",
+      "input": "Username=\"admin\", Password=\"\"",
+      "steps": "1) Nhập \"admin\" vào ô Tài khoản, để trống Mật khẩu -> 2) Bấm Đăng nhập",
+      "expected": "Hiển thị lỗi validation \"Vui lòng nhập mật khẩu!\", không chuyển trang",
+      "actual": "Hiển thị đúng lỗi thiếu mật khẩu trên UI",
+      "status": "Đạt",
+      "screenshot": ""
+    },
+    {
+      "code": "UI-AUTH-04",
+      "module": "Đăng nhập & Đăng xuất (UI)",
+      "scenario": "Thử đăng nhập admin/admin trên giao diện Web",
+      "input": "Username=\"admin\", Password=\"admin\"",
+      "steps": "1) Nhập \"admin\" / \"admin\" -> 2) Bấm Đăng nhập",
+      "expected": "Form chặn mật khẩu không đạt chuẩn (< 6 ký tự) bằng thông báo \"Mật khẩu phải có tối thiểu 6 ký tự!\"",
+      "actual": "UI chặn ngay ở client: \"Mật khẩu phải có tối thiểu 6 ký tự!\" (và API đã xác minh trả HTTP 400)",
+      "status": "Đạt",
+      "screenshot": "docs/test-evidence/screenshots/02_login_admin_admin_blocked.png"
+    },
+    {
+      "code": "UI-AUTH-05",
+      "module": "Đăng nhập & Đăng xuất (UI)",
+      "scenario": "Nhập đúng tên tài khoản nhưng sai mật khẩu (qua Server API)",
+      "input": "Username=\"cashier01\", Password=\"WrongPass@123\"",
+      "steps": "1) Nhập cashier01 / WrongPass@123 -> 2) Bấm Đăng nhập -> 3) Chờ phản hồi Server",
+      "expected": "Server trả HTTP 400 và UI hiển thị Alert/Modal lỗi \"Tên đăng nhập hoặc mật khẩu không chính xác\"",
+      "actual": "URL giữ tại /login, hiển thị hộp thoại lỗi: \"Tên đăng nhập hoặc mật khẩu không chính xác.\"",
+      "status": "Đạt",
+      "screenshot": "docs/test-evidence/screenshots/03_login_wrong_password.png"
+    },
+    {
+      "code": "UI-AUTH-06",
+      "module": "Đăng nhập & Đăng xuất (UI)",
+      "scenario": "Nhập tài khoản không tồn tại trong hệ thống",
+      "input": "Username=\"khongtontai_ui_999\", Password=\"WrongPass@123\"",
+      "steps": "1) Nhập username chưa từng tạo -> 2) Bấm Đăng nhập",
+      "expected": "Server từ chối và UI hiển thị lỗi chung không tiết lộ thông tin tài khoản",
+      "actual": "Hiển thị thông báo \"Tên đăng nhập hoặc mật khẩu không chính xác.\", không có Token",
+      "status": "Đạt",
+      "screenshot": ""
+    },
+    {
+      "code": "UI-AUTH-07",
+      "module": "Đăng nhập & Đăng xuất (UI)",
+      "scenario": "Đăng nhập thành công với vai trò Quản trị viên (admin)",
+      "input": "Username=\"admin\", Password=\"HospitalAI@2026!\"",
+      "steps": "1) Nhập tài khoản admin hợp lệ -> 2) Bấm Đăng nhập -> 3) Quan sát điều hướng & Sidebar",
+      "expected": "Điều hướng vào /dashboard, lưu JWT hợp lệ và hiển thị menu đầy đủ phân hệ quản trị",
+      "actual": "URL=http://localhost:3000/dashboard, Header hiển thị \"Quản trị viên\", Layout không tràn ngang",
+      "status": "Đạt",
+      "screenshot": "docs/test-evidence/screenshots/04_admin_dashboard.png"
+    },
+    {
+      "code": "UI-AUTH-08",
+      "module": "Đăng nhập & Đăng xuất (UI)",
+      "scenario": "Đăng xuất hệ thống, xóa sạch khóa token/PHI (vitals_*) và truy cập lại trang bảo vệ",
+      "input": "HoveredDropdown=true, ClickedLogout=true | URL thử lại=/reception",
+      "steps": "1) Di chuột vào menu tài khoản góc trên -> Bấm \"Đăng xuất hệ thống\" -> 2) Kiểm tra localStorage -> 3) Mở trực tiếp http://localhost:3000/reception",
+      "expected": "Xóa sạch token & vitals_* trong localStorage; truy cập lại /reception bị chặn bằng trang 404/Login không lộ dữ liệu",
+      "actual": "hasToken=false, hasVitalsLeak=false, URL=http://localhost:3000/reception, PageHas404=true",
+      "status": "Đạt",
+      "screenshot": "docs/test-evidence/screenshots/05_logout_protected_route.png"
+    },
+    {
+      "code": "UI-PUB-01",
+      "module": "Cổng Bệnh nhân & Đặt lịch (UI)",
+      "scenario": "Bệnh nhân đăng nhập điều hướng /booking, chặn truy cập /reception & kiểm tra bố cục không tràn",
+      "input": "Account: patient01 | Routes: /, /booking, /reception",
+      "steps": "1) Đăng nhập patient01 -> 2) Thử vào /reception -> 3) Quay lại /booking kiểm tra scrollWidth & widget góc",
+      "expected": "Điều hướng về /booking; thử vào /reception bị chặn 404; không tràn ngang và ElderlyModeWidget thu gọn ở góc",
+      "actual": "Redirect=http://localhost:3000/booking, Blocked404=true, OverflowX=false, ElderlyBtnWidth=0px",
+      "status": "Đạt",
+      "screenshot": "docs/test-evidence/screenshots/07_patient_booking_layout.png"
+    },
+    {
+      "code": "UI-PUB-02",
+      "module": "Tiếp nhận, Hàng chờ & Sàng lọc (UI)",
+      "scenario": "Màn hình Kiosk tự phục vụ (/kiosk) tải đúng giao diện và các tab chức năng",
+      "input": "Route: http://localhost:3000/kiosk",
+      "steps": "1) Mở /kiosk -> 2) Kiểm tra giao diện Check-in QR, Cấp số Walk-in và Bảng gọi số",
+      "expected": "Giao diện Kiosk hiển thị đầy đủ thông tin hướng dẫn & không lỗi crash",
+      "actual": "Rendered=true, Snippet=\"D-MEDICAL SMART KIOSK Kiosk Sảnh A - Tiếp Nhận & Khám Bệnh • ● Kết nối SQL Server & SignalR Sảnh A - Tầng Trệt (KIOSK-SANH-A-01) Loa: Bật Ch\"",
+      "status": "Đạt",
+      "screenshot": "docs/test-evidence/screenshots/08_kiosk_screen.png"
+    },
+    {
+      "code": "UI-REC-01",
+      "module": "Tiếp nhận, Hàng chờ & Sàng lọc (UI)",
+      "scenario": "Tiếp nhận (receptionist): mở khóa Cấp số & Thu phí ban đầu, KHÓA nút Sàng lọc & Thu CLS/Thuốc",
+      "input": "Account: receptionist | Routes: /reception, /billing",
+      "steps": "1) Đăng nhập receptionist -> 2) Kiểm tra trạng thái disabled nút \"Sàng lọc\" -> 3) Mở /billing kiểm tra khóa CLS/Thuốc",
+      "expected": "Nút \"Đăng ký & Cấp số mới\" mở; mọi nút \"Sàng lọc\" bị khóa; tại /billing chỉ thu Registration, khóa các loại hóa đơn còn lại",
+      "actual": "URL=http://localhost:3000/reception, TriageBtns=7, AnyTriageEnabled=false, IssueEnabled=true, DisabledBtnsOnBilling=true",
+      "status": "Đạt",
+      "screenshot": "docs/test-evidence/screenshots/09_receptionist_locked_triage.png"
+    },
+    {
+      "code": "UI-TRI-01",
+      "module": "Tiếp nhận, Hàng chờ & Sàng lọc (UI)",
+      "scenario": "Nhân viên Sàng lọc (triage01): mặc định Tab 2 Bàn Sàng lọc, mở modal đo sinh hiệu & khóa Cấp số/Gọi loa",
+      "input": "Account: triage01 | Route: /reception (Tab 2)",
+      "steps": "1) Đăng nhập triage01 -> 2) Kiểm tra khóa nút Cấp số & Gọi loa -> 3) Bấm nút Sàng lọc (icon Trái tim) mở modal sinh hiệu",
+      "expected": "Mặc định Tab Bàn Sàng lọc; nút Cấp số & Gọi loa bị khóa; bấm icon Trái tim mở form Đo sinh hiệu & Phân khoa",
+      "actual": "URL=http://localhost:3000/reception, HeartBtns=7, IssueLocked=true, CallLocked=true, OpenedTriageModal=true",
+      "status": "Đạt",
+      "screenshot": "docs/test-evidence/screenshots/11_triage_workbench.png"
+    },
+    {
+      "code": "UI-DOC-01",
+      "module": "Khám bệnh SOAP, CLS & Ký số EMR (UI)",
+      "scenario": "Bác sĩ (dr.dung): truy cập /examinations & kiểm tra nút \"Liên Thông ERX\" báo lỗi thật (không giả thành công)",
+      "input": "Account: dr.dung | Route: /examinations",
+      "steps": "1) Đăng nhập dr.dung -> 2) Mở /examinations -> 3) Bấm nút \"Liên Thông ERX\" nếu có đơn chờ",
+      "expected": "Nếu bấm \"Liên Thông ERX\" phải hiển thị thông báo lỗi thật (404 từ Gateway), tuyệt đối không báo \"Liên thông thành công\"",
+      "actual": "URL=http://localhost:3000/examinations, ClickedERX=true, ShownRealError=true",
+      "status": "Đạt",
+      "screenshot": "docs/test-evidence/screenshots/12_doctor_examinations_erx_error.png"
+    },
+    {
+      "code": "UI-DOC-02",
+      "module": "Khám bệnh SOAP, CLS & Ký số EMR (UI)",
+      "scenario": "Bác sĩ (dr.dung) mở /emr, xem bản in A4 & mở hộp thoại xác thực PIN/OTP SmartCA",
+      "input": "Account: dr.dung | Route: /emr",
+      "steps": "1) Chuyển tới /emr -> 2) Mở \"Xem & In Bệnh Án A4\" -> 3) Bấm \"Ký Số Bệnh Án (SmartCA)\" kiểm tra form nhập PIN/OTP",
+      "expected": "Hiển thị đầy đủ EMR, bản in A4 và modal yêu cầu nhập mã PIN/OTP SmartCA (không cho ký mù không mật khẩu)",
+      "actual": "HasEmrContent=true, OpenedA4=true, OpenedPinModal=true",
+      "status": "Đạt",
+      "screenshot": "docs/test-evidence/screenshots/13_doctor_emr_view.png"
+    },
+    {
+      "code": "UI-NUR-01",
+      "module": "Khám bệnh SOAP, CLS & Ký số EMR (UI)",
+      "scenario": "Nhân viên Y tế (nurse01) bị khóa nút Tạo Phiếu Khám SOAP & Kê đơn tại /examinations",
+      "input": "Account: nurse01 | Route: /examinations",
+      "steps": "1) Đăng nhập nurse01 -> 2) Mở /examinations -> 3) Kiểm tra banner thông báo quyền và trạng thái disabled của nút SOAP",
+      "expected": "Hiển thị cảnh báo phân quyền Nurse và nút \"Tạo Phiếu Khám SOAP Mới\" ở trạng thái disabled",
+      "actual": "SoapBtnFound=true, SoapDisabled=true, HasBanner=true",
+      "status": "Đạt",
+      "screenshot": "docs/test-evidence/screenshots/14_nurse_locked_soap.png"
+    },
+    {
+      "code": "UI-PHA-01",
+      "module": "Nhà thuốc & Cấp phát đơn (UI)",
+      "scenario": "Dược sĩ (pharmacy01): tự động vào /pharmacy, xem danh sách đơn thuốc & tồn kho bệnh viện",
+      "input": "Account: pharmacy01 | Route: /pharmacy",
+      "steps": "1) Đăng nhập pharmacy01 -> 2) Kiểm tra tự động điều hướng /pharmacy & bảng đơn thuốc / tồn kho",
+      "expected": "Điều hướng về /pharmacy, hiển thị danh sách toa thuốc thực tế từ SQL Server & tồn kho từng lô",
+      "actual": "URL=http://localhost:3000/pharmacy, HasPharmacyData=true",
+      "status": "Đạt",
+      "screenshot": "docs/test-evidence/screenshots/15_pharmacy_dispense_ui.png"
+    },
+    {
+      "code": "UI-CAS-01",
+      "module": "Viện phí & Thanh toán (UI)",
+      "scenario": "Thu ngân (cashier01): xem hóa đơn, mở QR SePay VietQR, tab Giám định BHYT 79a-HD & Nhật ký Webhook SePay",
+      "input": "Account: cashier01 | Route: /billing",
+      "steps": "1) Đăng nhập cashier01 -> 2) Mở tab BHYT 79a-HD -> 3) Mở tab Nhật ký SePay -> 4) Bấm mở modal \"QR SePay / Đối soát\"",
+      "expected": "Hiển thị đầy đủ 3 tab nghiệp vụ, bảng nhật ký Webhook SePay và modal VietQR Sacombank + nút đối soát",
+      "actual": "URL=http://localhost:3000/billing, HasBHYT79a=true, HasSepayTab=true, OpenedQrModal=true",
+      "status": "Đạt",
+      "screenshot": "docs/test-evidence/screenshots/17_cashier_billing_vietqr.png"
+    },
+    {
+      "code": "UI-ADM-01",
+      "module": "Quản trị & Phân quyền RBAC (UI)",
+      "scenario": "Admin truy cập /billing ở chế độ Chỉ xem (khóa nút Thu tiền mặt & Đối soát)",
+      "input": "Account: admin | Route: /billing",
+      "steps": "1) Đăng nhập admin -> 2) Mở /billing -> 3) Kiểm tra trạng thái disabled các nút thu tiền",
+      "expected": "Mọi nút thu tiền & đối soát giao dịch của Admin bị khóa (disabled) theo phân tách nhiệm vụ",
+      "actual": "PaymentBtnsFound=4, AllDisabled=true",
+      "status": "Đạt",
+      "screenshot": ""
+    },
+    {
+      "code": "UI-ADM-02",
+      "module": "Quản lý Tài khoản & Phân quyền (UI)",
+      "scenario": "Admin xem danh sách tài khoản trên màn hình /accounts",
+      "input": "Account: admin | Route: /accounts",
+      "steps": "1) Mở /accounts -> 2) Quan sát bảng tài khoản đồng bộ từ IdentityService",
+      "expected": "Hiển thị danh sách tài khoản nhân sự & nút thao tác Khóa/Đặt lại mật khẩu",
+      "actual": "RenderedTable=true",
+      "status": "Đạt",
+      "screenshot": "docs/test-evidence/screenshots/18_admin_accounts.png"
+    },
+    {
+      "code": "UI-ADM-03",
+      "module": "Quản trị Danh mục Hệ thống (UI)",
+      "scenario": "Admin thêm mới danh mục trên /catalogs và tải lại trang (F5) kiểm tra lưu trữ CSDL",
+      "input": "Item=\"Khoa Thu Nghiem UAT Reload\" (Mã K99, Vị trí Tầng 9 UAT) | Route: /catalogs",
+      "steps": "1) Mở /catalogs -> 2) Bấm \"+ Thêm Khoa / Phòng mới\", nhập đủ Tên + Mã K99 + Vị trí -> Lưu -> 3) Kiểm tra hiển thị trên bảng -> 4) Bấm F5 (reload)",
+      "expected": "Dữ liệu thêm mới phải được lưu vào CSDL và vẫn còn hiển thị sau khi tải lại trang (F5)",
+      "actual": "ClickedAdd=true, BeforeReloadVisible=true, AfterReloadVisible=false [BUG: CatalogsPage chỉ cập nhật React state cục bộ, mất toàn bộ khi reload F5]",
+      "status": "Không đạt",
+      "screenshot": "docs/test-evidence/screenshots/19_admin_catalogs_not_persisted.png"
+    },
+    {
+      "code": "UI-ADM-04",
+      "module": "Trợ lý AI & Nhật ký kiểm toán (UI)",
+      "scenario": "Admin mở màn hình /audit-logs xem cả Nhật ký SQL Server lẫn Nhật ký AI Prompts (MongoDB)",
+      "input": "Account: admin | Route: /audit-logs",
+      "steps": "1) Mở /audit-logs -> 2) Kiểm tra tab SQL Server -> 3) Chuyển sang tab \"Nhật ký AI & Prompts (MongoDB NoSQL)\"",
+      "expected": "Cả 2 tab hiển thị đầy đủ dữ liệu thật phát sinh trong phiên kiểm thử",
+      "actual": "HasSqlLogs=true, HasMongoAILogs=true",
+      "status": "Đạt",
+      "screenshot": "docs/test-evidence/screenshots/20_admin_audit_logs.png"
+    },
+    {
+      "code": "UI-ADM-05",
+      "module": "Thống kê & Báo cáo BI (UI)",
+      "scenario": "Admin mở màn hình /reports kiểm tra thống kê biểu đồ tổng hợp",
+      "input": "Account: admin | Route: /reports",
+      "steps": "1) Mở /reports -> 2) Quan sát số liệu và biểu đồ tải thành công",
+      "expected": "Trang /reports hiển thị đầy đủ số liệu thống kê doanh thu, lượt khám, phân bố khoa phòng không lỗi JS",
+      "actual": "RenderedReports=true",
+      "status": "Đạt",
+      "screenshot": "docs/test-evidence/screenshots/21_admin_reports.png"
+    }
+  ]
+}

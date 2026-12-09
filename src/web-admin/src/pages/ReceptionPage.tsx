@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
 import {
@@ -33,8 +33,12 @@ import {
   QrcodeOutlined,
   HeartOutlined,
   FileDoneOutlined,
+  LockOutlined,
 } from '@ant-design/icons';
+import { Alert } from 'antd';
 import { useThemeStore } from '../store/useThemeStore';
+import { usePermissions } from '../hooks/usePermissions';
+import { RbacButton } from '../components/RbacButton';
 import { queueService, DepartmentItem, QueueTicketItem } from '../services/queueService';
 import { patientService, Patient } from '../services/patientService';
 import { appointmentService } from '../services/appointmentService';
@@ -48,6 +52,7 @@ const { Option } = Select;
 export const ReceptionPage: React.FC = () => {
   const navigate = useNavigate();
   const { isDarkMode } = useThemeStore();
+  const permissions = usePermissions();
 
   const [loading, setLoading] = useState(false);
   const [queueList, setQueueList] = useState<QueueTicketItem[]>([]);
@@ -74,8 +79,14 @@ export const ReceptionPage: React.FC = () => {
   const [followUpProcessing, setFollowUpProcessing] = useState(false);
   const [foundFollowUpPatient, setFoundFollowUpPatient] = useState<any>(null);
 
-  // Triage / Vital Signs State
-  const [activeTabKey, setActiveTabKey] = useState<string>('queue');
+  // Triage / Vital Signs State — Triage role defaults directly to Triage tab (synced if user loads async)
+  const [activeTabKey, setActiveTabKey] = useState<string>(() => (permissions.isTriage ? 'triage' : 'queue'));
+  useEffect(() => {
+    if (permissions.isTriage) {
+      setActiveTabKey('triage');
+    }
+  }, [permissions.isTriage]);
+
   const [isTriageModalOpen, setIsTriageModalOpen] = useState(false);
   const [selectedTicketForTriage, setSelectedTicketForTriage] = useState<QueueTicketItem | null>(null);
   const [triageForm] = Form.useForm();
@@ -83,14 +94,15 @@ export const ReceptionPage: React.FC = () => {
   const [triageHeight, setTriageHeight] = useState<number>(168);
   const [triageWeight, setTriageWeight] = useState<number>(65);
 
-  const [triagedMap, setTriagedMap] = useState<Record<string, any>>(() => {
-    try {
-      const saved = localStorage.getItem('hospital_triage_vital_signs');
-      return saved ? JSON.parse(saved) : {};
-    } catch {
-      return {};
+  const triagedMap = useMemo(() => {
+    const map: Record<string, any> = {};
+    for (const q of queueList) {
+      if (q.vitals && (q.vitals.bloodPressure || q.vitals.pulse || q.vitals.temperature)) {
+        map[q.id] = q.vitals;
+      }
     }
-  });
+    return map;
+  }, [queueList]);
 
   const calculateBmi = (h: number, w: number) => {
     if (!h || !w || h <= 0) return { bmi: 0, text: 'Chưa đủ dữ liệu', color: 'default' };
@@ -155,46 +167,23 @@ export const ReceptionPage: React.FC = () => {
         visitType: values.visitType === 'followup' ? 'FollowUp' : 'New',
         initialSymptoms: values.initialSymptoms || '',
         vitalSignsSummary: vitalSummary,
+        vitals: {
+          bloodPressure: values.bloodPressure || '',
+          pulse: values.pulse,
+          temperature: values.temperature,
+          spO2: values.spO2,
+          respiratoryRate: values.respiratoryRate,
+          height: values.height,
+          weight: values.weight,
+          bmi: bmiResult.bmi,
+          bmiClassification: bmiResult.text,
+          initialSymptoms: values.initialSymptoms || '',
+          triageLevel: values.triageLevel || 'Normal',
+          triagedAt: new Date().toISOString(),
+        },
         isEmergencyConfirmed: values.triageLevel === 'Emergency',
         emergencyReason: values.initialSymptoms || 'Xác nhận phân luồng cấp cứu tại Bàn Sàng lọc',
       });
-
-      const triageRecord = {
-        ticketId: routeResult.ticket.id,
-        patientCode: routeResult.ticket.patientCode,
-        patientName: routeResult.ticket.patientName,
-        patientAge: routeResult.ticket.patientAge,
-        patientGender: routeResult.ticket.patientGender,
-        departmentName: routeResult.ticket.departmentName,
-        sequenceNumber: routeResult.ticket.sequenceNumber,
-        bloodPressure: values.bloodPressure,
-        pulse: values.pulse,
-        temperature: values.temperature,
-        spO2: values.spO2,
-        respiratoryRate: values.respiratoryRate,
-        height: values.height,
-        weight: values.weight,
-        bmi: bmiResult.bmi,
-        bmiClassification: bmiResult.text,
-        initialSymptoms: values.initialSymptoms || '',
-        triageLevel: values.triageLevel,
-        triagedAt: new Date().toISOString(),
-      };
-
-      const updatedMap = {
-        ...triagedMap,
-        [selectedTicketForTriage.id]: triageRecord,
-        [routeResult.ticket.id]: triageRecord,
-      };
-
-      setTriagedMap(updatedMap);
-      localStorage.setItem('hospital_triage_vital_signs', JSON.stringify(updatedMap));
-
-      try {
-        localStorage.setItem(`vitals_${routeResult.ticket.patientCode}`, JSON.stringify(triageRecord));
-      } catch (e) {
-        console.warn('Cache vital signs by patient code error', e);
-      }
 
       setIsTriageModalOpen(false);
       await fetchData();
@@ -303,21 +292,25 @@ export const ReceptionPage: React.FC = () => {
       ticket.patientCode = foundFollowUpPatient.maBenhNhan;
       queueService.saveTicket(ticket);
 
-      // Cập nhật đợt khám cũ vào cache để phòng khám đọc tự động
-      localStorage.setItem(`previous_exam_${foundFollowUpPatient.id}`, JSON.stringify({
-        date: '10/08/2026',
-        doctorName: 'BS. CKII. Nguyễn Thanh Duy',
-        department: 'Khoa Nội Tổng Hợp',
-        icd10Code: 'K29.7',
-        icd10Name: 'Viêm dạ dày, không đặc hiệu',
-        subjective: 'Đau tức thượng vị sau ăn no, ợ hơi chua kéo dài 3 ngày',
-        plan: 'Uống thuốc 7 ngày, kiêng chua cay, tái khám đánh giá đáp ứng',
-        vitals: 'HA: 120/80 mmHg, Mạch: 76 bpm, BMI: 22.4',
-        medicines: [
-          { name: 'Esomeprazole 40mg', quantity: 7, unit: 'Viên', dosage: 'Sáng 1 viên trước ăn 30 phút' },
-          { name: 'Phosphalugel (chữ P)', quantity: 14, unit: 'Gói', dosage: 'Ngày 2 gói sau ăn 1-2 giờ' }
-        ]
-      }));
+      // Cập nhật đợt khám cũ tạm theo phiên tab hiện tại (không lưu PHI dài hạn vào localStorage)
+      try {
+        sessionStorage.setItem(`previous_exam_${foundFollowUpPatient.id}`, JSON.stringify({
+          date: '10/08/2026',
+          doctorName: 'BS. CKII. Nguyễn Thanh Duy',
+          department: 'Khoa Nội Tổng Hợp',
+          icd10Code: 'K29.7',
+          icd10Name: 'Viêm dạ dày, không đặc hiệu',
+          subjective: 'Đau tức thượng vị sau ăn no, ợ hơi chua kéo dài 3 ngày',
+          plan: 'Uống thuốc 7 ngày, kiêng chua cay, tái khám đánh giá đáp ứng',
+          vitals: 'HA: 120/80 mmHg, Mạch: 76 bpm, BMI: 22.4',
+          medicines: [
+            { name: 'Esomeprazole 40mg', quantity: 7, unit: 'Viên', dosage: 'Sáng 1 viên trước ăn 30 phút' },
+            { name: 'Phosphalugel (chữ P)', quantity: 14, unit: 'Gói', dosage: 'Ngày 2 gói sau ăn 1-2 giờ' }
+          ]
+        }));
+      } catch {
+        // ignore
+      }
 
       setIsFollowUpModalOpen(false);
       setFollowUpInputCode('');
@@ -503,13 +496,49 @@ export const ReceptionPage: React.FC = () => {
     }
   };
 
-  // Stats calculation
-  const callingTicket = queueList.find((q) => q.status === 'Calling');
-  const waitingCount = queueList.filter((q) => q.status === 'Waiting').length;
-  const finishedCount = queueList.filter((q) => q.status === 'Finished').length;
-  const emergencyCount = queueList.filter((q) => q.priority === 'Emergency' || q.priority === 'Priority').length;
+  // Stats calculation (memoized)
+  const {
+    callingTicket,
+    waitingCount,
+    finishedCount,
+    emergencyCount,
+    triagedCount,
+    pendingTriageCount,
+    pendingWaitingTriageCount,
+  } = useMemo(() => {
+    let calling: QueueTicketItem | undefined;
+    let waiting = 0;
+    let finished = 0;
+    let emergency = 0;
+    let triaged = 0;
+    let pendingTriage = 0;
+    let pendingWaitingTriage = 0;
 
-  const columns = [
+    for (const q of queueList) {
+      if (!calling && q.status === 'Calling') calling = q;
+      if (q.status === 'Waiting') waiting += 1;
+      if (q.status === 'Finished') finished += 1;
+      if (q.priority === 'Emergency' || q.priority === 'Priority') emergency += 1;
+      if (triagedMap[q.id]) {
+        triaged += 1;
+      } else {
+        pendingTriage += 1;
+        if (q.status === 'Waiting') pendingWaitingTriage += 1;
+      }
+    }
+
+    return {
+      callingTicket: calling,
+      waitingCount: waiting,
+      finishedCount: finished,
+      emergencyCount: emergency,
+      triagedCount: triaged,
+      pendingTriageCount: pendingTriage,
+      pendingWaitingTriageCount: pendingWaitingTriage,
+    };
+  }, [queueList, triagedMap]);
+
+  const columns = useMemo(() => [
     {
       title: 'Số STT',
       dataIndex: 'sequenceNumber',
@@ -643,8 +672,8 @@ export const ReceptionPage: React.FC = () => {
               <Tag
                 color="cyan"
                 icon={<CheckCircleOutlined />}
-                style={{ borderRadius: 6, cursor: 'pointer', fontWeight: 600 }}
-                onClick={() => handleOpenTriageModal(record)}
+                style={{ borderRadius: 6, cursor: permissions.canPerformTriage ? 'pointer' : 'default', fontWeight: 600 }}
+                onClick={permissions.canPerformTriage ? () => handleOpenTriageModal(record) : undefined}
               >
                 Đã đo ({triaged.bloodPressure})
               </Tag>
@@ -652,14 +681,16 @@ export const ReceptionPage: React.FC = () => {
           );
         }
         return (
-          <Tag
-            color="orange"
-            icon={<HeartOutlined />}
-            style={{ borderRadius: 6, cursor: 'pointer' }}
-            onClick={() => handleOpenTriageModal(record)}
-          >
-            Chờ đo sinh hiệu
-          </Tag>
+          <Tooltip title={!permissions.canPerformTriage ? permissions.getLockTooltip('canPerformTriage') : 'Nhấp để đo sinh hiệu & sàng lọc'}>
+            <Tag
+              color={permissions.canPerformTriage ? 'orange' : 'default'}
+              icon={permissions.canPerformTriage ? <HeartOutlined /> : <LockOutlined />}
+              style={{ borderRadius: 6, cursor: permissions.canPerformTriage ? 'pointer' : 'not-allowed' }}
+              onClick={permissions.canPerformTriage ? () => handleOpenTriageModal(record) : undefined}
+            >
+              Chờ đo sinh hiệu
+            </Tag>
+          </Tooltip>
         );
       },
     },
@@ -668,16 +699,17 @@ export const ReceptionPage: React.FC = () => {
       key: 'action',
       render: (_: any, record: QueueTicketItem) => (
         <Space wrap>
-          <Tooltip title="Đo sinh hiệu tiền lâm sàng (Huyết áp, Mạch, SpO2, BMI) và phân luồng">
-            <Button
-              icon={<HeartOutlined />}
-              size="small"
-              style={{ color: '#ea580c', borderColor: '#fdba74' }}
-              onClick={() => handleOpenTriageModal(record)}
-            >
-              Sàng lọc
-            </Button>
-          </Tooltip>
+          <RbacButton
+            allowed={permissions.canPerformTriage}
+            lockTooltip={permissions.getLockTooltip('canPerformTriage')}
+            allowedTooltip="Đo sinh hiệu tiền lâm sàng (Huyết áp, Mạch, SpO2, BMI) và phân luồng"
+            icon={<HeartOutlined />}
+            size="small"
+            allowedStyle={{ color: '#ea580c', borderColor: '#fdba74' }}
+            onClick={() => handleOpenTriageModal(record)}
+          >
+            Sàng lọc
+          </RbacButton>
           <Tooltip title="Phát loa phát thanh gọi bệnh nhân vào phòng khám">
             <Button
               icon={<SoundOutlined />}
@@ -724,13 +756,13 @@ export const ReceptionPage: React.FC = () => {
         </Space>
       ),
     },
-  ];
+  ], [isDarkMode, permissions, triagedMap]);
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-5 min-w-0">
       {/* Modern Medical Header Banner */}
-      <div className="medical-hero-banner relative overflow-hidden rounded-2xl p-6 md:p-8 text-white shadow-lg flex flex-col md:flex-row justify-between items-start md:items-center gap-6">
-        <div>
+      <div className="medical-hero-banner relative overflow-hidden rounded-2xl p-5 md:p-7 text-white shadow-lg flex flex-col lg:flex-row justify-between items-start lg:items-center gap-5">
+        <div className="min-w-0">
           <div className="flex items-center gap-2.5 mb-1.5">
             <span className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full text-xs font-semibold bg-white/20 text-white border border-white/30 backdrop-blur-md">
               <span className="status-dot-active bg-emerald-400" /> Quầy Lễ Tân • Cấp Số Hàng Chờ Tự Động
@@ -747,21 +779,27 @@ export const ReceptionPage: React.FC = () => {
           <Button icon={<ReloadOutlined />} onClick={fetchData} loading={loading} className="medical-hero-btn-secondary rounded-lg font-medium">
             Làm mới
           </Button>
-          <Button
+          <RbacButton
+            allowed={permissions.canCheckInAppointmentQr}
+            lockTooltip={permissions.getLockTooltip('canCheckInAppointmentQr')}
+            allowedTooltip="Quét QR bệnh nhân đặt lịch trên App"
             type="primary"
             icon={<ScanOutlined />}
             size="large"
-            style={{ backgroundColor: '#0284c7', borderColor: '#0284c7' }}
+            allowedStyle={{ backgroundColor: '#0284c7', borderColor: '#0284c7' }}
             className="rounded-lg font-semibold flex items-center gap-1.5 shadow-md"
             onClick={() => setIsQrScanOpen(true)}
           >
             Quét QR Tiếp Nhận (App)
-          </Button>
-          <Button
+          </RbacButton>
+          <RbacButton
+            allowed={permissions.canReceptionCheckIn}
+            lockTooltip={permissions.getLockTooltip('canReceptionCheckIn')}
+            allowedTooltip="Tiếp nhận bệnh nhân tái khám"
             type="primary"
             icon={<ReloadOutlined />}
             size="large"
-            style={{ backgroundColor: '#7c3aed', borderColor: '#7c3aed' }}
+            allowedStyle={{ backgroundColor: '#0369a1', borderColor: '#0369a1' }}
             className="rounded-lg font-semibold flex items-center gap-1.5 shadow-md"
             onClick={() => {
               setFollowUpInputCode('');
@@ -769,18 +807,24 @@ export const ReceptionPage: React.FC = () => {
               setIsFollowUpModalOpen(true);
             }}
           >
-            🔄 Tiếp Nhận Tái Khám
-          </Button>
-          <Button
+            Tiếp Nhận Tái Khám
+          </RbacButton>
+          <RbacButton
+            allowed={permissions.canCallNextQueue}
+            lockTooltip={permissions.getLockTooltip('canCallNextQueue')}
+            allowedTooltip="Gọi bệnh nhân tiếp theo tại phòng khám"
             type="primary"
             icon={<ForwardOutlined />}
             size="large"
-            className="bg-emerald-500 hover:bg-emerald-600 text-white border-none rounded-lg font-semibold flex items-center gap-1.5 shadow-md"
+            className={permissions.canCallNextQueue ? 'bg-emerald-500 hover:bg-emerald-600 text-white border-none rounded-lg font-semibold flex items-center gap-1.5 shadow-md' : 'rounded-lg font-semibold flex items-center gap-1.5'}
             onClick={handleCallNext}
           >
             Gọi loa Số tiếp theo
-          </Button>
-          <Button
+          </RbacButton>
+          <RbacButton
+            allowed={permissions.canReceptionCheckIn}
+            lockTooltip={permissions.getLockTooltip('canReceptionCheckIn')}
+            allowedTooltip="Đăng ký & cấp phiếu tiếp nhận mới"
             type="primary"
             icon={<PlusOutlined />}
             size="large"
@@ -788,9 +832,28 @@ export const ReceptionPage: React.FC = () => {
             onClick={() => setIsModalOpen(true)}
           >
             Đăng ký & Cấp số mới
-          </Button>
+          </RbacButton>
         </Space>
       </div>
+
+      {(!permissions.canPerformTriage || !permissions.canReceptionCheckIn || !permissions.canCallNextQueue) && (
+        <Alert
+          type="info"
+          showIcon
+          icon={<LockOutlined />}
+          style={{ borderRadius: 12, border: '1px solid #bae6fd' }}
+          message={
+            <span>
+              <strong>Phân quyền Tiếp nhận & Sàng lọc ({permissions.roleNameVN}):</strong>{' '}
+              {permissions.isReceptionist
+                ? 'Nhân viên Tiếp nhận thao tác Quầy Cấp số & Quét QR. Bàn Sàng lọc đo sinh hiệu (Triage) và nút Gọi loa phòng khám (CallNext) được khóa theo RBAC.'
+                : permissions.isTriage
+                  ? 'Nhân viên Sàng lọc thao tác Bàn Sàng lọc & Đo sinh hiệu + Quét QR Check-in. Thao tác lập phiếu Tiếp nhận mới tại quầy và Gọi loa bác sĩ được khóa.'
+                  : 'Điều dưỡng/Admin xem & điều phối hàng chờ. Check-in QR chỉ dành cho Lễ tân (Receptionist) hoặc Sàng lọc (Triage).'}
+            </span>
+          }
+        />
+      )}
 
       {/* Realtime Stats Cards */}
       <Row gutter={[16, 16]}>
@@ -806,7 +869,7 @@ export const ReceptionPage: React.FC = () => {
           </Card>
         </Col>
 
-        <Col span={6}>
+        <Col xs={24} sm={12} xl={6}>
           <Card
             style={{
               borderRadius: 16,
@@ -823,7 +886,7 @@ export const ReceptionPage: React.FC = () => {
           </Card>
         </Col>
 
-        <Col span={6}>
+        <Col xs={24} sm={12} xl={6}>
           <Card
             style={{
               borderRadius: 16,
@@ -840,7 +903,7 @@ export const ReceptionPage: React.FC = () => {
           </Card>
         </Col>
 
-        <Col span={6}>
+        <Col xs={24} sm={12} xl={6}>
           <Card
             style={{
               borderRadius: 16,
@@ -913,22 +976,28 @@ export const ReceptionPage: React.FC = () => {
                           </Option>
                         ))}
                       </Select>
-                      <Button
+                      <RbacButton
+                        allowed={permissions.canCheckInAppointmentQr}
+                        lockTooltip={permissions.getLockTooltip('canCheckInAppointmentQr')}
+                        allowedTooltip="Quét QR App"
                         type="primary"
                         icon={<ScanOutlined />}
-                        style={{ backgroundColor: '#0284c7', borderColor: '#0284c7' }}
+                        allowedStyle={{ backgroundColor: '#0284c7', borderColor: '#0284c7' }}
                         onClick={() => setIsQrScanOpen(true)}
                       >
                         Quét QR App
-                      </Button>
-                      <Button
+                      </RbacButton>
+                      <RbacButton
+                        allowed={permissions.canReceptionCheckIn}
+                        lockTooltip={permissions.getLockTooltip('canReceptionCheckIn')}
+                        allowedTooltip="Lập phiếu tiếp nhận mới"
                         type="primary"
                         icon={<PlusOutlined />}
-                        style={{ backgroundColor: '#0ea5e9' }}
+                        allowedStyle={{ backgroundColor: '#0ea5e9' }}
                         onClick={() => setIsModalOpen(true)}
                       >
                         Tiếp nhận mới
-                      </Button>
+                      </RbacButton>
                     </Space>
                   </div>
 
@@ -937,6 +1006,7 @@ export const ReceptionPage: React.FC = () => {
                     columns={columns}
                     rowKey="id"
                     loading={loading}
+                    scroll={{ x: 'max-content' }}
                     pagination={{ pageSize: 8, showSizeChanger: false }}
                   />
                 </div>
@@ -949,7 +1019,7 @@ export const ReceptionPage: React.FC = () => {
                   <HeartOutlined style={{ color: '#ea580c' }} />
                   2. Bàn Sàng Lọc & Đo Sinh Hiệu (Triage & Vital Signs Desk)
                   <Badge
-                    count={queueList.filter((q) => !triagedMap[q.id] && q.status === 'Waiting').length}
+                    count={pendingWaitingTriageCount}
                     style={{ backgroundColor: '#f97316' }}
                   />
                 </span>
@@ -977,10 +1047,10 @@ export const ReceptionPage: React.FC = () => {
 
                     <Space>
                       <Tag color="cyan" style={{ padding: '4px 10px', fontSize: 13, borderRadius: 6 }}>
-                        Đã đo sinh hiệu: <strong>{Object.keys(triagedMap).length}</strong>
+                        Đã đo sinh hiệu: <strong>{triagedCount}</strong>
                       </Tag>
                       <Tag color="orange" style={{ padding: '4px 10px', fontSize: 13, borderRadius: 6 }}>
-                        Chờ sàng lọc: <strong>{queueList.filter((q) => !triagedMap[q.id]).length}</strong>
+                        Chờ sàng lọc: <strong>{pendingTriageCount}</strong>
                       </Tag>
                       <Tag color="red" style={{ padding: '4px 10px', fontSize: 13, borderRadius: 6 }}>
                         Ưu tiên khẩn: <strong>{emergencyCount}</strong>
@@ -993,6 +1063,7 @@ export const ReceptionPage: React.FC = () => {
                     dataSource={queueList}
                     rowKey="id"
                     loading={loading}
+                    scroll={{ x: 'max-content' }}
                     pagination={{ pageSize: 8, showSizeChanger: false }}
                     columns={[
                       {
@@ -1070,19 +1141,22 @@ export const ReceptionPage: React.FC = () => {
                       {
                         title: 'Thao tác Sàng lọc',
                         key: 'action',
-                        width: 160,
+                        width: 180,
                         render: (_: any, r: QueueTicketItem) => (
-                          <Button
+                          <RbacButton
+                            allowed={permissions.canPerformTriage}
+                            lockTooltip={permissions.getLockTooltip('canPerformTriage')}
+                            allowedTooltip="Đo sinh hiệu & Phân khoa khám"
                             type="primary"
                             icon={<HeartOutlined />}
-                            style={{
+                            allowedStyle={{
                               backgroundColor: triagedMap[r.id] ? '#059669' : '#ea580c',
                               borderColor: triagedMap[r.id] ? '#059669' : '#ea580c',
                             }}
                             onClick={() => handleOpenTriageModal(r)}
                           >
                             {triagedMap[r.id] ? 'Cập nhật & Phân khoa' : 'Sàng lọc & Phân khoa'}
-                          </Button>
+                          </RbacButton>
                         ),
                       },
                     ]}

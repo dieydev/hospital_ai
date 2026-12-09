@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   Table,
   Button,
@@ -30,7 +30,8 @@ import {
   UserOutlined,
   ReloadOutlined,
   CalendarOutlined,
-  CheckCircleOutlined
+  CheckCircleOutlined,
+  LockOutlined,
 } from '@ant-design/icons';
 import { Patient } from '../types';
 import { patientService, PatientCreateParams } from '../services/patientService';
@@ -40,12 +41,15 @@ import dayjs from 'dayjs';
 import { showSuccessAlert, showErrorAlert, showConfirmDelete, showToast } from '../utils/sweetAlert';
 
 import { useThemeStore } from '../store/useThemeStore';
+import { usePermissions } from '../hooks/usePermissions';
+import { RbacButton } from '../components/RbacButton';
 
 const { Text } = Typography;
 const { Option } = Select;
 
 export const PatientsPage: React.FC = () => {
   const navigate = useNavigate();
+  const permissions = usePermissions();
   const [form] = Form.useForm();
   const [editForm] = Form.useForm();
   const { isDarkMode } = useThemeStore();
@@ -278,7 +282,7 @@ export const PatientsPage: React.FC = () => {
     setIsDetailModalOpen(true);
   };
 
-  const columns = [
+  const columns = useMemo(() => [
     {
       title: 'Mã Bệnh Nhân',
       dataIndex: 'maBenhNhan',
@@ -372,25 +376,31 @@ export const PatientsPage: React.FC = () => {
       width: 310,
       render: (_: unknown, record: Patient) => (
         <Space size="small">
-          <Button
+          <RbacButton
+            allowed={permissions.canAccessBookingPortal}
+            lockTooltip={permissions.getLockTooltip('canAccessBookingPortal')}
+            allowedTooltip="Đặt lịch khám cho bệnh nhân"
             icon={<CalendarOutlined />}
             type="primary"
             size="small"
-            style={{ backgroundColor: '#0284c7', borderColor: '#0284c7', fontWeight: 600 }}
+            allowedStyle={{ backgroundColor: '#0284c7', borderColor: '#0284c7', fontWeight: 600 }}
             onClick={() => openDirectBookingModal(record)}
           >
             Đặt khám
-          </Button>
-          <Button
+          </RbacButton>
+          <RbacButton
+            allowed={permissions.canViewEmr}
+            lockTooltip={permissions.getLockTooltip('canViewEmr')}
+            allowedTooltip="Mở hồ sơ bệnh án EMR"
             icon={<FileTextOutlined />}
             type="primary"
             ghost
             size="small"
-            style={{ borderColor: '#0284c7', color: '#0284c7' }}
+            allowedStyle={{ borderColor: '#0284c7', color: '#0284c7' }}
             onClick={() => navigate('/emr', { state: { patientId: record.id, patientCode: record.maBenhNhan } })}
           >
             EMR
-          </Button>
+          </RbacButton>
           <Button
             icon={<EyeOutlined />}
             type="text"
@@ -400,13 +410,19 @@ export const PatientsPage: React.FC = () => {
           >
             Xem
           </Button>
-          <Button
+          <RbacButton
+            allowed={permissions.canCreateOrEditPatient}
+            lockTooltip={permissions.getLockTooltip('canCreateOrEditPatient')}
+            allowedTooltip="Chỉnh sửa hồ sơ"
             icon={<EditOutlined />}
             type="text"
             size="small"
             onClick={() => openEditModal(record)}
           />
-          <Button
+          <RbacButton
+            allowed={permissions.canDeletePatient}
+            lockTooltip={permissions.getLockTooltip('canDeletePatient')}
+            allowedTooltip="Xóa hồ sơ bệnh nhân"
             icon={<DeleteOutlined />}
             type="text"
             danger
@@ -416,7 +432,7 @@ export const PatientsPage: React.FC = () => {
         </Space>
       ),
     },
-  ];
+  ], [isDarkMode, permissions]);
 
   return (
     <div className="flex flex-col gap-6">
@@ -439,7 +455,10 @@ export const PatientsPage: React.FC = () => {
           <Button icon={<ReloadOutlined />} onClick={fetchPatients} loading={loading} className="medical-hero-btn-secondary rounded-lg font-medium">
             Làm mới
           </Button>
-          <Button
+          <RbacButton
+            allowed={permissions.canCreateOrEditPatient}
+            lockTooltip={permissions.getLockTooltip('canCreateOrEditPatient')}
+            allowedTooltip="Thêm hồ sơ bệnh nhân mới"
             type="primary"
             icon={<PlusOutlined />}
             size="large"
@@ -450,9 +469,23 @@ export const PatientsPage: React.FC = () => {
             }}
           >
             Tiếp nhận Bệnh nhân Mới
-          </Button>
+          </RbacButton>
         </Space>
       </div>
+
+      {!permissions.canCreateOrEditPatient && (
+        <Alert
+          type="info"
+          showIcon
+          icon={<LockOutlined />}
+          style={{ borderRadius: 12, border: '1px solid #bae6fd' }}
+          message={
+            <span>
+              <strong>Chế độ Tra cứu Bệnh nhân ({permissions.roleNameVN}):</strong> Tài khoản của bạn chỉ được phép xem & tra cứu hồ sơ hành chính. Thao tác thêm, sửa, đặt khám và xóa hồ sơ đã được khóa an toàn theo RBAC.
+            </span>
+          }
+        />
+      )}
 
       {/* Filter & Table Card */}
       <Card
@@ -462,13 +495,13 @@ export const PatientsPage: React.FC = () => {
           boxShadow: isDarkMode ? '0 10px 30px rgba(0, 0, 0, 0.2)' : '0 10px 30px rgba(2, 132, 199, 0.05)'
         }}
       >
-        <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div style={{ marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
           <Input.Search
             placeholder="Tìm kiếm theo Mã BN (BN2026...), Họ tên, CCCD, SĐT hoặc BHYT..."
             allowClear
             enterButton={<SearchOutlined />}
             size="large"
-            style={{ maxWidth: 480 }}
+            style={{ width: '100%', maxWidth: 480 }}
             onSearch={handleSearch}
             onChange={(e) => {
               if (!e.target.value) handleSearch('');
@@ -484,6 +517,7 @@ export const PatientsPage: React.FC = () => {
           columns={columns}
           rowKey="id"
           loading={loading}
+          scroll={{ x: 'max-content' }}
           pagination={{
             current: pageIndex,
             pageSize: pageSize,

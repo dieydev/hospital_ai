@@ -25,6 +25,7 @@
     <ProjectReference Include="..\..\src\backend\HospitalAI.Application\HospitalAI.Application.csproj" />
     <ProjectReference Include="..\..\src\backend\HospitalAI.Infrastructure\HospitalAI.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\backend\services\HospitalAI.ExaminationService\HospitalAI.ExaminationService.csproj" />
+    <ProjectReference Include="..\..\src\backend\services\HospitalAI.PatientService\HospitalAI.PatientService.csproj" />
     <ProjectReference Include="..\..\src\backend\services\HospitalAI.QueueService\HospitalAI.QueueService.csproj" />
   </ItemGroup>
 

@@ -16,6 +16,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Net;
+using System.Net.Http;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
@@ -1182,9 +1184,17 @@ public class SepayPaymentIntegrationTests
         var ts = DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString();
         var sig = ServiceHostExtensions.ComputeInternalHmac(key, ts, payload);
 
-        var mockClientProxy = new Mock<IClientProxy>();
+        var mockStaffProxy = new Mock<IClientProxy>();
+        var mockPublicProxy = new Mock<IClientProxy>();
+        var publicPayloads = new List<string>();
+        mockPublicProxy
+            .Setup(p => p.SendCoreAsync(It.IsAny<string>(), It.IsAny<object[]>(), It.IsAny<CancellationToken>()))
+            .Callback<string, object[], CancellationToken>((_, args, _) => publicPayloads.Add(JsonSerializer.Serialize(args)))
+            .Returns(Task.CompletedTask);
+
         var mockClients = new Mock<IHubClients>();
-        mockClients.Setup(c => c.All).Returns(mockClientProxy.Object);
+        mockClients.Setup(c => c.Group(QueueHub.StaffGroupName)).Returns(mockStaffProxy.Object);
+        mockClients.Setup(c => c.Group(QueueHub.PublicGroupName)).Returns(mockPublicProxy.Object);
         var mockHub = new Mock<IHubContext<QueueHub>>();
         mockHub.Setup(h => h.Clients).Returns(mockClients.Object);
 
@@ -1209,12 +1219,16 @@ public class SepayPaymentIntegrationTests
         var okRes = Assert.IsType<OkObjectResult>(await queueCtrl.ReceiveInternalPaymentSettled());
         Assert.Contains("true", JsonSerializer.Serialize(okRes.Value));
 
-        mockClientProxy.Verify(
+        mockStaffProxy.Verify(
             c => c.SendCoreAsync("ReceiveBillingStatusChanged", It.IsAny<object[]>(), It.IsAny<CancellationToken>()),
             Times.Once);
-        mockClientProxy.Verify(
+        mockStaffProxy.Verify(
             c => c.SendCoreAsync("ReceiveGlobalQueueUpdate", It.IsAny<object[]>(), It.IsAny<CancellationToken>()),
             Times.Once);
+        mockPublicProxy.Verify(
+            c => c.SendCoreAsync("ReceiveBillingStatusChanged", It.IsAny<object[]>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+        Assert.DoesNotContain("SEPAY-9300", string.Join("|", publicPayloads));
 
         // Nếu QueueService thiếu key hoặc chữ ký sai -> phải từ chối 401
         var badSigCtrl = new QueueController(queueEngine, mockHub.Object, db, queueConfig)
@@ -1320,5 +1334,292 @@ public class SepayPaymentIntegrationTests
             ["Sepay:AccountNumber"] = "0000000000"
         }).Build();
         Assert.NotEmpty(PaymentQrHelper.ValidateLiveConfiguration(PaymentQrHelper.ResolveOptions(zeroCfg)));
+    }
+
+    private sealed class StubHttpMessageHandler : HttpMessageHandler
+    {
+        private readonly Func<HttpRequestMessage, HttpResponseMessage> _responder;
+        public List<HttpRequestMessage> Requests { get; } = new();
+
+        public StubHttpMessageHandler(Func<HttpRequestMessage, HttpResponseMessage> responder)
+        {
+            _responder = responder;
+        }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Requests.Add(request);
+            return Task.FromResult(_responder(request));
+        }
+    }
+
+    [Fact]
+    public async Task SepayApiSync_MustFilterPersonalTransfersAndSettleLiveBillingViaStatusPoll()
+    {
+        using var db = CreateInMemoryDb();
+        var patUserId = Guid.NewGuid();
+        var patient = new Patient
+        {
+            Id = Guid.NewGuid(),
+            UserId = patUserId,
+            PatientCode = "BN-LIVE-LOCAL-01",
+            FullName = "Nguyễn Văn Thật",
+            IdentityCardNumber = "079095001122",
+            DateOfBirth = DateTime.UtcNow.AddYears(-28)
+        };
+        var dept = new Department { Id = Guid.NewGuid(), DepartmentName = "Khoa Nội Tổng Hợp", Location = "P102" };
+        var schedule = new DoctorSchedule { Id = Guid.NewGuid(), DepartmentId = dept.Id, StaffId = Guid.NewGuid(), WorkDate = DateTime.UtcNow.Date, TimeSlot = "09:00 - 09:30", MaxPatients = 10 };
+        var apt = new Appointment { Id = Guid.NewGuid(), PatientId = patient.Id, ScheduleId = schedule.Id, AppointmentDate = DateTime.UtcNow, Status = "Pending" };
+        var liveBill = new Billing
+        {
+            Id = Guid.NewGuid(),
+            PatientId = patient.Id,
+            AppointmentId = apt.Id,
+            BillingType = "Registration",
+            PaymentCode = "HAIA1B2C3D4",
+            TotalAmount = 150000m,
+            Status = "Unpaid",
+            CreatedAt = DateTime.UtcNow
+        };
+        db.Patients.Add(patient);
+        db.Departments.Add(dept);
+        db.DoctorSchedules.Add(schedule);
+        db.Appointments.Add(apt);
+        db.Billings.Add(liveBill);
+        await db.SaveChangesAsync();
+
+        var liveConfig = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Sepay:Environment"] = "Live",
+            ["Sepay:BankCode"] = "STB",
+            ["Sepay:BankBin"] = "970403",
+            ["Sepay:AccountNumber"] = "070131369261",
+            ["Sepay:AccountName"] = "NGUYEN THANH DUY",
+            ["Sepay:PaymentPrefix"] = "HAI",
+            ["Sepay:WebhookSecret"] = TestWebhookSecret,
+            ["Sepay:ApiToken"] = "live-local-api-token-abc",
+            ["Sepay:TimestampToleranceSeconds"] = "3600"
+        }).Build();
+
+        var sepayResponseJson = JsonSerializer.Serialize(new
+        {
+            status = 200,
+            error = (string?)null,
+            messages = new { success = true },
+            transactions = new object[]
+            {
+                new
+                {
+                    id = "778801",
+                    bank_brand_name = "Sacombank",
+                    account_number = "070131369261",
+                    sub_account = (string?)null,
+                    amount_in = "50000.00",
+                    amount_out = "0.00",
+                    code = (string?)null,
+                    transaction_content = "NGUYEN VAN B chuyen tien ca phe",
+                    reference_number = "FT-PERSONAL-1",
+                    transaction_date = "2026-12-09 22:15:00"
+                },
+                new
+                {
+                    id = "778802",
+                    bank_brand_name = "Sacombank",
+                    account_number = "070131369261",
+                    sub_account = (string?)null,
+                    amount_in = "0.00",
+                    amount_out = "150000.00",
+                    code = "HAIA1B2C3D4",
+                    transaction_content = "HAIA1B2C3D4",
+                    reference_number = "FT-OUT-1",
+                    transaction_date = "2026-12-09 22:16:00"
+                },
+                new
+                {
+                    id = "778803",
+                    bank_brand_name = "Sacombank",
+                    account_number = "070131369261",
+                    sub_account = (string?)null,
+                    amount_in = "150000.00",
+                    amount_out = "0.00",
+                    code = "HAIDEAD9999",
+                    transaction_content = "Thanh toan HAIDEAD9999",
+                    reference_number = "FT-OTHER-ENV",
+                    transaction_date = "2026-12-09 22:17:00"
+                },
+                new
+                {
+                    id = "778899",
+                    bank_brand_name = "Sacombank",
+                    account_number = "070131369261",
+                    sub_account = (string?)null,
+                    amount_in = "150000.00",
+                    amount_out = "0.00",
+                    code = (string?)null,
+                    transaction_content = "NGUYEN VAN THAT chuyen khoan HAIA1B2C3D4 tai local",
+                    reference_number = "FT-REAL-SACOMBANK-778899",
+                    transaction_date = "2026-12-09 22:20:00"
+                }
+            }
+        });
+
+        var handler = new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(sepayResponseJson, Encoding.UTF8, "application/json")
+        });
+        using var httpClient = new HttpClient(handler);
+        var now = DateTimeOffset.UtcNow;
+        var syncService = SepayTransactionSyncService.CreateForTesting(httpClient, utcNowProvider: () => now);
+        var billingCtrl = new BillingController(db, liveConfig, sepaySyncService: syncService)
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = BuildPrincipal("Patient", "pat1", patUserId.ToString()) } }
+        };
+
+        // 1. Auto-polling /api/billing/{id}/status triggers real SePay API pull and immediately returns Paid
+        var statusRes = Assert.IsType<OkObjectResult>(await billingCtrl.GetBillingStatus(liveBill.Id));
+        var summary = Assert.IsType<BillingStatusSummaryDto>(statusRes.Value);
+        Assert.Equal("Paid", summary.Status);
+        Assert.Equal("SEPAY-778899", summary.TransactionRef);
+        Assert.False(summary.IsSandbox);
+
+        var refreshedApt = await db.Appointments.AsNoTracking().FirstAsync(a => a.Id == apt.Id);
+        Assert.Equal("Confirmed", refreshedApt.Status);
+
+        // 2. Unrelated personal/outgoing/unknown-code transactions must NOT pollute SepayWebhookTransactions
+        var loggedTxns = await db.SepayWebhookTransactions.AsNoTracking().ToListAsync();
+        Assert.Single(loggedTxns);
+        Assert.Equal(778899L, loggedTxns[0].SepayTransactionId);
+        Assert.Equal("Processed", loggedTxns[0].ProcessingStatus);
+
+        // 3. Verify Authorization Bearer token and expected account query parameter
+        var sentReq = Assert.Single(handler.Requests);
+        Assert.Equal("Bearer", sentReq.Headers.Authorization?.Scheme);
+        Assert.Equal("live-local-api-token-abc", sentReq.Headers.Authorization?.Parameter);
+        Assert.Contains("account_number=070131369261", sentReq.RequestUri!.Query);
+    }
+
+    [Fact]
+    public async Task PaymentController_SyncSepayTransactions_MustEnforceOwnershipRoleAndMissingTokenFailClosed()
+    {
+        using var db = CreateInMemoryDb();
+        var ownerUserId = Guid.NewGuid();
+        var attackerUserId = Guid.NewGuid();
+        var ownerPatient = new Patient
+        {
+            Id = Guid.NewGuid(),
+            UserId = ownerUserId,
+            PatientCode = "BN-SYNC-01",
+            FullName = "Trần Thị Chủ Hóa Đơn",
+            IdentityCardNumber = "079094002233",
+            DateOfBirth = DateTime.UtcNow.AddYears(-30)
+        };
+        var regBill = new Billing
+        {
+            Id = Guid.NewGuid(),
+            PatientId = ownerPatient.Id,
+            BillingType = "Registration",
+            PaymentCode = "HAIBE112233",
+            TotalAmount = 150000m,
+            Status = "Unpaid",
+            CreatedAt = DateTime.UtcNow
+        };
+        var rxBill = new Billing
+        {
+            Id = Guid.NewGuid(),
+            PatientId = ownerPatient.Id,
+            BillingType = "Prescription",
+            PaymentCode = "HAIFE445566",
+            TotalAmount = 85000m,
+            Status = "Unpaid",
+            CreatedAt = DateTime.UtcNow
+        };
+        db.Patients.Add(ownerPatient);
+        db.Billings.AddRange(regBill, rxBill);
+        await db.SaveChangesAsync();
+
+        var noTokenCfg = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Sepay:Environment"] = "Live",
+            ["Sepay:BankCode"] = "STB",
+            ["Sepay:BankBin"] = "970403",
+            ["Sepay:AccountNumber"] = "070131369261",
+            ["Sepay:AccountName"] = "NGUYEN THANH DUY",
+            ["Sepay:WebhookSecret"] = TestWebhookSecret
+        }).Build();
+
+        // Missing SEPAY_API_TOKEN -> qr-config reports SepayApiSyncEnabled=false and sepay-sync returns 503
+        var noTokenCtrl = new PaymentController(new VNPayService(noTokenCfg), db, noTokenCfg)
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = BuildPrincipal("Cashier", "cashier01") } }
+        };
+        var noTokenQrCfg = Assert.IsType<PaymentQrPublicConfigDto>(Assert.IsType<OkObjectResult>(noTokenCtrl.GetPublicQrConfig()).Value);
+        Assert.False(noTokenQrCfg.SepayApiSyncEnabled);
+        Assert.False(noTokenQrCfg.IsSandbox);
+        var missingTokenRes = Assert.IsType<ObjectResult>(await noTokenCtrl.SyncSepayTransactions(new SepaySyncRequestDto { BillingId = regBill.Id }));
+        Assert.Equal(503, missingTokenRes.StatusCode);
+
+        var tokenCfg = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Sepay:Environment"] = "Live",
+            ["Sepay:BankCode"] = "STB",
+            ["Sepay:BankBin"] = "970403",
+            ["Sepay:AccountNumber"] = "070131369261",
+            ["Sepay:AccountName"] = "NGUYEN THANH DUY",
+            ["Sepay:WebhookSecret"] = TestWebhookSecret,
+            ["Sepay:ApiToken"] = "token-live-001"
+        }).Build();
+
+        var handler = new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(JsonSerializer.Serialize(new
+            {
+                status = 200,
+                transactions = new object[]
+                {
+                    new
+                    {
+                        id = 889900,
+                        bank_brand_name = "Sacombank",
+                        account_number = "070131369261",
+                        amount_in = "150000.00",
+                        amount_out = "0.00",
+                        code = "HAIBE112233",
+                        transaction_content = "HAIBE112233",
+                        reference_number = "FT-LIVE-889900"
+                    }
+                }
+            }), Encoding.UTF8, "application/json")
+        });
+        using var httpClient = new HttpClient(handler);
+        var syncService = SepayTransactionSyncService.CreateForTesting(httpClient);
+
+        // Attacker Patient cannot sync another patient's bill (403) nor global list without BillingId (403)
+        var attackerCtrl = new PaymentController(new VNPayService(tokenCfg), db, tokenCfg, sepaySyncService: syncService)
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = BuildPrincipal("Patient", "attacker", attackerUserId.ToString()) } }
+        };
+        Assert.IsType<ForbidResult>(await attackerCtrl.SyncSepayTransactions(new SepaySyncRequestDto { BillingId = regBill.Id }));
+        Assert.IsType<ForbidResult>(await attackerCtrl.SyncSepayTransactions(new SepaySyncRequestDto()));
+
+        // Receptionist cannot sync Prescription bill (403)
+        var recCtrl = new PaymentController(new VNPayService(tokenCfg), db, tokenCfg, sepaySyncService: syncService)
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = BuildPrincipal("Receptionist", "receptionist") } }
+        };
+        Assert.IsType<ForbidResult>(await recCtrl.SyncSepayTransactions(new SepaySyncRequestDto { BillingId = rxBill.Id }));
+
+        // Owner Patient sees SepayApiSyncEnabled=true and settles their Registration bill via real SePay API
+        var ownerCtrl = new PaymentController(new VNPayService(tokenCfg), db, tokenCfg, sepaySyncService: syncService)
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = BuildPrincipal("Patient", "pat1", ownerUserId.ToString()) } }
+        };
+        var tokenQrCfg = Assert.IsType<PaymentQrPublicConfigDto>(Assert.IsType<OkObjectResult>(ownerCtrl.GetPublicQrConfig()).Value);
+        Assert.True(tokenQrCfg.SepayApiSyncEnabled);
+        Assert.Equal("STB", tokenQrCfg.BankCode);
+
+        var okRes = Assert.IsType<OkObjectResult>(await ownerCtrl.SyncSepayTransactions(new SepaySyncRequestDto { BillingId = regBill.Id }));
+        var settledBill = await db.Billings.AsNoTracking().FirstAsync(b => b.Id == regBill.Id);
+        Assert.Equal("Paid", settledBill.Status);
+        Assert.Equal("SEPAY-889900", settledBill.TransactionRef);
     }
 }

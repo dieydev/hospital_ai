@@ -32,6 +32,7 @@ import {
   HeartOutlined,
   ExperimentOutlined,
   RightOutlined,
+  LockOutlined,
 } from '@ant-design/icons';
 import {
   ResponsiveContainer,
@@ -51,6 +52,7 @@ import { formatCurrency } from '../utils/formatters';
 import { useNavigate } from 'react-router-dom';
 import { useThemeStore } from '../store/useThemeStore';
 import { useAuthStore } from '../store/useAuthStore';
+import { usePermissions } from '../hooks/usePermissions';
 import { queueService, QueueTicketItem, DepartmentItem } from '../services/queueService';
 import { appointmentService, OnlineAppointmentItem } from '../services/appointmentService';
 import { examinationService, ExaminationItem } from '../services/examinationService';
@@ -66,6 +68,7 @@ export const DashboardPage: React.FC = () => {
   const navigate = useNavigate();
   const { isDarkMode } = useThemeStore();
   const { user } = useAuthStore();
+  const permissions = usePermissions();
   const [currentTime, setCurrentTime] = useState(new Date());
   const [activeTab, setActiveTab] = useState('queue');
   const [selectedFloor, setSelectedFloor] = useState('ALL');
@@ -443,7 +446,8 @@ export const DashboardPage: React.FC = () => {
           </Button>
           <Button
             size="small"
-            icon={<RightOutlined />}
+            disabled={!permissions.canViewEmr}
+            icon={permissions.canViewEmr ? <RightOutlined /> : <LockOutlined />}
             onClick={() => navigate('/examinations')}
           >
             Vào khám
@@ -457,7 +461,7 @@ export const DashboardPage: React.FC = () => {
     <div className="flex flex-col gap-6">
       {/* 1. Realtime Medical Operations Ticker Bar */}
       <div className="bg-white dark:bg-slate-800 rounded-xl px-4 py-2.5 shadow-sm border border-sky-100 dark:border-slate-700 flex flex-wrap items-center justify-between gap-3 text-xs">
-        <div className="flex items-center gap-3 overflow-x-auto py-1">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-0.5">
           <span className="inline-flex items-center gap-1.5 font-bold text-rose-600 bg-rose-50 dark:bg-rose-950/60 px-2.5 py-1 rounded-md border border-rose-200 dark:border-rose-900">
             <span className="status-dot-pulse bg-rose-500 w-2 h-2 rounded-full inline-block" />
             CẤP CỨU (ICU): {emergencyCount} CA KHẨN
@@ -489,51 +493,75 @@ export const DashboardPage: React.FC = () => {
         </div>
       </div>
 
-      {/* 2. Professional Medical Command Center Banner (Well-proportioned 2-column distribution) */}
-      <div className="medical-hero-banner relative overflow-hidden rounded-2xl p-7 md:p-8 text-white shadow-md border border-teal-500/30">
-        <div className="relative z-10 flex flex-col lg:flex-row justify-between items-start lg:items-center gap-6">
-          <div className="max-w-2xl">
+      {/* 2. Professional Medical Command Center Banner (Balanced responsive 2-zone layout) */}
+      <div className="medical-hero-banner relative overflow-hidden rounded-2xl p-6 md:p-7 text-white shadow-md border border-sky-300/30">
+        <div className="relative z-10 flex flex-col xl:flex-row justify-between items-start xl:items-center gap-6">
+          <div className="flex-1 min-w-0 max-w-3xl">
             <div className="flex flex-wrap items-center gap-2 mb-3">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-white/20 text-white backdrop-blur-md">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-white/20 text-white backdrop-blur-md whitespace-nowrap">
                 <span className="w-2 h-2 rounded-full bg-emerald-400 inline-block animate-pulse" /> Ca trực Lâm sàng • Khoa Nội & Cấp Cứu
               </span>
-              <span className="inline-flex items-center gap-1 text-xs text-teal-100 font-medium bg-black/15 px-2.5 py-1 rounded-full">
+              <span className="inline-flex items-center gap-1 text-xs text-sky-100 font-medium bg-black/15 px-2.5 py-1 rounded-full whitespace-nowrap">
                 <ThunderboltOutlined className="text-amber-300" /> Trung Tâm Điều Phối Y Tế Thông Minh Hospital AI
               </span>
             </div>
 
-            <h1 className="text-2xl md:text-3xl font-extrabold text-white tracking-tight mb-2 leading-tight">
+            <h1 className="text-xl md:text-2xl font-extrabold text-white tracking-tight mb-2 leading-snug">
               Bảng Điều Khiển Trung Tâm Bệnh Viện & Hồ Sơ Bệnh Án Điện Tử (EMR)
             </h1>
-            <p className="text-teal-50/90 text-sm leading-relaxed max-w-xl">
+            <p className="text-sky-50/95 text-sm leading-relaxed max-w-2xl mb-0">
               Cán bộ đăng nhập: <strong className="text-white font-bold">{user?.hoTen || 'Quản trị viên Hệ thống'}</strong> • Giám sát <strong className="text-white font-bold">{departments.length || 12} khoa phòng</strong> và <strong className="text-white font-bold">{todayQueue.length} ca hàng chờ hôm nay</strong>.
             </p>
           </div>
 
-          {/* Action Toolbar (Solid white with teal text for primary, transparent with 1px border for secondary) */}
-          <div className="flex flex-wrap items-center gap-3 shrink-0">
-            <Button
-              type="primary"
-              icon={<PlusOutlined />}
-              className="medical-hero-btn-primary h-10 px-5 rounded-xl font-medium text-sm flex items-center gap-2 shadow-sm"
-              onClick={() => navigate('/reception')}
-            >
-              Tiếp nhận & Cấp số
-            </Button>
-            <Button
-              icon={<MedicineBoxOutlined />}
-              className="medical-hero-btn-secondary h-10 px-4 rounded-xl font-medium text-sm flex items-center gap-2"
-              onClick={() => navigate('/examinations')}
-            >
-              Phòng Khám SOAP
-            </Button>
-            <Button
-              icon={<SoundOutlined />}
-              className="medical-hero-btn-secondary h-10 px-3.5 rounded-xl font-medium text-sm flex items-center gap-2"
-              onClick={() => showSuccessAlert('Phát thanh Y tế', 'Đã gửi thông báo điều phối tới toàn bộ loa sảnh chờ các tầng.')}
-            >
-              Loa Viện
-            </Button>
+          {/* Action Toolbar — Tự động xuống hàng gọn, không ép hẹp tiêu đề */}
+          <div className="flex flex-wrap items-center gap-2.5 w-full xl:w-auto xl:max-w-[520px] xl:justify-end">
+            {permissions.canRegisterPatient && (
+              <Button
+                type="primary"
+                icon={<PlusOutlined />}
+                className="medical-hero-btn-primary h-10 px-5 rounded-xl font-medium text-sm flex items-center gap-2 shadow-sm"
+                onClick={() => navigate('/reception')}
+              >
+                Tiếp nhận & Cấp số
+              </Button>
+            )}
+            {permissions.canViewEmr && (
+              <Button
+                icon={<MedicineBoxOutlined />}
+                className="medical-hero-btn-secondary h-10 px-4 rounded-xl font-medium text-sm flex items-center gap-2"
+                onClick={() => navigate('/examinations')}
+              >
+                Phòng Khám SOAP
+              </Button>
+            )}
+            {permissions.canViewBilling && (
+              <Button
+                icon={<DollarOutlined />}
+                className="medical-hero-btn-secondary h-10 px-4 rounded-xl font-medium text-sm flex items-center gap-2"
+                onClick={() => navigate('/billing')}
+              >
+                Thu Viện phí & VietQR
+              </Button>
+            )}
+            {permissions.canViewPharmacy && (
+              <Button
+                icon={<MedicineBoxOutlined />}
+                className="medical-hero-btn-secondary h-10 px-4 rounded-xl font-medium text-sm flex items-center gap-2"
+                onClick={() => navigate('/pharmacy')}
+              >
+                Nhà thuốc BV
+              </Button>
+            )}
+            {(permissions.isAdmin || permissions.isDoctor || permissions.isReceptionist || permissions.isTriage) && (
+              <Button
+                icon={<SoundOutlined />}
+                className="medical-hero-btn-secondary h-10 px-3.5 rounded-xl font-medium text-sm flex items-center gap-2"
+                onClick={() => showSuccessAlert('Phát thanh Y tế', 'Đã gửi thông báo điều phối tới toàn bộ loa sảnh chờ các tầng.')}
+              >
+                Loa Viện
+              </Button>
+            )}
           </div>
         </div>
       </div>
@@ -543,19 +571,19 @@ export const DashboardPage: React.FC = () => {
         <Col xs={24} xl={14}>
           <Card
             title={
-              <div className="flex items-center justify-between w-full">
-                <div className="flex items-center gap-2">
-                  <BarChartOutlined className="text-sky-600 text-lg" />
-                  <div>
-                    <span className="font-bold text-slate-800 dark:text-slate-100 text-base block">
+              <div className="flex flex-wrap items-center justify-between gap-2 w-full py-1">
+                <div className="flex items-start gap-2 min-w-0 flex-1">
+                  <BarChartOutlined className="text-sky-600 text-lg mt-0.5 shrink-0" />
+                  <div className="min-w-0">
+                    <span className="font-bold text-slate-800 dark:text-slate-100 text-sm md:text-base block whitespace-normal leading-snug">
                       Sơ Đồ Lượt Khám & Chỉ Định Cận Lâm Sàng (CLS) Theo Khoa
                     </span>
-                    <span className="text-xs text-slate-500 font-normal">
+                    <span className="text-xs text-slate-500 font-normal block whitespace-normal">
                       Phân tích lưu lượng bệnh nhân và chỉ định xét nghiệm/X-Quang thời gian thực
                     </span>
                   </div>
                 </div>
-                <Tag color="cyan" className="font-semibold">Hôm nay</Tag>
+                <Tag color="cyan" className="font-semibold shrink-0 m-0">Hôm nay</Tag>
               </div>
             }
             bordered={false}
@@ -591,38 +619,38 @@ export const DashboardPage: React.FC = () => {
           </Card>
         </Col>
 
-        <Col xs={24} xl={10}>
+        <Col xs={24} sm={24} xl={10}>
           <Card
             title={
-              <div className="flex items-center justify-between w-full">
-                <div className="flex items-center gap-2">
-                  <PieChartOutlined className="text-emerald-600 text-lg" />
-                  <div>
-                    <span className="font-bold text-slate-800 dark:text-slate-100 text-base block">
+              <div className="flex flex-wrap items-center justify-between gap-2 w-full py-1">
+                <div className="flex items-start gap-2 min-w-0 flex-1">
+                  <PieChartOutlined className="text-emerald-600 text-lg mt-0.5 shrink-0" />
+                  <div className="min-w-0">
+                    <span className="font-bold text-slate-800 dark:text-slate-100 text-sm md:text-base block whitespace-normal leading-snug">
                       Sơ Đồ Phân Bổ Kênh Tiếp Nhận
                     </span>
-                    <span className="text-xs text-slate-500 font-normal">
+                    <span className="text-xs text-slate-500 font-normal block whitespace-normal">
                       Tỷ trọng đăng ký qua App, Quầy lễ tân & Cấp cứu
                     </span>
                   </div>
                 </div>
-                <Tag color="blue" className="font-semibold font-mono">{todayQueue.length + appointments.length} Ca</Tag>
+                <Tag color="blue" className="font-semibold font-mono shrink-0 m-0">{todayQueue.length + appointments.length} Ca</Tag>
               </div>
             }
             bordered={false}
             className="rounded-2xl bg-white dark:bg-slate-800 hover-lift shadow-sm border border-sky-100 dark:border-slate-700"
           >
             <div className="w-full h-80 flex flex-col items-center justify-center">
-              <ResponsiveContainer width="100%" height={210}>
-                <PieChart>
+              <ResponsiveContainer width="100%" height={215}>
+                <PieChart margin={{ top: 14, right: 14, bottom: 14, left: 14 }}>
                   <Pie
                     data={receptionSourceData}
                     dataKey="value"
                     nameKey="name"
                     cx="50%"
                     cy="50%"
-                    innerRadius={55}
-                    outerRadius={85}
+                    innerRadius={44}
+                    outerRadius={68}
                     paddingAngle={4}
                     label={({ percent }) => `${(percent * 100).toFixed(0)}%`}
                   >
@@ -946,14 +974,16 @@ export const DashboardPage: React.FC = () => {
               >
                 Làm mới Realtime
               </Button>
-              <Button
-                type="primary"
-                size="small"
-                style={{ backgroundColor: '#0284c7' }}
-                onClick={() => navigate('/reception')}
-              >
-                Quản lý Tiếp Nhận
-              </Button>
+              {permissions.canRegisterPatient && (
+                <Button
+                  type="primary"
+                  size="small"
+                  style={{ backgroundColor: '#0284c7' }}
+                  onClick={() => navigate('/reception')}
+                >
+                  Quản lý Tiếp Nhận
+                </Button>
+              )}
             </Space>
           }
           items={[
@@ -1052,8 +1082,9 @@ export const DashboardPage: React.FC = () => {
                         <Button
                           type="primary"
                           size="small"
-                          disabled={row.rawStatus === 'CheckedIn' || row.rawStatus === 'Completed' || row.rawStatus === 'Cancelled'}
-                          style={{ backgroundColor: '#10b981' }}
+                          disabled={!permissions.canCheckInAppointmentQr || row.rawStatus === 'CheckedIn' || row.rawStatus === 'Completed' || row.rawStatus === 'Cancelled'}
+                          icon={!permissions.canCheckInAppointmentQr ? <LockOutlined /> : undefined}
+                          style={permissions.canCheckInAppointmentQr ? { backgroundColor: '#0284c7' } : undefined}
                           onClick={async () => {
                             try {
                               await appointmentService.checkInWithQr(row.id);

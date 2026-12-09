@@ -40,9 +40,15 @@ api.interceptors.response.use(
     const { status, data, config } = error.response;
     const url = config?.url || '';
 
-    // 2. Bẫy lỗi 401 Hết hạn phiên đăng nhập
+    // 2. Bẫy lỗi 401 Hết hạn phiên đăng nhập (Bỏ qua luồng Kiosk chưa ghép đôi / logout / auth)
     if (status === 401) {
-      if (!url.includes('/auth/me') && !url.includes('/auth/complete-profile') && !url.includes('/auth/google-login')) {
+      if (
+        !url.includes('/auth/me') &&
+        !url.includes('/auth/logout') &&
+        !url.includes('/auth/complete-profile') &&
+        !url.includes('/auth/google-login') &&
+        !url.includes('/kiosk/')
+      ) {
         localStorage.removeItem('token');
         localStorage.removeItem('user');
         showToast('Phiên làm việc đã hết hạn. Vui lòng đăng nhập lại.', 'warning');

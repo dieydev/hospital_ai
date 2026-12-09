@@ -2,6 +2,46 @@ import { create } from 'zustand';
 import { UserAccount, UserRole } from '../types';
 import api from '../services/api';
 import dayjs from 'dayjs';
+import { STAFF_ROLES_LOWER } from '../utils/rbac';
+
+const clearClinicalPhiStorage = () => {
+  try {
+    const fixedPhiKeys = [
+      'hospital_triage_vital_signs',
+      'hospital_local_queue_tickets',
+      'hospital_dispensing_prescriptions',
+      'hospital_drug_catalog_store',
+      'hospital_registered_users',
+      'hospital_accounts_data_v1',
+    ];
+    fixedPhiKeys.forEach((k) => localStorage.removeItem(k));
+
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const k = localStorage.key(i);
+      if (
+        k &&
+        (k.startsWith('vitals_') ||
+          k.startsWith('previous_exam_') ||
+          k.startsWith('followup_appointment_'))
+      ) {
+        keysToRemove.push(k);
+      }
+    }
+    keysToRemove.forEach((k) => localStorage.removeItem(k));
+
+    const sessionKeysToRemove: string[] = [];
+    for (let i = 0; i < sessionStorage.length; i += 1) {
+      const k = sessionStorage.key(i);
+      if (k && (k.startsWith('previous_exam_') || k.startsWith('followup_appointment_'))) {
+        sessionKeysToRemove.push(k);
+      }
+    }
+    sessionKeysToRemove.forEach((k) => sessionStorage.removeItem(k));
+  } catch {
+    // ignore storage errors
+  }
+};
 
 interface AuthState {
   user: UserAccount | null;
@@ -50,10 +90,6 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         const currentUser = get().user;
 
         const rawRoles: string[] = raw.roles || raw.vaiTro || currentUser?.vaiTro || [];
-        const STAFF_ROLES_LOWER = [
-          'admin', 'doctor', 'receptionist', 'triage', 'pharmacy', 'nurse', 'cashier',
-          'quản trị viên', 'bác sĩ', 'nhân viên tiếp nhận', 'nhân viên sàng lọc bệnh', 'nhà thuốc', 'y tế', 'thu ngân'
-        ];
         const isStaffOrAdmin = rawRoles.some((r: string) =>
           STAFF_ROLES_LOWER.includes(r.toLowerCase())
         );
@@ -146,8 +182,13 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     return get().user;
   },
   logout: () => {
+    const activeToken = get().token || localStorage.getItem('token');
+    if (activeToken && !activeToken.startsWith('token_') && !activeToken.startsWith('mock_')) {
+      api.post('/auth/logout').catch(() => {});
+    }
     localStorage.removeItem('token');
     localStorage.removeItem('user');
+    clearClinicalPhiStorage();
     set({ user: null, token: null });
   },
 }));

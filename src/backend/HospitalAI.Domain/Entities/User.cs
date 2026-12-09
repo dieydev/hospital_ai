@@ -13,6 +13,7 @@ public class User
     public string PhoneNumber { get; set; } = string.Empty; // SoDienThoai
     public bool IsActive { get; set; } = true; // TrangThaiKichHoat
     public bool TwoFactorEnabled { get; set; } = false; // BaoMatHaiLop
+    public int TokenVersion { get; set; } = 1; // Tăng khi đăng xuất / đổi mật khẩu / khóa để thu hồi JWT cũ
     public string? Specialty { get; set; }
     public string? Title { get; set; }
     public string AvatarUrl { get; set; } = string.Empty;

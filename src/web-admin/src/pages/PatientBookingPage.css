@@ -2307,26 +2307,29 @@
    ========================================================================== */
 .elderly-floating-widget-wrap  { 
   position: fixed;
-  bottom: 24px;
-  left: 20px;
-  z-index: 999;
+  bottom: 18px;
+  left: 16px;
+  z-index: 950;
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: 8px;
  }
 
 .elderly-floating-toggle-btn  { 
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  background: #ffffff;
+  justify-content: center;
+  gap: 6px;
+  background: rgba(255, 255, 255, 0.96);
   color: #0369a1;
-  border: 2px solid #0284c7;
-  padding: 8px 16px;
-  border-radius: 30px;
+  border: 1.5px solid #0284c7;
+  padding: 6px 10px;
+  border-radius: 999px;
   font-weight: 800;
-  font-size: 13.5px;
-  
+  font-size: 12.5px;
+  box-shadow: 0 6px 18px rgba(2, 132, 199, 0.18);
+  backdrop-filter: blur(8px);
   cursor: pointer;
   transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
   user-select: none;
@@ -3402,23 +3405,27 @@ html, body, #root, .booking-page-container {
 
 .summary-total-box  { 
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
+  gap: 4px 12px;
   padding: 8px 4px 2px;
  }
 
 .summary-total-label  { 
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 800;
   color: #0f172a;
   letter-spacing: 0.02em;
  }
 
 .summary-total-amount  { 
-  font-size: 22px;
+  font-size: 20px;
   font-weight: 900;
   color: #0284c7;
   letter-spacing: -0.02em;
+  text-align: right;
+  word-break: break-word;
  }
 
 .summary-guarantee-note  { 

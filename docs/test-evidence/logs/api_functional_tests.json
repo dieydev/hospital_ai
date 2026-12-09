@@ -1,0 +1,391 @@
+{
+  "executedAt": "2026-12-08T12:08:16.351Z",
+  "summary": {
+    "Đạt": 33,
+    "Không đạt": 4,
+    "Cần xác nhận": 1
+  },
+  "total": 38,
+  "cases": [
+    {
+      "code": "AUTH-API-01",
+      "module": "Đăng nhập & Đăng xuất",
+      "scenario": "Thử đăng nhập với tài khoản giả định admin / mật khẩu admin",
+      "input": "POST /api/auth/login {\"username\":\"admin\",\"password\":\"admin\"}",
+      "steps": "Gửi POST tới /api/auth/login với cặp admin/admin",
+      "expected": "Hệ thống từ chối đăng nhập (HTTP 400/401) do mật khẩu sai & không đủ chuẩn tối thiểu 6 ký tự",
+      "actual": "HTTP 400 (54ms): {\"type\":\"https://tools.ietf.org/html/rfc9110#section-15.5.1\",\"title\":\"One or more validation errors occurred.\",\"status\":400,\"errors\":{\"Password\":[\"Mật khẩu tối thiểu 6 ký tự\"]},\"traceId\":\"00-22e380f0f3b1dd207f176884dbe16044-e4a00c130e3f6f50-00\"}",
+      "status": "Đạt"
+    },
+    {
+      "code": "AUTH-API-02",
+      "module": "Đăng nhập & Đăng xuất",
+      "scenario": "Đăng nhập hợp lệ đầy đủ 8 vai trò kiểm thử thực tế",
+      "input": "username in [admin, dr.duy, dr.dung, receptionist, triage01, nurse01, pharmacy01, cashier01, patient01], password=HospitalAI@2026!",
+      "steps": "Lần lượt gọi POST /api/auth/login cho từng tài khoản thật",
+      "expected": "Tất cả 9/9 tài khoản trả về HTTP 200, JWT Token hợp lệ và danh sách Roles khớp DB",
+      "actual": "Đăng nhập thành công 9/9 tài khoản: admin(Admin); dr.duy(Doctor,Admin); dr.dung(Doctor); receptionist(Receptionist); triage01(Triage); nurse01(Nurse); pharmacy01(Pharmacy); cashier01(Cashier); patient01(Patient)",
+      "status": "Đạt"
+    },
+    {
+      "code": "AUTH-API-03",
+      "module": "Đăng nhập & Đăng xuất",
+      "scenario": "Nhập đúng tên tài khoản nhưng sai mật khẩu",
+      "input": "username=\"cashier01\", password=\"WrongPassword@123\"",
+      "steps": "Gửi POST /api/auth/login với mật khẩu sai",
+      "expected": "Trả về HTTP 400/401 kèm thông báo lỗi xác thực, không cấp Token",
+      "actual": "HTTP 400 (88ms): {\"message\":\"Tên đăng nhập hoặc mật khẩu không chính xác.\"}",
+      "status": "Đạt"
+    },
+    {
+      "code": "AUTH-API-04",
+      "module": "Đăng nhập & Đăng xuất",
+      "scenario": "Đăng nhập tài khoản không tồn tại trong hệ thống",
+      "input": "username=\"khongtontai_999\", password=HospitalAI@2026!",
+      "steps": "Gửi POST /api/auth/login với username chưa đăng ký",
+      "expected": "Trả về HTTP 400/401 từ chối xác thực",
+      "actual": "HTTP 400 (8ms): {\"message\":\"Tên đăng nhập hoặc mật khẩu không chính xác.\"}",
+      "status": "Đạt"
+    },
+    {
+      "code": "AUTH-API-05",
+      "module": "Đăng nhập & Đăng xuất",
+      "scenario": "Bỏ trống tài khoản/mật khẩu khi gọi trực tiếp API Login",
+      "input": "3 payload: {username:\"\",password:\"\"}, {username:\"\",password:\"...\"}, {username:\"admin\",password:\"\"}",
+      "steps": "Gửi 3 request POST /api/auth/login thiếu trường bắt buộc",
+      "expected": "Cả 3 request trả về HTTP 400 BadRequest (DataAnnotations validation)",
+      "actual": "emptyBoth=400, emptyUser=400, emptyPass=400 | body={\"type\":\"https://tools.ietf.org/html/rfc9110#section-15.5.1\",\"title\":\"One or more validation errors occurred.\",\"status\":400,\"errors\":{\"Password\":[\"Mật khẩu không được để trống\",\"Mậ",
+      "status": "Đạt"
+    },
+    {
+      "code": "AUTH-API-06",
+      "module": "Đăng nhập & Đăng xuất",
+      "scenario": "Truy cập endpoint bảo vệ khi chưa đăng nhập hoặc dùng JWT giả mạo",
+      "input": "GET /api/auth/me (không Header Authorization và Header JWT sai chữ ký)",
+      "steps": "Gọi GET /api/auth/me không token và token giả",
+      "expected": "Đều trả về HTTP 401 Unauthorized",
+      "actual": "noToken=401, forgedJwt=401",
+      "status": "Đạt"
+    },
+    {
+      "code": "AUTH-API-07",
+      "module": "Đăng nhập & Đăng xuất",
+      "scenario": "Đổi mật khẩu với mật khẩu hiện tại không đúng",
+      "input": "Account: patient01 | currentPassword=\"WrongCurrent@123\", newPassword=\"NewPassword@123\"",
+      "steps": "Gọi POST /api/auth/change-password bằng JWT patient01",
+      "expected": "Trả về HTTP 400 thông báo mật khẩu hiện tại không chính xác",
+      "actual": "HTTP 400 (90ms): {\"message\":\"Mật khẩu hiện tại không chính xác.\"}",
+      "status": "Đạt"
+    },
+    {
+      "code": "ACC-API-01",
+      "module": "Quản lý Tài khoản & Phân quyền",
+      "scenario": "Nhân sự không phải Admin gọi API lấy danh sách tài khoản",
+      "input": "Tokens: dr.dung (Doctor), receptionist, cashier01 -> GET /api/auth/users",
+      "steps": "Gọi GET /api/auth/users bằng JWT không có quyền Admin",
+      "expected": "Tất cả trả về HTTP 403 Forbidden",
+      "actual": "Doctor=403, Receptionist=403, Cashier=403",
+      "status": "Đạt"
+    },
+    {
+      "code": "ACC-API-02",
+      "module": "Quản lý Tài khoản & Phân quyền",
+      "scenario": "Admin xem danh sách và tạo mới tài khoản nhân sự hợp lệ",
+      "input": "Admin JWT -> POST /api/auth/users username=uat_staff_692935, role=Nurse, phone=0988692935",
+      "steps": "Admin gọi GET /api/auth/users, sau đó POST /api/auth/users tạo mới tài khoản",
+      "expected": "GET trả HTTP 200 (danh sách >0), POST tạo mới trả HTTP 200/201 kèm User ID mới",
+      "actual": "GET=200(count=37), POST=200: {\"id\":\"50225c16-c2a1-4cd2-a044-d88bbd7c93e9\",\"username\":\"uat_staff_692935\",\"fullName\":\"Nhân viên Kiểm thử UAT\",\"email\":\"uat_staff_692935@hospital.ai\",\"phoneNumber\":\"0988692935\",\"roles\":[\"Nurse\"],\"depa",
+      "status": "Đạt"
+    },
+    {
+      "code": "ACC-API-03",
+      "module": "Quản lý Tài khoản & Phân quyền",
+      "scenario": "Tạo tài khoản trùng tên đăng nhập đã tồn tại",
+      "input": "Admin JWT -> POST /api/auth/users username=uat_staff_692935",
+      "steps": "Gửi POST /api/auth/users với username trùng lặp",
+      "expected": "Trả về HTTP 400/409 từ chối tạo tài khoản trùng",
+      "actual": "HTTP 400 (9ms): {\"message\":\"Tên đăng nhập 'uat_staff_692935' đã tồn tại trong hệ thống.\"}",
+      "status": "Đạt"
+    },
+    {
+      "code": "ACC-API-04",
+      "module": "Quản lý Tài khoản & Phân quyền",
+      "scenario": "Khóa/mở khóa tài khoản, chặn đăng nhập khi bị khóa và đặt lại mật khẩu",
+      "input": "UserId=50225c16-c2a1-4cd2-a044-d88bbd7c93e9 (uat_staff_692935)",
+      "steps": "1) Admin PUT toggle-status (khóa) -> 2) Thử Login -> 3) Mở khóa -> 4) POST reset-password -> 5) Đăng nhập mật khẩu mới -> 6) Khóa lại giữ sạch DB",
+      "expected": "Khi khóa trả 400/401/403 từ chối login; sau mở khóa + reset-password đăng nhập mật khẩu mới đạt HTTP 200",
+      "actual": "Lock=200(active=false), LoginWhileLocked=400, Unlock=200(active=true), Reset=200, LoginNewPass=200",
+      "status": "Đạt"
+    },
+    {
+      "code": "PAT-API-01",
+      "module": "Quản lý Bệnh nhân",
+      "scenario": "Tiếp nhận tạo mới hồ sơ bệnh nhân đầy đủ dữ liệu hợp lệ (có BHYT)",
+      "input": "Receptionist JWT | fullName=\"Bệnh Nhân BHYT UAT 692935\", CCCD=079097692935, BHYT=\"GD4791234567890\"",
+      "steps": "Gửi POST /api/patients với dữ liệu hợp lệ",
+      "expected": "Trả về HTTP 201 Created, tự sinh mã bệnh nhân BN-... và lưu đúng CCCD, BHYT",
+      "actual": "HTTP 201 (35ms): {\"id\":\"4db707d7-7ab0-4fb5-8796-8ca11d850449\",\"userId\":null,\"patientCode\":\"BN2026972053\",\"fullName\":\"Bệnh Nhân BHYT UAT 692935\",\"gender\":\"Nam\",\"dateOfBirth\":\"1990-05-15T00:00:00Z\",\"age\":36,\"identityCardNumber\":\"079097692935\",\"healthInsuranceNumber\":\"GD4791234567890\",\"phoneNumber\":\"\",\"email\":null,\"address\":\"123 Đường 3/2, Quận 10, TP.HCM\",\"profession\":null,\"medicalHistory\":null,\"drugAllergies\":null,\"bloodType\":null,\"emergencyContactName\":null,\"emergencyContactPhone\":null,\"emergencyContactRelation\":null,\"emergencyContactAddress\":null,\"createdAt\":\"2026-12-08T12:08:14.5694628Z\",\"updatedAt\":null}",
+      "status": "Đạt"
+    },
+    {
+      "code": "PAT-API-02",
+      "module": "Quản lý Bệnh nhân",
+      "scenario": "Nhập sai định dạng CCCD (<9 chữ số hoặc chứa chữ) khi tạo bệnh nhân",
+      "input": "identityCardNumber=\"ABC123\" (không phải 9-12 chữ số)",
+      "steps": "Gửi POST /api/patients với CCCD sai định dạng",
+      "expected": "Trả về HTTP 400 BadRequest báo lỗi định dạng số CCCD/CMND",
+      "actual": "HTTP 400 (12ms): {\"type\":\"https://tools.ietf.org/html/rfc9110#section-15.5.1\",\"title\":\"One or more validation errors occurred.\",\"status\":400,\"errors\":{\"IdentityCardNumber\":[\"Số CCCD/CMND phải là dãy 9-12 chữ số\"]},\"traceId\":\"00-07be75285bf6f19ad06fc0efd6068954-8b8e7a49035462cb-00\"}",
+      "status": "Đạt"
+    },
+    {
+      "code": "PAT-API-03",
+      "module": "Quản lý Bệnh nhân",
+      "scenario": "Tạo hồ sơ bệnh nhân trùng số CCCD đã tồn tại",
+      "input": "identityCardNumber=079097692935 (trùng với PAT-API-01)",
+      "steps": "Gửi POST /api/patients với số CCCD đã có trong DB",
+      "expected": "Trả về HTTP 400/409 từ chối tạo hồ sơ trùng CCCD",
+      "actual": "HTTP 409 (20ms): {\"message\":\"Số CCCD 079097692935 đã tồn tại trên hệ thống!\"}",
+      "status": "Đạt"
+    },
+    {
+      "code": "PAT-API-04",
+      "module": "Quản lý Bệnh nhân",
+      "scenario": "Kiểm tra phân quyền Cập nhật (PUT) và Xóa (DELETE) hồ sơ bệnh nhân",
+      "input": "PatientId=e51cd9cb-e1bf-4922-a606-219d38e506cd | Cashier, Patient, Receptionist, Doctor, Admin",
+      "steps": "Gọi PUT /api/patients/{id} từ Cashier/Patient/Receptionist và DELETE từ Doctor/Admin",
+      "expected": "Cashier/Patient sửa trả 403; Receptionist sửa đạt 200; Doctor xóa trả 403; Admin xóa đạt 200/204",
+      "actual": "PUT_Cashier=403, PUT_Patient=403, PUT_Receptionist=200, DEL_Doctor=403, DEL_Admin=200",
+      "status": "Đạt"
+    },
+    {
+      "code": "PAT-API-05",
+      "module": "Quản lý Bệnh nhân",
+      "scenario": "Chặn lỗ hổng IDOR khi Bệnh nhân xem hồ sơ của người bệnh khác hoặc toàn danh sách",
+      "input": "patient01 JWT -> GET /api/patients/4db707d7-7ab0-4fb5-8796-8ca11d850449 & GET /api/patients",
+      "steps": "Dùng JWT của patient01 truy cập hồ sơ bệnh nhân UAT và danh sách toàn viện",
+      "expected": "Trả về HTTP 403 Forbidden cho cả hai yêu cầu",
+      "actual": "ViewOther=403, ListAll=403",
+      "status": "Đạt"
+    },
+    {
+      "code": "APT-API-01",
+      "module": "Đặt lịch khám & Khung giờ",
+      "scenario": "Bệnh nhân tra cứu khung giờ trống và đặt lịch khám hợp lệ",
+      "input": "date=2026-12-13, dept=\"Khoa Nội Tổng Hợp\", slot=\"07:30 - 08:00\"",
+      "steps": "1) GET /api/appointments/slots -> 2) POST /api/appointments với thông tin hợp lệ",
+      "expected": "Trả HTTP 200/201, sinh mã QR Check-in và trạng thái Pending",
+      "actual": "Slots=200(count=11), Create=200(id=81f15c9e-8f87-4cd3-8817-69d787dc06df,qr=MEDQR|81f15c9e-8f87-4cd3-8817-)",
+      "status": "Đạt"
+    },
+    {
+      "code": "APT-API-02",
+      "module": "Đặt lịch khám & Khung giờ",
+      "scenario": "Đặt lịch khám thiếu thông tin bắt buộc (họ tên, SĐT, ngày/giờ khám)",
+      "input": "POST /api/appointments {\"patientName\":\"\",\"patientPhone\":\"\",\"appointmentDate\":\"\",\"appointmentTime\":\"\"}",
+      "steps": "Gửi payload rỗng tới POST /api/appointments",
+      "expected": "Trả HTTP 400 BadRequest báo lỗi thiếu thông tin bắt buộc",
+      "actual": "HTTP 400 (6ms): {\"message\":\"Vui lòng điền đầy đủ họ tên, số điện thoại, ngày khám và khung giờ khám.\"}",
+      "status": "Đạt"
+    },
+    {
+      "code": "APT-API-03",
+      "module": "Đặt lịch khám & Khung giờ",
+      "scenario": "Phân quyền khóa khung giờ khám và chặn đặt lịch vào khung giờ đã khóa",
+      "input": "slot=15:30 - 16:00 (2026-12-14), CCCD mới=079096692935 | Cashier vs Receptionist",
+      "steps": "1) Cashier thử khóa slot -> 2) Receptionist khóa slot -> 3) Đặt lịch MỚI hoàn toàn vào đúng khung giờ vừa khóa -> 4) Mở khóa lại",
+      "expected": "Cashier bị 403; Receptionist khóa được (200); đặt lịch vào khung giờ đã khóa phải bị chặn (HTTP 400)",
+      "actual": "CasLock=403, RecLock=200(isLocked=true), BookIntoLockedSlot=200(id=ea6dbc8d-aba7-4295-a5db-f649b0612aad) [BUG: CreateAppointment không kiểm tra IsLocked từ time_slots_quota], Unlock=200",
+      "status": "Không đạt"
+    },
+    {
+      "code": "APT-API-04",
+      "module": "Đặt lịch khám & Khung giờ",
+      "scenario": "Duyệt xác nhận lịch, chặn Check-in QR trước ngày hẹn, phân quyền Cashier & dời/hủy lịch",
+      "input": "AppointmentId=81f15c9e-8f87-4cd3-8817-69d787dc06df (2026-12-13)",
+      "steps": "1) Receptionist xác nhận Confirmed -> 2) Cashier thử checkin-qr -> 3) Receptionist thử checkin-qr sớm 5 ngày -> 4) Patient dời lịch -> 5) Patient hủy lịch",
+      "expected": "Confirm=200; Cashier bị 403; Receptionist check-in trước ngày hẹn bị 400; Reschedule=200 & Cancel=200",
+      "actual": "Confirm=200, CheckIn_Cashier=403, CheckIn_EarlyFuture=400({\"message\":\"Lịch hẹn ngày 2026-12-07 đã quá hạn tiếp nhận (hết ngày khám). Quý khách vui l), Resched=200, Cancel=200",
+      "status": "Đạt"
+    },
+    {
+      "code": "APT-API-05",
+      "module": "Đặt lịch khám & Khung giờ",
+      "scenario": "Check-in điện tử bằng mã QR cho lịch hẹn đúng ngày khám hôm nay",
+      "input": "AppointmentDate=2026-12-08, QR=MEDQR|ab9e6201-e2b5-4cfd-937b-df6e02ffc3",
+      "steps": "1) Đặt lịch khám ngày hôm nay -> 2) Nhân viên Tiếp nhận quét QR qua POST /api/appointments/checkin-qr",
+      "expected": "Trả HTTP 200 OK và cập nhật CheckInStatus = CheckedInQR (hoặc Status = CheckedIn)",
+      "actual": "CreateToday=200(id=ab9e6201-e2b5-4cfd-937b-df6e02ffc355), CheckInToday=400(checkInStatus=undefined,status=undefined)",
+      "status": "Không đạt"
+    },
+    {
+      "code": "QUE-API-01",
+      "module": "Tiếp nhận, Hàng chờ & Sàng lọc",
+      "scenario": "Cấp số thứ tự hàng chờ và chống cấp trùng bằng IdempotencyKey",
+      "input": "patientId=4db707d7-7ab0-4fb5-8796-8ca11d850449, dept=Khoa Nội Tổng Hợp, idempotencyKey=UAT-BHYT-692935",
+      "steps": "Gửi 2 lần liên tiếp POST /api/queue/issue cùng IdempotencyKey",
+      "expected": "Lần 1 cấp STT mới (200/201), lần 2 trả về đúng phiếu STT cũ không tạo bản ghi trùng",
+      "actual": "Issue1=200(STT=105,id=48b384e8-2592-44f0-8442-cbebe505c46a), Issue2=200(id=48b384e8-2592-44f0-8442-cbebe505c46a)",
+      "status": "Đạt"
+    },
+    {
+      "code": "QUE-API-02A",
+      "module": "Tiếp nhận, Hàng chờ & Sàng lọc",
+      "scenario": "Sàng lọc Triage bệnh nhân có BHYT: lưu sinh hiệu Server & miễn tạm ứng trước (WaivedBhytOrEmergency)",
+      "input": "Ticket=48b384e8-2592-44f0-8442-cbebe505c46a (BN có BHYT GD4791234567890) | HA=125/80, Mạch=86, Temp=38.5",
+      "steps": "1) triage01 PUT triage-route -> 2) Bác sĩ gọi GET /api/queue kiểm tra object vitals & paymentStatus",
+      "expected": "Trả 200 OK, paymentStatus=InsuranceWaived, billingAction=WaivedBhytOrEmergency và vitals.pulse=86 lưu ở Server",
+      "actual": "Triage=200(action=WaivedBhytOrEmergency,payStatus=InsuranceWaived), QueueVitals={\"bloodPressure\":\"125/80\",\"pulse\":86,\"temperature\":38.5,\"spO2\":98,\"respiratoryRate\":20,\"height\":170,\"weight\":68,\"bmi\":23",
+      "status": "Đạt"
+    },
+    {
+      "code": "QUE-API-02B",
+      "module": "Tiếp nhận, Hàng chờ & Sàng lọc",
+      "scenario": "Sàng lọc Triage bệnh nhân không BHYT: tự động sinh hóa đơn Registration & mã thanh toán HAI",
+      "input": "selfPayPatientId=70cd61bb-f96c-4023-b386-6a082ad58d6c, dept=Khoa Nội Tổng Hợp",
+      "steps": "Cấp STT và gọi PUT triage-route cho bệnh nhân tự túc không có BHYT",
+      "expected": "Trả 200 OK, billingAction=Created, tạo BillingId hợp lệ & paymentCode bắt đầu bằng HAI",
+      "actual": "BillingAction=Created, BillingId=360af035-d9fd-4e66-bbf8-fc236d1794e8, PaymentCode=HAIB93A6EED, Amount=150000",
+      "status": "Đạt"
+    },
+    {
+      "code": "QUE-API-03",
+      "module": "Tiếp nhận, Hàng chờ & Sàng lọc",
+      "scenario": "Phân quyền Gọi bệnh nhân tiếp theo tại phòng khám",
+      "input": "deptId=2bcb7d9a-516f-4fee-9193-ae23d6b5f18b | Receptionist, Triage vs Doctor",
+      "steps": "Gọi POST /api/queue/departments/{id}/call-next từ 3 vai trò",
+      "expected": "Receptionist và Triage nhận HTTP 403; Doctor được phép gọi (200/204/404)",
+      "actual": "Rec=403, Triage=403, Doc=200",
+      "status": "Đạt"
+    },
+    {
+      "code": "QUE-API-04",
+      "module": "Tiếp nhận, Hàng chờ & Sàng lọc",
+      "scenario": "Xác thực Trạm Kiosk (KIOSK-SANH-A-01), che PII trên bảng công khai & cấp STT walk-in",
+      "input": "Terminal=KIOSK-SANH-A-01 + Secret hợp lệ vs không có header",
+      "steps": "1) GET /api/kiosk/terminals -> 2) GET /api/kiosk/board không header & có header Kiosk -> 3) POST /api/kiosk/walkin-issue không auth & có auth Kiosk",
+      "expected": "Không auth bị 401; Có header Kiosk trả board 200 với tên che PII (***) & walkin-issue đạt 200/201",
+      "actual": "Terminals=200(count=3), BoardAnon=401, BoardKiosk=200(sample=\"Bệnh N*** U** 4***\"), WalkInBad=401, WalkInOk=200(outcome=SUCCESS)",
+      "status": "Đạt"
+    },
+    {
+      "code": "EXM-API-01",
+      "module": "Khám bệnh SOAP, CLS & Ký số EMR",
+      "scenario": "Phân quyền tạo phiếu khám SOAP & tạo chỉ định CLS + đơn thuốc",
+      "input": "Patient=4db707d7-7ab0-4fb5-8796-8ca11d850449, Doctor=6d71ba25-518b-467d-ac21-2fb8459c1218, Med=Acemuc 200mg (Acetylcysteine)",
+      "steps": "Nurse và Admin thử POST /api/examinations; sau đó Bác sĩ (dr.dung) tạo phiếu khám trạng thái Chờ CLS",
+      "expected": "Nurse & Admin bị 403 Forbidden; Bác sĩ tạo thành công HTTP 201 kèm ServiceOrder & Prescription",
+      "actual": "Nurse=403, Admin=403, Doc=201(code=LK20261208-0003,med=\"Acemuc 200mg (Acetylcysteine)\",clsId=57e241f2-7291-4e81-8121-247ada6e17a4)",
+      "status": "Đạt"
+    },
+    {
+      "code": "EXM-API-02",
+      "module": "Khám bệnh SOAP, CLS & Ký số EMR",
+      "scenario": "Chặn hoàn thành bệnh án khi còn CLS chờ kết quả; cập nhật kết quả CLS rồi hoàn tất",
+      "input": "ExamId=1b6adebe-2f2e-4877-bdd7-540c1c9c7b6c, ClsDetailId=57e241f2-7291-4e81-8121-247ada6e17a4",
+      "steps": "1) Bác sĩ PUT Hoàn thành khi CLS đang chờ -> 2) Triage thử cập nhật CLS -> 3) Nurse cập nhật kết quả CLS -> 4) Bác sĩ Hoàn thành (có kèm PrescriptionDetails như UI gửi)",
+      "expected": "Hoàn thành sớm bị chặn 400/409; Triage bị 403; Nurse nhập CLS đạt 200; Hoàn thành sau khi có CLS phải đạt 200",
+      "actual": "EarlyComplete=409, TriageCLS=403, NurseCLS=200, AfterComplete=500(msg=\"Đã xảy ra lỗi hệ thống khi cập nhật phiếu khám.\") [BUG: UpdateExaminationAsync xóa/thêm lại PrescriptionDetails thiếu _context.PrescriptionDetails.Add gây DbUpdateConcurrencyException HTTP 500]",
+      "status": "Không đạt"
+    },
+    {
+      "code": "EXM-API-03",
+      "module": "Khám bệnh SOAP, CLS & Ký số EMR",
+      "scenario": "Xác thực chữ ký số SmartCA, chống giả mạo CCHN/PIN, khóa sửa/xóa sau ký & tra cứu toàn vẹn EMR",
+      "input": "ExamId=1b6adebe-2f2e-4877-bdd7-540c1c9c7b6c | pinCode=\"\" / \"ignored\" vs mật khẩu thật; client gửi License giả",
+      "steps": "1) Xin OTP -> 2) Ký PIN rỗng & \"ignored\" -> 3) Nurse thử ký -> 4) Bác sĩ ký thật -> 5) Thử sửa/xóa sau ký -> 6) GET verify-signature công khai",
+      "expected": "PIN rỗng/sai bị 401; Nurse bị 403; Ký thật đạt 200 & bỏ qua CCHN giả; Sửa/Xóa sau ký bị 409; Verify công khai phải trả isValid=true",
+      "actual": "OTP=200, EmptyPin=401, WrongPin=401, Nurse=403, ValidSign=200(spoofIgnored=true,lic=003190/BYT-GPHN), EditSigned=409, DelSigned=409, Verify=200(isValid=false,msg=\"CẢNH BÁO: Dữ liệu hồ sơ bệnh án hoặc chữ ký điện tử có dấu hiệu bị chỉnh sửa/giả mạo sau khi ký số!\") [BUG: SignedAt mất DateTimeKind.Utc khi đọc từ SQL Server datetime2 khiến HMAC verify trả isValid=false]",
+      "status": "Không đạt"
+    },
+    {
+      "code": "EXM-API-04",
+      "module": "Khám bệnh SOAP, CLS & Ký số EMR",
+      "scenario": "Kiểm tra API Liên thông đơn thuốc Quốc gia (ERX)",
+      "input": "POST /api/examinations/1b6adebe-2f2e-4877-bdd7-540c1c9c7b6c/sync-national-erx",
+      "steps": "Bác sĩ gọi POST /api/examinations/{id}/sync-national-erx",
+      "expected": "Cần xác nhận nghiệp vụ/hạ tầng: Backend có hỗ trợ API liên thông ERX hay là tính năng chưa cài đặt ở phía Server",
+      "actual": "HTTP 404 (6ms): Gateway/ExaminationService chưa có route sync-national-erx",
+      "status": "Cần xác nhận"
+    },
+    {
+      "code": "PHA-API-01",
+      "module": "Nhà thuốc & Cấp phát đơn",
+      "scenario": "Phân quyền phát thuốc, trừ tồn kho chính xác, chống phát trùng & chặn hủy đơn đã phát",
+      "input": "PrescriptionId=1b6adebe-2f2e-4877-bdd7-540c1c9c7b6c, Med=Acemuc 200mg (Acetylcysteine) (tồn trước=1098, kê=2)",
+      "steps": "1) Admin/Doctor thử phát thuốc -> 2) Pharmacy phát lần 1 -> 3) Pharmacy phát trùng lần 2 -> 4) Doctor thử hủy đơn đã phát -> 5) Kiểm tra tồn kho",
+      "expected": "Admin/Doctor bị 403; Pharmacy phát lần 1 đạt 200 & trừ kho đúng 2 đơn vị; phát trùng bị chặn; hủy sau phát bị chặn",
+      "actual": "AdminDisp=403, DocDisp=403, PharmDisp1=200, PharmDisp2=409({\"message\":\"Đơn thuốc này đã được cấp phát trước đó! Không thể cấp phát trùng lặp.\",\"dispe), CancelAfter=400({\"message\":\"Đơn thuốc đã được Nhà thuốc cấp phát và xuất kho, không thể hủy!\"}), StockDelta=2",
+      "status": "Đạt"
+    },
+    {
+      "code": "BIL-API-01",
+      "module": "Viện phí & Thanh toán",
+      "scenario": "Phân quyền thu tiền mặt tại quầy và chống thanh toán lặp hóa đơn đã gạch nợ",
+      "input": "RegBill=360af035-d9fd-4e66-bbf8-fc236d1794e8 (HAIB93A6EED), NonRegBill=f51b8796-0f82-55b6-a740-471abb28a33c (ServiceOrder, HAI20261208)",
+      "steps": "1) Admin thử thu tiền -> 2) Receptionist thử thu hóa đơn CLS/Thuốc -> 3) Receptionist thu hóa đơn Registration -> 4) Cashier thu trùng hóa đơn đã Paid",
+      "expected": "Admin trả 403; Receptionist thu CLS/Thuốc bị chặn 400/403; Receptionist thu Registration đạt 200; Thu trùng bị chặn 400/409",
+      "actual": "Admin=403, RecNonReg=400({\"message\":\"Nhân viên tiếp nhận chỉ có thẩm quyền thu phí khám ban đầu (Registration). Vui lòng chuyển bệnh nh), RecReg=200, DoublePay=400({\"message\":\"Hóa đơn đã được thanh toán trước đó\"})",
+      "status": "Đạt"
+    },
+    {
+      "code": "BIL-API-02",
+      "module": "Viện phí & Thanh toán",
+      "scenario": "Đối soát chuyển khoản thủ công với mã giao dịch ngắn (< 6 ký tự)",
+      "input": "BillId=71752c6a-b824-42e0-9ea1-a9b2ddcbaa1e, transactionRef=\"123\"",
+      "steps": "Thu ngân gửi POST /api/billing/{id}/pay-transfer?transactionRef=123",
+      "expected": "Trả HTTP 400 từ chối mã đối soát quá ngắn không hợp lệ",
+      "actual": "HTTP 400 (6ms): {\"message\":\"Vui lòng cung cấp mã tham chiếu giao dịch (TransactionRef) hoặc mã chuẩn chi ngân hàng tối thiểu 6 ký tự để đối soát thanh toán hợp lệ.\"}",
+      "status": "Đạt"
+    },
+    {
+      "code": "BIL-API-03",
+      "module": "Viện phí & Thanh toán",
+      "scenario": "Webhook SePay Live: từ chối chữ ký sai/hết hạn, gạch nợ tự động bằng HMAC hợp lệ & chống phát lại",
+      "input": "Bill=HAI2D3D484D (150000 VND), TxnId=8845121, Header X-SePay-Signature HMAC-SHA256",
+      "steps": "1) Gửi chữ ký sai -> 2) Gửi timestamp quá hạn -> 3) Gửi payload ký HMAC hợp lệ -> 4) Gửi trùng TxnId -> 5) Kiểm tra Status hóa đơn & sepay-logs",
+      "expected": "Sai chữ ký & hết hạn trả 401; Lần hợp lệ đạt 200 (Processed) & Bill Status=Paid; Replay trả Ignored_Duplicate",
+      "actual": "BadSig=401, Expired=401, Valid=200(Processed), Replay=200(Ignored_Duplicate), BillStatus=Paid, LogsCount=8",
+      "status": "Đạt"
+    },
+    {
+      "code": "BIL-API-04",
+      "module": "Viện phí & Thanh toán",
+      "scenario": "Tạo URL thanh toán VNPay: chặn người dùng ẩn danh & phản hồi fail-closed khi chưa cấu hình Merchant",
+      "input": "VNPAY_TMN_CODE & VNPAY_HASH_SECRET rỗng trong .env local | Anon vs Cashier",
+      "steps": "1) Gửi anonymous POST /api/payment/create-payment-url -> 2) Cashier gửi POST create-payment-url",
+      "expected": "Anonymous bị 401 Unauthorized; Cashier nhận 503 ServiceUnavailable báo thiếu cấu hình Merchant",
+      "actual": "Anon=401, Cashier=503({\"message\":\"Cổng VNPay chưa được cấu hình Merchant. Vui lòng thanh toán bằng VietQR hoặc tại quầy.\"})",
+      "status": "Đạt"
+    },
+    {
+      "code": "AI-API-01",
+      "module": "Trợ lý AI & Nhật ký kiểm toán",
+      "scenario": "Phân quyền Clinical AI, lọc đầu vào rỗng và hành vi an toàn khi thiếu GEMINI_API_KEY",
+      "input": "Cashier/Patient vs Doctor -> POST /api/ai/ask (GEMINI_API_KEY rỗng trên môi trường local)",
+      "steps": "1) Cashier/Patient gọi /api/ai/ask -> 2) Doctor gửi prompt rỗng -> 3) Doctor gửi prompt lâm sàng hợp lệ",
+      "expected": "Cashier/Patient nhận 403; Prompt rỗng trả 400; Khi thiếu GEMINI_API_KEY trả 503 từ chối bịa phác đồ ngoại tuyến",
+      "actual": "Cas=403, Pat=403, Empty=400, DocNoKey=503({\"text\":\"Dịch vụ AI Gemini hiện chưa sẵn sàng (chưa cấu hình GEMINI_API_KEY hoặc không kết nối được máy chủ AI). Để đảm )",
+      "status": "Đạt"
+    },
+    {
+      "code": "AI-API-02",
+      "module": "Trợ lý AI & Nhật ký kiểm toán",
+      "scenario": "Kiểm tra tương tác thuốc đa đơn & dị ứng theo ma trận Dược thư Quốc gia (offline fallback an toàn)",
+      "input": "Medicines=[Warfarin 5mg, Aspirin 81mg, Amoxicillin 500mg], Allergies=\"Penicillin\"",
+      "steps": "Doctor gọi POST /api/ai/check-drug-interactions",
+      "expected": "Trả HTTP 200 phát hiện tương tác Warfarin+Aspirin và cảnh báo dị ứng chéo Penicillin-Amoxicillin",
+      "actual": "Status=200, Interactions=2, Summary=CẢNH BÁO NGUY HIỂM: Phát hiện cặp phối hợp hoặc dị ứng/bệnh nền Chống chỉ định tuyệt đối! Cần xử lý trước khi xuất đơn.",
+      "status": "Đạt"
+    },
+    {
+      "code": "AI-API-03",
+      "module": "Trợ lý AI & Nhật ký kiểm toán",
+      "scenario": "Phân quyền xem Nhật ký AI & kiểm toán hệ thống (Admin only)",
+      "input": "Doctor vs Admin -> GET /api/ailogs",
+      "steps": "Doctor và Admin lần lượt gọi GET /api/ailogs",
+      "expected": "Doctor trả HTTP 403 Forbidden; Admin trả HTTP 200 kèm nhật ký vừa phát sinh",
+      "actual": "DocLogs=403, AdminLogs=200(count=30)",
+      "status": "Đạt"
+    }
+  ]
+}

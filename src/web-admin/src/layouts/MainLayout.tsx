@@ -35,6 +35,7 @@ import { useAuthStore } from '../store/useAuthStore';
 import { useThemeStore } from '../store/useThemeStore';
 import { isStrictMode, setStrictMode } from '../utils/modeHelper';
 import { showToast } from '../utils/sweetAlert';
+import { resolveRoleFlags } from '../utils/rbac';
 import api from '../services/api';
 import { queueService } from '../services/queueService';
 import { appointmentService } from '../services/appointmentService';
@@ -222,18 +223,15 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
     </div>
   );
 
-  const checkRole = (names: string[]) => {
-    const lowerNames = names.map((n) => n.toLowerCase());
-    return Boolean(user?.vaiTro?.some((r) => lowerNames.includes(r.toLowerCase())));
-  };
-
-  const isAdmin = checkRole(['Admin', 'Quản trị viên']);
-  const isDoctor = checkRole(['Doctor', 'Bác sĩ']);
-  const isReceptionist = checkRole(['Receptionist', 'Nhân viên tiếp nhận', 'Lễ tân']);
-  const isTriage = checkRole(['Triage', 'Nhân viên sàng lọc bệnh']);
-  const isPharmacy = checkRole(['Pharmacy', 'Nhà thuốc', 'Dược sĩ']);
-  const isNurse = checkRole(['Nurse', 'Y tế', 'Nhân viên y tế']);
-  const isCashier = checkRole(['Cashier', 'Thu ngân']);
+  const {
+    isAdmin,
+    isDoctor,
+    isReceptionist,
+    isTriage,
+    isPharmacy,
+    isNurse,
+    isCashier,
+  } = resolveRoleFlags(user?.vaiTro);
   const isClinicalTeam = isAdmin || isDoctor || isNurse || isTriage || isPharmacy;
 
   // Phân quyền danh mục Menu theo đúng 7 Vai trò (RBAC):
@@ -268,14 +266,14 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
         },
         {
           key: '/kiosk',
-          icon: <ScanOutlined style={{ fontSize: 17, color: '#f59e0b' }} />,
+          icon: <ScanOutlined style={{ fontSize: 17, color: '#0284c7' }} />,
           label: (
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontWeight: 600, color: '#d97706' }}>Kiosk Quét QR (Sảnh A)</span>
-              <span className="sidebar-badge" style={{ backgroundColor: '#fef3c7', color: '#92400e' }}>Kiosk</span>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, minWidth: 0, width: '100%' }}>
+              <span style={{ fontWeight: 600, color: '#0369a1', overflow: 'hidden', textOverflow: 'ellipsis' }}>Kiosk Quét QR (Sảnh A)</span>
+              <span className="sidebar-badge" style={{ backgroundColor: '#e0f2fe', color: '#0369a1', flexShrink: 0 }}>Kiosk</span>
             </div>
           ),
-          allowed: true,
+          allowed: isAdmin || isReceptionist || isTriage,
         },
         {
           key: '/appointments',
@@ -501,13 +499,13 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
                 width: 36,
                 height: 36,
                 objectFit: 'contain',
-                filter: 'drop-shadow(0 2px 6px rgba(13, 148, 136, 0.2))',
+                filter: 'drop-shadow(0 2px 6px rgba(2, 132, 199, 0.2))',
               }}
             />
             {!collapsed && (
               <div>
-                <Title level={4} style={{ color: isDarkMode ? '#f8fafc' : '#1e293b', margin: 0, lineHeight: 1.2, fontWeight: 800, fontSize: 16 }}>
-                  D-MEDICAL <span style={{ color: '#0d9488' }}>AI</span>
+                <Title level={4} style={{ color: isDarkMode ? '#f8fafc' : '#0f172a', margin: 0, lineHeight: 1.2, fontWeight: 800, fontSize: 16 }}>
+                  D-MEDICAL <span style={{ color: '#0284c7' }}>AI</span>
                 </Title>
                 <Text style={{ color: isDarkMode ? '#94a3b8' : '#64748b', fontSize: 10.5, letterSpacing: '0.4px', fontWeight: 600 }}>
                   BỆNH VIỆN ĐA KHOA
@@ -531,15 +529,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
             selectedKeys={[location.pathname]}
             items={menuItems}
             onClick={({ key }) => {
-              if (key === '/cls-pacs') {
-                navigate('/examinations');
-              } else if (key === '/pharmacy') {
-                navigate('/catalogs');
-              } else if (key === '/insurance') {
-                navigate('/billing');
-              } else {
-                navigate(key);
-              }
+              navigate(key);
             }}
             style={{
               marginTop: 6,
@@ -551,37 +541,54 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
             }}
           />
 
-          {/* Clinical Shift & Bed Occupancy Widget (Proper Padding from Bottom) */}
+          {/* Role-Aware Shift Widget (Sky Medical Theme, no hardcoded clinical info for non-clinical roles) */}
           {!collapsed && (
             <div
               style={{
                 margin: '14px 10px 18px 10px',
                 padding: '14px 14px',
                 borderRadius: 14,
-                background: isDarkMode ? '#1e293b' : '#f8fafc',
-                border: isDarkMode ? '1px solid #334155' : '1px solid #e2e8f0',
-                boxShadow: '0 1px 3px rgba(0, 0, 0, 0.03)',
+                background: isDarkMode ? '#1e293b' : '#f0f9ff',
+                border: isDarkMode ? '1px solid #334155' : '1px solid #bae6fd',
+                boxShadow: '0 4px 14px rgba(2, 132, 199, 0.08)',
               }}
             >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                <span style={{ fontSize: 11, fontWeight: 700, color: '#0d9488', textTransform: 'uppercase', letterSpacing: '0.3px', display: 'flex', alignItems: 'center', gap: 4 }}>
-                  <ApartmentOutlined /> Ca trực Sáng
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, gap: 6 }}>
+                <span style={{ fontSize: 11, fontWeight: 700, color: '#0369a1', textTransform: 'uppercase', letterSpacing: '0.3px', display: 'flex', alignItems: 'center', gap: 4 }}>
+                  <ApartmentOutlined /> Ca trực Hiện tại
                 </span>
-                <span style={{ fontSize: 10, padding: '2px 6px', borderRadius: 4, background: isDarkMode ? '#064e3b' : '#f0fdf4', color: '#166534', fontWeight: 600, border: '1px solid #bbf7d0' }}>
+                <span style={{ fontSize: 10, padding: '2px 6px', borderRadius: 4, background: isDarkMode ? '#0c4a6e' : '#e0f2fe', color: '#0369a1', fontWeight: 700, border: '1px solid #bae6fd' }}>
                   07:00 - 15:30
                 </span>
               </div>
-              <div style={{ fontSize: 12.5, fontWeight: 700, color: isDarkMode ? '#f8fafc' : '#1e293b', marginBottom: 2 }}>
-                Khoa Nội Tổng Hợp
+              <div style={{ fontSize: 12.5, fontWeight: 700, color: isDarkMode ? '#f8fafc' : '#0f172a', marginBottom: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {user?.chuyenKhoa ||
+                  (isAdmin
+                    ? 'Ban Quản trị Bệnh viện'
+                    : isCashier
+                      ? 'Quầy Thu Ngân & Viện Phí'
+                      : isReceptionist
+                        ? 'Quầy Tiếp Nhận Bệnh Nhân'
+                        : isTriage
+                          ? 'Bàn Sàng Lọc Phân Luồng'
+                          : isPharmacy
+                            ? 'Kho Dược & Nhà Thuốc BV'
+                            : isNurse
+                              ? 'Điều dưỡng & Cận Lâm Sàng'
+                              : 'Khoa Nội Tổng Hợp')}
               </div>
-              <div style={{ fontSize: 11, color: isDarkMode ? '#94a3b8' : '#64748b', marginBottom: 8 }}>
-                BS: CKII. Nguyễn Thanh Duy
+              <div style={{ fontSize: 11, color: isDarkMode ? '#94a3b8' : '#334155', marginBottom: isClinicalTeam ? 8 : 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {user?.hoTen || 'Nhân sự Bệnh viện'}
               </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, marginBottom: 4 }}>
-                <span style={{ color: isDarkMode ? '#cbd5e1' : '#64748b', fontWeight: 500 }}>Công suất giường</span>
-                <strong style={{ color: '#0d9488' }}>428/480 (89%)</strong>
-              </div>
-              <Progress percent={89} strokeColor="#0d9488" size="small" showInfo={false} />
+              {isClinicalTeam && (
+                <>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, marginBottom: 4 }}>
+                    <span style={{ color: isDarkMode ? '#cbd5e1' : '#64748b', fontWeight: 500 }}>Công suất giường</span>
+                    <strong style={{ color: '#0284c7' }}>428/480 (89%)</strong>
+                  </div>
+                  <Progress percent={89} strokeColor="#0284c7" size="small" showInfo={false} />
+                </>
+              )}
             </div>
           )}
         </div>
@@ -649,23 +656,25 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
         </div>
       </Sider>
 
-      <Layout>
+      <Layout style={{ minWidth: 0, overflowX: 'hidden' }}>
         {/* Top Header */}
         <Header
           style={{
-            padding: '0 14px',
+            padding: '0 16px',
             background: isDarkMode ? '#1e293b' : '#ffffff',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
             boxShadow: isDarkMode ? '0 1px 4px rgba(0,0,0,0.3)' : '0 2px 10px rgba(2, 132, 199, 0.04)',
             zIndex: 9,
-            height: 60,
+            minHeight: 60,
+            height: 'auto',
             borderBottom: isDarkMode ? '1px solid #334155' : '1px solid #e0f2fe',
             gap: 10,
+            flexWrap: 'wrap',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flex: '1 1 auto', minWidth: 0, maxWidth: 520 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flex: '1 1 240px', minWidth: 0, maxWidth: 480 }}>
             <Button
               type="text"
               icon={collapsed ? <MenuUnfoldOutlined style={{ fontSize: 18 }} /> : <MenuFoldOutlined style={{ fontSize: 18 }} />}
@@ -677,37 +686,41 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
               prefix={<SearchOutlined style={{ color: '#0284c7' }} />}
               style={{
                 width: '100%',
-                maxWidth: 480,
-                minWidth: 220,
+                maxWidth: 440,
+                minWidth: 140,
                 borderRadius: 20,
                 background: isDarkMode ? '#0f172a' : '#f8fafc',
-                border: isDarkMode ? '1px solid #334155' : '1px solid #e2e8f0',
+                border: isDarkMode ? '1px solid #334155' : '1px solid #bae6fd',
                 color: isDarkMode ? '#f8fafc' : '#0f172a',
-                padding: '6px 16px',
+                padding: '6px 14px',
                 fontSize: 12.5,
               }}
             />
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-            {/* Docker Gateway Live Health Tag */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0, flexWrap: 'wrap' }}>
+            {/* Docker Gateway Live Health Tag — Chỉ Admin được bật/tắt Strict/Mock */}
             <Tooltip
               title={
                 <div>
                   <div><b>Trạng thái Backend Microservices:</b></div>
-                  <div>Cổng Gateway Port 5000: {isGatewayOnline ? '🟢 Hoạt động (Docker Online)' : '🔴 Mất kết nối (Docker Stopped)'}</div>
-                  <div style={{ marginTop: 6, fontSize: 11, color: '#94a3b8' }}>Bấm để bật/tắt Chế độ Kiểm thử Kết nối Thực (Strict API Mode).</div>
+                  <div>Cổng Gateway Port 5000: {isGatewayOnline ? '🟢 Hoạt động (Online)' : '🔴 Mất kết nối'}</div>
+                  {isAdmin ? (
+                    <div style={{ marginTop: 6, fontSize: 11, color: '#94a3b8' }}>Bấm để bật/tắt Chế độ Kiểm thử (Strict / Mock).</div>
+                  ) : (
+                    <div style={{ marginTop: 6, fontSize: 11, color: '#94a3b8' }}>Chỉ Quản trị viên (Admin) mới được chuyển chế độ API.</div>
+                  )}
                 </div>
               }
             >
               <Tag
                 color={isGatewayOnline === true ? 'success' : isGatewayOnline === false ? 'error' : 'processing'}
                 icon={isGatewayOnline ? <ApiOutlined /> : <DisconnectOutlined />}
-                onClick={handleToggleStrictMode}
+                onClick={isAdmin ? handleToggleStrictMode : undefined}
                 style={{
                   padding: '3px 8px',
                   borderRadius: 8,
-                  cursor: 'pointer',
+                  cursor: isAdmin ? 'pointer' : 'default',
                   fontWeight: 600,
                   fontSize: 11.5,
                   display: 'flex',
@@ -722,57 +735,63 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
                   : isGatewayOnline === false
                   ? 'Gateway Off'
                   : 'Gateway...'}
-                <Tag color={strictMode ? 'orange' : 'default'} style={{ margin: '0 0 0 3px', fontSize: 9.5, padding: '0 3px', borderRadius: 4 }}>
-                  {strictMode ? 'Strict' : 'Mock'}
-                </Tag>
+                {isAdmin && (
+                  <Tag color={strictMode ? 'orange' : 'default'} style={{ margin: '0 0 0 3px', fontSize: 9.5, padding: '0 3px', borderRadius: 4 }}>
+                    {strictMode ? 'Strict' : 'Mock'}
+                  </Tag>
+                )}
               </Tag>
             </Tooltip>
 
-            {/* Quick Link to Smart Kiosk */}
-            <Tooltip title="Mở Màn hình Kiosk Tự Phục Vụ (Quét QR cấp STT)">
-              <Button
-                icon={<ScanOutlined style={{ color: '#0369a1', fontSize: 13 }} />}
-                style={{
-                  backgroundColor: '#f0f9ff',
-                  borderColor: '#bae6fd',
-                  color: '#0369a1',
-                  borderRadius: 8,
-                  fontWeight: 600,
-                  fontSize: 11.5,
-                  height: 32,
-                  padding: '0 10px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 4,
-                }}
-                onClick={() => window.open('/kiosk', '_blank')}
-              >
-                Kiosk STT
-              </Button>
-            </Tooltip>
+            {/* Quick Link to Smart Kiosk — Chỉ Tiếp đón/Sàng lọc/Admin */}
+            {(isAdmin || isReceptionist || isTriage) && (
+              <Tooltip title="Mở Màn hình Kiosk Tự Phục Vụ (Quét QR cấp STT)">
+                <Button
+                  icon={<ScanOutlined style={{ color: '#0369a1', fontSize: 13 }} />}
+                  style={{
+                    backgroundColor: '#f0f9ff',
+                    borderColor: '#bae6fd',
+                    color: '#0369a1',
+                    borderRadius: 8,
+                    fontWeight: 600,
+                    fontSize: 11.5,
+                    height: 32,
+                    padding: '0 10px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 4,
+                  }}
+                  onClick={() => window.open('/kiosk', '_blank')}
+                >
+                  Kiosk STT
+                </Button>
+              </Tooltip>
+            )}
 
-            {/* Quick Link to Web Booking Portal */}
-            <Tooltip title="Mở Cổng Đặt Khám Bệnh Trực Tuyến 24/7 (Bệnh nhân đặt khám & nhận Mã QR)">
-              <Button
-                type="primary"
-                icon={<GlobalOutlined style={{ fontSize: 13 }} />}
-                style={{
-                  backgroundColor: '#0284c7',
-                  borderColor: '#0284c7',
-                  borderRadius: 8,
-                  fontWeight: 600,
-                  fontSize: 11.5,
-                  height: 32,
-                  padding: '0 10px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 4,
-                }}
-                onClick={() => window.open('/booking', '_blank')}
-              >
-                Đặt Khám
-              </Button>
-            </Tooltip>
+            {/* Quick Link to Web Booking Portal — Chỉ Tiếp đón/Sàng lọc/Admin */}
+            {(isAdmin || isReceptionist || isTriage) && (
+              <Tooltip title="Mở Cổng Đặt Khám Bệnh Trực Tuyến 24/7">
+                <Button
+                  type="primary"
+                  icon={<GlobalOutlined style={{ fontSize: 13 }} />}
+                  style={{
+                    backgroundColor: '#0284c7',
+                    borderColor: '#0284c7',
+                    borderRadius: 8,
+                    fontWeight: 600,
+                    fontSize: 11.5,
+                    height: 32,
+                    padding: '0 10px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 4,
+                  }}
+                  onClick={() => window.open('/booking', '_blank')}
+                >
+                  Đặt Khám
+                </Button>
+              </Tooltip>
+            )}
 
             {/* Theme Toggle Button */}
             <Button
@@ -888,11 +907,14 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
         {/* Main Content View Container */}
         <Content
           style={{
-            margin: '24px 28px',
+            margin: '20px 20px',
             minHeight: 280,
+            minWidth: 0,
+            maxWidth: '100%',
+            overflowX: 'hidden',
           }}
         >
-          <div key={location.pathname} className="page-transition">
+          <div key={location.pathname} className="page-transition" style={{ minWidth: 0, maxWidth: '100%' }}>
             {children}
           </div>
         </Content>

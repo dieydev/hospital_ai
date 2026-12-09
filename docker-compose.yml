@@ -3,7 +3,7 @@ services:
     image: mcr.microsoft.com/mssql/server:2022-latest
     container_name: hospitalai-sqlserver
     ports:
-      - "14333:1433"
+      - "127.0.0.1:14333:1433"
     environment:
       - ACCEPT_EULA=Y
       - MSSQL_SA_PASSWORD=${SQL_SA_PASSWORD:?Configure SQL_SA_PASSWORD in .env}
@@ -17,6 +17,12 @@ services:
       - mssql_data:/var/opt/mssql
     networks:
       - hospitalai_network
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -C -Q \"SELECT 1\" || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
     restart: unless-stopped
 
   identity-service:
@@ -45,7 +51,8 @@ services:
     networks:
       - hospitalai_network
     depends_on:
-      - sqlserver
+      sqlserver:
+        condition: service_healthy
     restart: unless-stopped
 
   patient-service:
@@ -72,7 +79,8 @@ services:
     networks:
       - hospitalai_network
     depends_on:
-      - sqlserver
+      sqlserver:
+        condition: service_healthy
     restart: unless-stopped
 
   queue-service:
@@ -134,7 +142,8 @@ services:
     networks:
       - hospitalai_network
     depends_on:
-      - sqlserver
+      sqlserver:
+        condition: service_healthy
     restart: unless-stopped
 
   examination-service:
@@ -174,6 +183,7 @@ services:
       - Sepay__AccountName=${SEPAY_ACCOUNT_NAME:-HOSPITAL AI DEMO}
       - Sepay__PaymentPrefix=${SEPAY_PAYMENT_PREFIX:-HAI}
       - Sepay__WebhookSecret=${SEPAY_WEBHOOK_SECRET:-}
+      - Sepay__ApiToken=${SEPAY_API_TOKEN:-}
       - Sepay__TimestampToleranceSeconds=${SEPAY_TIMESTAMP_TOLERANCE_SECONDS:-3600}
       - PaymentQr__Environment=${SEPAY_ENVIRONMENT:-Sandbox}
       - PaymentQr__BankCode=${SEPAY_BANK_CODE:-MB}
@@ -195,8 +205,10 @@ services:
     networks:
       - hospitalai_network
     depends_on:
-      - sqlserver
-      - mongodb
+      sqlserver:
+        condition: service_healthy
+      mongodb:
+        condition: service_started
     restart: unless-stopped
 
   api-gateway:

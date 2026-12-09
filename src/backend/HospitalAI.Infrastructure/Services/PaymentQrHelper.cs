@@ -22,6 +22,7 @@ public sealed class SepayPaymentOptions
     public string AccountName { get; init; } = string.Empty;
     public string PaymentPrefix { get; init; } = "HAI";
     public string WebhookSecret { get; init; } = string.Empty;
+    public string ApiToken { get; init; } = string.Empty;
     public int TimestampToleranceSeconds { get; init; } = 3600;
     public bool IsTimestampToleranceConfigValid { get; init; } = true;
     public bool QrUseSubAccount { get; init; }
@@ -30,6 +31,8 @@ public sealed class SepayPaymentOptions
         (QrUseSubAccount && !string.IsNullOrWhiteSpace(SubAccount)) ? SubAccount : AccountNumber;
 
     public bool IsSandbox => !string.Equals(Environment, "Live", StringComparison.OrdinalIgnoreCase);
+
+    public bool HasApiToken => !string.IsNullOrWhiteSpace(ApiToken);
 
     public bool HasValidWebhookSecurityConfig =>
         IsTimestampToleranceConfigValid &&
@@ -159,6 +162,7 @@ public static class PaymentQrHelper
         var accountName = Read("PaymentQr:AccountName", "Sepay:AccountName", "SEPAY_ACCOUNT_NAME") ?? string.Empty;
         var prefix = NormalizePrefix(Read("Sepay:PaymentPrefix", "PaymentQr:PaymentPrefix", "SEPAY_PAYMENT_PREFIX"));
         var secret = Read("Sepay:WebhookSecret", "SEPAY_WEBHOOK_SECRET") ?? string.Empty;
+        var apiToken = Read("Sepay:ApiToken", "SEPAY_API_TOKEN") ?? string.Empty;
 
         var rawTolerance = Read("Sepay:TimestampToleranceSeconds", "SEPAY_TIMESTAMP_TOLERANCE_SECONDS");
         var tolerance = DefaultTimestampToleranceSeconds;
@@ -188,6 +192,7 @@ public static class PaymentQrHelper
             AccountName = accountName,
             PaymentPrefix = prefix,
             WebhookSecret = secret,
+            ApiToken = apiToken,
             TimestampToleranceSeconds = tolerance,
             IsTimestampToleranceConfigValid = toleranceValid,
             QrUseSubAccount = qrUseSubAccount

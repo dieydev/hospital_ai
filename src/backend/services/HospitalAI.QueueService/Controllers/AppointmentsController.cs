@@ -157,22 +157,41 @@ namespace HospitalAI.QueueService.Controllers
             if (string.IsNullOrWhiteSpace(input)) return null;
 
             var parsed = KioskQrParser.Parse(input);
+            var todayStr = GetVietnamNow().ToString("yyyy-MM-dd");
             lock (_lock)
             {
-                return _cachedAppointments!.FirstOrDefault(a =>
+                // Ưu tiên 1: Khớp chính xác ID lịch hẹn hoặc chuỗi QR đầy đủ
+                var exactById = _cachedAppointments!.FirstOrDefault(a =>
                     a.Id.Equals(input, StringComparison.OrdinalIgnoreCase) ||
                     (!string.IsNullOrEmpty(a.QrCode) && a.QrCode.Equals(input, StringComparison.OrdinalIgnoreCase)) ||
-                    (!string.IsNullOrEmpty(a.PatientCode) && a.PatientCode.Equals(input, StringComparison.OrdinalIgnoreCase)) ||
-                    (!string.IsNullOrEmpty(a.PatientPhone) && a.PatientPhone.Equals(input, StringComparison.OrdinalIgnoreCase)) ||
                     (!string.IsNullOrEmpty(parsed.AppointmentId) && a.Id.Equals(parsed.AppointmentId, StringComparison.OrdinalIgnoreCase)) ||
-                    (!string.IsNullOrEmpty(parsed.PreviousRecordCode) && !string.IsNullOrEmpty(a.PreviousRecordCode) && a.PreviousRecordCode.Equals(parsed.PreviousRecordCode, StringComparison.OrdinalIgnoreCase)) ||
-                    (!string.IsNullOrEmpty(parsed.PatientCode) && a.PatientCode.Equals(parsed.PatientCode, StringComparison.OrdinalIgnoreCase)) ||
-                    (!string.IsNullOrEmpty(parsed.LookupKey) && (
-                        a.Id.Equals(parsed.LookupKey, StringComparison.OrdinalIgnoreCase) ||
-                        a.PatientCode.Equals(parsed.LookupKey, StringComparison.OrdinalIgnoreCase) ||
-                        a.PatientPhone.Equals(parsed.LookupKey, StringComparison.OrdinalIgnoreCase) ||
-                        (!string.IsNullOrEmpty(a.IdentityCardNumber) && a.IdentityCardNumber.Equals(parsed.LookupKey, StringComparison.OrdinalIgnoreCase))
-                    )));
+                    (!string.IsNullOrEmpty(parsed.LookupKey) && a.Id.Equals(parsed.LookupKey, StringComparison.OrdinalIgnoreCase)));
+                if (exactById != null) return exactById;
+
+                // Nếu input đã chỉ định rõ AppointmentId (VD: MEDQR|<id>|...) nhưng chưa có trong cache,
+                // trả null để tầng gọi truy vấn đúng ID này trong SQL Server thay vì khớp nhầm lịch hẹn cũ theo PatientCode.
+                if (!string.IsNullOrEmpty(parsed.AppointmentId) || Guid.TryParse(input, out _))
+                {
+                    return null;
+                }
+
+                // Ưu tiên 2: Nếu tra cứu theo Mã BN / SĐT / CCCD / Giấy hẹn cũ -> bỏ qua lịch đã hủy và ưu tiên lịch hôm nay mới nhất
+                return _cachedAppointments!
+                    .Where(a => !string.Equals(a.Status, "Cancelled", StringComparison.OrdinalIgnoreCase))
+                    .Where(a =>
+                        (!string.IsNullOrEmpty(a.PatientCode) && a.PatientCode.Equals(input, StringComparison.OrdinalIgnoreCase)) ||
+                        (!string.IsNullOrEmpty(a.PatientPhone) && a.PatientPhone.Equals(input, StringComparison.OrdinalIgnoreCase)) ||
+                        (!string.IsNullOrEmpty(parsed.PreviousRecordCode) && !string.IsNullOrEmpty(a.PreviousRecordCode) && a.PreviousRecordCode.Equals(parsed.PreviousRecordCode, StringComparison.OrdinalIgnoreCase)) ||
+                        (!string.IsNullOrEmpty(parsed.PatientCode) && a.PatientCode.Equals(parsed.PatientCode, StringComparison.OrdinalIgnoreCase)) ||
+                        (!string.IsNullOrEmpty(parsed.LookupKey) && (
+                            a.PatientCode.Equals(parsed.LookupKey, StringComparison.OrdinalIgnoreCase) ||
+                            a.PatientPhone.Equals(parsed.LookupKey, StringComparison.OrdinalIgnoreCase) ||
+                            (!string.IsNullOrEmpty(a.IdentityCardNumber) && a.IdentityCardNumber.Equals(parsed.LookupKey, StringComparison.OrdinalIgnoreCase))
+                        )))
+                    .OrderByDescending(a => a.AppointmentDate == todayStr)
+                    .ThenByDescending(a => a.Status != "Completed")
+                    .ThenByDescending(a => a.CreatedAt)
+                    .FirstOrDefault();
             }
         }
 
@@ -668,11 +687,15 @@ namespace HospitalAI.QueueService.Controllers
                 return Ok(new List<OnlineAppointmentItem>());
             }
 
-            var query = patientCodeOrPhone.Trim().ToLower();
+            var rawQuery = patientCodeOrPhone.Trim();
+            var query = rawQuery.ToLower();
             if (!IsStaff())
             {
-                var currentPhone = (User.FindFirstValue(ClaimTypes.Name) ?? "").ToLower();
-                if (!query.Contains(currentPhone) && !currentPhone.Contains(query))
+                var callerScope = await ResolveCallerScopeAsync();
+                var queryDigits = new string(rawQuery.Where(char.IsDigit).ToArray());
+                var hasExactMatch = callerScope.Identifiers.Any(id => string.Equals(id, rawQuery, StringComparison.OrdinalIgnoreCase)) ||
+                    (!string.IsNullOrEmpty(queryDigits) && callerScope.Identifiers.Contains(queryDigits));
+                if (!hasExactMatch)
                 {
                     return Forbid();
                 }
@@ -1114,6 +1137,21 @@ namespace HospitalAI.QueueService.Controllers
 
                     var sepayOptions = PaymentQrHelper.ResolveOptions(_configuration);
 
+                    // Kiểm tra khung giờ có đang bị tạm khóa (BUG-03)
+                    TimeSlotQuotaItem? matchedQuotaSlot = null;
+                    lock (_lock)
+                    {
+                        matchedQuotaSlot = _cachedSlots?.FirstOrDefault(s =>
+                            s.TimeSlot == model.AppointmentTime ||
+                            s.TimeSlot.StartsWith(slotStartTime) ||
+                            slotStartTime.StartsWith(s.TimeSlot.Split('-')[0].Trim()));
+                    }
+                    if (matchedQuotaSlot != null && matchedQuotaSlot.IsLocked)
+                    {
+                        if (slotTx != null) await slotTx.RollbackAsync();
+                        return BadRequest(new { message = $"Khung giờ {matchedQuotaSlot.TimeSlot} hiện đang bị tạm khóa bởi Bệnh viện. Quý khách vui lòng chọn khung giờ khác!" });
+                    }
+
                     // Idempotency: Kiểm tra nếu bệnh nhân đã đặt lịch cùng ngày và giờ trước đó
                     var existingDbDuplicate = await _dbContext.Appointments.FirstOrDefaultAsync(a =>
                         a.PatientId == patient.Id &&
@@ -1208,12 +1246,16 @@ namespace HospitalAI.QueueService.Controllers
                 SaveToFile();
             }
 
-            // 4. Bắn tín hiệu SignalR thời gian thực đến Web Bác sĩ & Tiếp tân
+            // 4. Bắn tín hiệu SignalR thời gian thực (Staff nhận đầy đủ, Public/Patient được ẩn danh PII)
             try
             {
-                await _hubContext.Clients.All.SendAsync("NewPatientInQueue", model);
-                await _hubContext.Clients.All.SendAsync("ReceiveNewAppointment", model);
-                await _hubContext.Clients.All.SendAsync("ReceiveGlobalQueueUpdate", model);
+                await QueueHub.BroadcastAppointmentAsync(
+                    _hubContext,
+                    model,
+                    patient?.UserId,
+                    "NewPatientInQueue",
+                    "ReceiveNewAppointment",
+                    "ReceiveGlobalQueueUpdate");
             }
             catch (Exception hubEx)
             {
@@ -1246,7 +1288,8 @@ namespace HospitalAI.QueueService.Controllers
                 try
                 {
                     Appointment? dbApt = null;
-                    if (Guid.TryParse(input, out var parsedGuid))
+                    var parsedInput = KioskQrParser.Parse(input);
+                    if (Guid.TryParse(parsedInput.AppointmentId ?? input, out var parsedGuid))
                     {
                         dbApt = await _dbContext.Appointments
                             .Include(a => a.Patient)
@@ -1255,10 +1298,15 @@ namespace HospitalAI.QueueService.Controllers
                     }
                     else
                     {
+                        var lookupKey = !string.IsNullOrWhiteSpace(parsedInput.PatientCode) ? parsedInput.PatientCode.Trim() : input;
+                        var todayDate = GetVietnamNow().Date;
                         dbApt = await _dbContext.Appointments
                             .Include(a => a.Patient)
                             .Include(a => a.Schedule)
-                            .FirstOrDefaultAsync(a => a.Patient != null && (a.Patient.PatientCode == input || a.Patient.EmergencyContactPhone == input));
+                            .Where(a => a.Status != "Cancelled" && a.Patient != null && (a.Patient.PatientCode == lookupKey || a.Patient.EmergencyContactPhone == lookupKey))
+                            .OrderByDescending(a => a.AppointmentDate.Date == todayDate)
+                            .ThenByDescending(a => a.AppointmentDate)
+                            .FirstOrDefaultAsync();
                     }
 
                     if (dbApt != null)
@@ -1409,8 +1457,16 @@ namespace HospitalAI.QueueService.Controllers
 
             try
             {
-                await _hubContext.Clients.All.SendAsync("ReceiveAppointmentCheckedIn", appointment);
-                await _hubContext.Clients.All.SendAsync("ReceiveGlobalQueueUpdate", appointment);
+                Guid? ownerUserId = null;
+                if (Guid.TryParse(appointment.Id, out var aptOwnerGuid))
+                {
+                    ownerUserId = await _dbContext.Appointments
+                        .AsNoTracking()
+                        .Where(a => a.Id == aptOwnerGuid && a.Patient != null)
+                        .Select(a => a.Patient!.UserId)
+                        .FirstOrDefaultAsync();
+                }
+                await QueueHub.BroadcastAppointmentAsync(_hubContext, appointment, ownerUserId, "ReceiveAppointmentCheckedIn", "ReceiveGlobalQueueUpdate");
             }
             catch (Exception hubEx)
             {
@@ -1421,10 +1477,10 @@ namespace HospitalAI.QueueService.Controllers
         }
 
         /// <summary>
-        /// Cập nhật trạng thái lịch hẹn (Chỉ dành cho Cán bộ y tế & Quản trị)
+        /// Cập nhật trạng thái lịch hẹn (Chỉ dành cho Tiếp nhận, Sàng lọc, Điều dưỡng, Bác sĩ và Quản trị)
         /// </summary>
         [HttpPut("{id}/status")]
-        [Authorize(Roles = "Receptionist,Triage,Nurse,Doctor,Cashier,Admin")]
+        [Authorize(Roles = "Receptionist,Triage,Nurse,Doctor,Admin")]
         public async Task<IActionResult> UpdateStatus(string id, [FromBody] UpdateStatusDto dto)
         {
             EnsureDataLoaded();
@@ -1505,7 +1561,16 @@ namespace HospitalAI.QueueService.Controllers
 
             try
             {
-                await _hubContext.Clients.All.SendAsync("ReceiveGlobalQueueUpdate", appointment);
+                Guid? ownerUserId = null;
+                if (Guid.TryParse(id, out var aptOwnerGuid))
+                {
+                    ownerUserId = await _dbContext.Appointments
+                        .AsNoTracking()
+                        .Where(a => a.Id == aptOwnerGuid && a.Patient != null)
+                        .Select(a => a.Patient!.UserId)
+                        .FirstOrDefaultAsync();
+                }
+                await QueueHub.BroadcastAppointmentAsync(_hubContext, appointment, ownerUserId, "ReceiveGlobalQueueUpdate");
             }
             catch (Exception hubEx)
             {
@@ -1625,8 +1690,16 @@ namespace HospitalAI.QueueService.Controllers
 
             try
             {
-                await _hubContext.Clients.All.SendAsync("ReceiveGlobalQueueUpdate", appointment);
-                await _hubContext.Clients.All.SendAsync("ReceiveAppointmentCancelled", appointment);
+                Guid? ownerUserId = null;
+                if (Guid.TryParse(id, out var aptOwnerGuid))
+                {
+                    ownerUserId = await _dbContext.Appointments
+                        .AsNoTracking()
+                        .Where(a => a.Id == aptOwnerGuid && a.Patient != null)
+                        .Select(a => a.Patient!.UserId)
+                        .FirstOrDefaultAsync();
+                }
+                await QueueHub.BroadcastAppointmentAsync(_hubContext, appointment, ownerUserId, "ReceiveGlobalQueueUpdate", "ReceiveAppointmentCancelled");
             }
             catch (Exception hubEx)
             {

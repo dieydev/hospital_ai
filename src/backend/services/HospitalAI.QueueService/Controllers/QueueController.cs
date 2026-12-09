@@ -40,6 +40,8 @@ public class QueueController : ControllerBase
                User.IsInRole("Triage") || User.IsInRole("Pharmacy") || User.IsInRole("Nurse") || User.IsInRole("Cashier");
     }
 
+    public sealed record CreateDepartmentDto(string DepartmentName, string? Location, string? RoomType);
+
     /// <summary>
     /// Lấy danh sách các Khoa/Phòng khám (Công khai cho màn hình sảnh và đặt lịch)
     /// </summary>
@@ -49,6 +51,48 @@ public class QueueController : ControllerBase
     {
         var result = await _queueService.GetDepartmentsAsync();
         return Ok(result);
+    }
+
+    /// <summary>
+    /// Thêm Khoa/Phòng khám mới vào CSDL (Chỉ Admin)
+    /// </summary>
+    [HttpPost("departments")]
+    [Authorize(Roles = "Admin")]
+    public async Task<IActionResult> CreateDepartment([FromBody] CreateDepartmentDto dto)
+    {
+        if (string.IsNullOrWhiteSpace(dto?.DepartmentName))
+        {
+            return BadRequest(new { message = "Tên Khoa/Phòng khám không được để trống." });
+        }
+        if (_dbContext == null)
+        {
+            return StatusCode(503, new { message = "CSDL chưa sẵn sàng." });
+        }
+
+        var cleanName = dto.DepartmentName.Trim();
+        var exists = await _dbContext.Departments.AnyAsync(d => d.DepartmentName.ToLower() == cleanName.ToLower());
+        if (exists)
+        {
+            return Conflict(new { message = $"Khoa/Phòng khám '{cleanName}' đã tồn tại." });
+        }
+
+        var dept = new HospitalAI.Domain.Entities.Department
+        {
+            Id = Guid.NewGuid(),
+            DepartmentName = cleanName,
+            Location = string.IsNullOrWhiteSpace(dto.Location) ? "Tầng 1 - Khu Khám bệnh" : dto.Location.Trim(),
+            RoomType = string.IsNullOrWhiteSpace(dto.RoomType) ? "Clinical" : dto.RoomType.Trim()
+        };
+        _dbContext.Departments.Add(dept);
+        await _dbContext.SaveChangesAsync();
+
+        return Ok(new DepartmentDto
+        {
+            Id = dept.Id,
+            DepartmentName = dept.DepartmentName,
+            Location = dept.Location,
+            RoomType = dept.RoomType
+        });
     }
 
     /// <summary>
@@ -93,7 +137,7 @@ public class QueueController : ControllerBase
     /// Tiếp nhận & Cấp số thứ tự hàng chờ mới cho bệnh nhân
     /// </summary>
     [HttpPost("issue")]
-    [Authorize]
+    [Authorize(Roles = "Admin,Receptionist,Triage,Nurse,Doctor,Patient")]
     public async Task<IActionResult> IssueTicket([FromBody] IssueQueueTicketDto dto)
     {
         try
@@ -171,12 +215,19 @@ public class QueueController : ControllerBase
 
             var result = await _queueService.IssueQueueTicketAsync(dto);
 
-            // Bắn tín hiệu SignalR thời gian thực đến Web Bác sĩ, Tiếp tân và Mobile App
+            // Bắn tín hiệu SignalR thời gian thực (Staff nhận đầy đủ, Public/Patient được ẩn danh PII)
             try
             {
-                await _hubContext.Clients.All.SendAsync("NewPatientInQueue", result);
-                await _hubContext.Clients.All.SendAsync("ReceiveQueueUpdate", result);
-                await _hubContext.Clients.All.SendAsync("ReceiveGlobalQueueUpdate", result);
+                Guid? ownerUserId = null;
+                if (_dbContext != null)
+                {
+                    ownerUserId = await _dbContext.Patients
+                        .AsNoTracking()
+                        .Where(p => p.Id == result.PatientId)
+                        .Select(p => p.UserId)
+                        .FirstOrDefaultAsync();
+                }
+                await QueueHub.BroadcastTicketAsync(_hubContext, result, ownerUserId, "NewPatientInQueue", "ReceiveQueueUpdate", "ReceiveGlobalQueueUpdate");
             }
             catch (Exception hubEx)
             {
@@ -192,10 +243,10 @@ public class QueueController : ControllerBase
     }
 
     /// <summary>
-    /// Cập nhật trạng thái phiếu hàng chờ (Chỉ dành cho Cán bộ y tế & Quản trị)
+    /// Cập nhật trạng thái phiếu hàng chờ (Chỉ dành cho Bác sĩ, Tiếp nhận, Sàng lọc, Điều dưỡng và Quản trị)
     /// </summary>
     [HttpPut("{ticketId:guid}/status")]
-    [Authorize(Roles = "Doctor,Receptionist,Triage,Nurse,Cashier,Admin")]
+    [Authorize(Roles = "Doctor,Receptionist,Triage,Nurse,Admin")]
     public async Task<IActionResult> UpdateStatus(Guid ticketId, [FromBody] UpdateQueueStatusDto dto)
     {
         if (ticketId == Guid.Empty)
@@ -207,8 +258,16 @@ public class QueueController : ControllerBase
 
             try
             {
-                await _hubContext.Clients.All.SendAsync("ReceiveQueueStatusChanged", result);
-                await _hubContext.Clients.All.SendAsync("ReceiveGlobalQueueUpdate", result);
+                Guid? ownerUserId = null;
+                if (_dbContext != null)
+                {
+                    ownerUserId = await _dbContext.Patients
+                        .AsNoTracking()
+                        .Where(p => p.Id == result.PatientId)
+                        .Select(p => p.UserId)
+                        .FirstOrDefaultAsync();
+                }
+                await QueueHub.BroadcastTicketAsync(_hubContext, result, ownerUserId, "ReceiveQueueStatusChanged", "ReceiveGlobalQueueUpdate");
             }
             catch (Exception hubEx)
             {
@@ -239,8 +298,16 @@ public class QueueController : ControllerBase
 
         try
         {
-            await _hubContext.Clients.All.SendAsync("ReceiveCallingPatient", result);
-            await _hubContext.Clients.All.SendAsync("ReceiveGlobalQueueUpdate", result);
+            Guid? ownerUserId = null;
+            if (_dbContext != null)
+            {
+                ownerUserId = await _dbContext.Patients
+                    .AsNoTracking()
+                    .Where(p => p.Id == result.PatientId)
+                    .Select(p => p.UserId)
+                    .FirstOrDefaultAsync();
+            }
+            await QueueHub.BroadcastTicketAsync(_hubContext, result, ownerUserId, "ReceiveCallingPatient", "ReceiveGlobalQueueUpdate");
         }
         catch (Exception hubEx)
         {
@@ -251,10 +318,10 @@ public class QueueController : ControllerBase
     }
 
     /// <summary>
-    /// Nhân viên Sàng lọc (Triage) phân chuyên khoa chính thức & tự động chốt hóa đơn công khám theo đúng chuyên khoa (Cách 1).
+    /// Nhân viên Sàng lọc (Triage), Điều dưỡng, Bác sĩ hoặc Admin phân chuyên khoa chính thức & tự động chốt hóa đơn công khám theo đúng chuyên khoa (Cách 1).
     /// </summary>
     [HttpPut("{ticketId:guid}/triage-route")]
-    [Authorize(Roles = "Triage,Receptionist,Doctor,Nurse,Admin")]
+    [Authorize(Roles = "Triage,Nurse,Doctor,Admin")]
     public async Task<IActionResult> TriageRoute(Guid ticketId, [FromBody] TriageRouteTicketDto dto)
     {
         if (ticketId == Guid.Empty)
@@ -320,8 +387,16 @@ public class QueueController : ControllerBase
 
             try
             {
-                await _hubContext.Clients.All.SendAsync("ReceiveQueueUpdate", updatedTicket);
-                await _hubContext.Clients.All.SendAsync("ReceiveGlobalQueueUpdate", updatedTicket);
+                Guid? ownerUserId = null;
+                if (_dbContext != null)
+                {
+                    ownerUserId = await _dbContext.Patients
+                        .AsNoTracking()
+                        .Where(p => p.Id == updatedTicket.PatientId)
+                        .Select(p => p.UserId)
+                        .FirstOrDefaultAsync();
+                }
+                await QueueHub.BroadcastTicketAsync(_hubContext, updatedTicket, ownerUserId, "ReceiveQueueUpdate", "ReceiveGlobalQueueUpdate");
             }
             catch (Exception hubEx)
             {
@@ -352,9 +427,18 @@ public class QueueController : ControllerBase
         {
             return NotFound(new { message = notFoundEx.Message });
         }
+        catch (ArgumentException argEx)
+        {
+            return BadRequest(new { message = argEx.Message });
+        }
+        catch (InvalidOperationException opEx)
+        {
+            return Conflict(new { message = opEx.Message });
+        }
         catch (Exception ex)
         {
-            return BadRequest(new { message = ex.Message });
+            Console.Error.WriteLine($"[QueueController.TriageRoute Error] {ex}");
+            return StatusCode(500, new { message = "Đã xảy ra lỗi hệ thống khi xử lý phân luồng sàng lọc." });
         }
     }
 
@@ -409,15 +493,33 @@ public class QueueController : ControllerBase
 
         try
         {
-            await _hubContext.Clients.All.SendAsync("ReceiveBillingStatusChanged", dto);
-            await _hubContext.Clients.All.SendAsync("ReceiveGlobalQueueUpdate", new
+            var staffClients = _hubContext?.Clients?.Group(QueueHub.StaffGroupName);
+            if (staffClients != null)
+            {
+                await staffClients.SendAsync("ReceiveBillingStatusChanged", dto);
+                await staffClients.SendAsync("ReceiveGlobalQueueUpdate", new
+                {
+                    type = "BillingUpdated",
+                    billingId = dto.BillingId,
+                    status = dto.Status,
+                    paymentCode = dto.PaymentCode,
+                    appointmentId = dto.AppointmentId
+                });
+            }
+
+            var minimalBillingSignal = new
             {
                 type = "BillingUpdated",
                 billingId = dto.BillingId,
                 status = dto.Status,
-                paymentCode = dto.PaymentCode,
                 appointmentId = dto.AppointmentId
-            });
+            };
+            var publicClients = _hubContext?.Clients?.Group(QueueHub.PublicGroupName);
+            if (publicClients != null)
+            {
+                await publicClients.SendAsync("ReceiveBillingStatusChanged", minimalBillingSignal);
+                await publicClients.SendAsync("ReceiveGlobalQueueUpdate", minimalBillingSignal);
+            }
         }
         catch (Exception hubEx)
         {

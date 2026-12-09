@@ -67,6 +67,7 @@ builder.Services.AddAuthentication(options =>
         ValidAudience = audience,
         IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(secretKey))
     };
+    options.Events = ServiceHostExtensions.CreateHospitalJwtBearerEvents();
 });
 
 builder.Services.AddAuthorization();
@@ -95,6 +96,8 @@ builder.Services.AddSwaggerGen(c =>
 });
 
 var app = builder.Build();
+
+await app.EnsureHospitalDatabaseReadyAsync(seedIdentityData: false);
 
 app.UseGlobalExceptionHandler();
 

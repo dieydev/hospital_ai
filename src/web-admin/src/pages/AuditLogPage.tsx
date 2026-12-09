@@ -251,7 +251,7 @@ export const AuditLogPage: React.FC = () => {
                   <DatabaseOutlined style={{ color: '#0284c7' }} /> Nhật ký Hệ thống (SQL Server RDBMS)
                 </span>
               ),
-              children: <Table dataSource={filteredLogs} columns={sqlColumns} rowKey="id" />,
+              children: <Table dataSource={filteredLogs} columns={sqlColumns} rowKey="id" scroll={{ x: 'max-content' }} />,
             },
             {
               key: 'mongo',
@@ -261,7 +261,7 @@ export const AuditLogPage: React.FC = () => {
                   <Badge count={mongoLogs.length} offset={[8, -2]} color="#10b981" />
                 </span>
               ),
-              children: <Table dataSource={filteredMongoLogs} columns={mongoColumns} rowKey="_id" />,
+              children: <Table dataSource={filteredMongoLogs} columns={mongoColumns} rowKey="_id" scroll={{ x: 'max-content' }} />,
             },
           ]}
         />

@@ -31,6 +31,7 @@ public class QueueTicketDto
     public Guid? UnpaidBillingId { get; set; }
     public decimal UnpaidAmount { get; set; }
     public string? PreviousRecordCode { get; set; }
+    public TriageVitalSignsDto? Vitals { get; set; }
     public DateTime CreatedAt { get; set; }
 }
 
@@ -91,6 +92,22 @@ public class DepartmentDto
     public string RoomType { get; set; } = "Clinical";
 }
 
+public class TriageVitalSignsDto
+{
+    public string BloodPressure { get; set; } = string.Empty;
+    public int? Pulse { get; set; }
+    public decimal? Temperature { get; set; }
+    public int? SpO2 { get; set; }
+    public int? RespiratoryRate { get; set; }
+    public decimal? Height { get; set; }
+    public decimal? Weight { get; set; }
+    public decimal? Bmi { get; set; }
+    public string? BmiClassification { get; set; }
+    public string? InitialSymptoms { get; set; }
+    public string? TriageLevel { get; set; }
+    public DateTime? TriagedAt { get; set; }
+}
+
 public class TriageRouteTicketDto
 {
     [Required(ErrorMessage = "Chuyên khoa chỉ định sau sàng lọc không được để trống")]
@@ -107,6 +124,8 @@ public class TriageRouteTicketDto
 
     [StringLength(500)]
     public string? VitalSignsSummary { get; set; }
+
+    public TriageVitalSignsDto? Vitals { get; set; }
 
     public bool? IsEmergencyConfirmed { get; set; }
     public string? EmergencyReason { get; set; }

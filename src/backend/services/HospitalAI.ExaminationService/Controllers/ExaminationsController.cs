@@ -95,9 +95,18 @@ public class ExaminationsController : ControllerBase
         {
             return Conflict(new { message = ex.Message });
         }
-        catch (Exception ex)
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(new { message = ex.Message });
+        }
+        catch (ArgumentException ex)
         {
             return BadRequest(new { message = ex.Message });
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[ExaminationsController.CreateExamination Error] {ex}");
+            return StatusCode(500, new { message = "Đã xảy ra lỗi hệ thống khi tạo phiếu khám bệnh." });
         }
     }
 
@@ -111,18 +120,37 @@ public class ExaminationsController : ControllerBase
         if (id == Guid.Empty)
             return BadRequest(new { message = "Mã ID lượt khám không hợp lệ." });
 
+        var currentUserId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (!Guid.TryParse(currentUserId, out var doctorId) || doctorId == Guid.Empty)
+            return Unauthorized(new { message = "Không xác định được danh tính Bác sĩ đăng nhập." });
+
+        var (exists, isOwner) = await _examinationService.CheckDoctorOwnershipAsync(id, doctorId);
+        if (!exists)
+            return NotFound(new { message = $"Không tìm thấy phiếu lượt khám với ID {id}" });
+        if (!isOwner)
+            return Forbid();
+
         try
         {
             var result = await _examinationService.UpdateExaminationAsync(id, dto);
             return Ok(result);
         }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(new { message = ex.Message });
+        }
         catch (InvalidOperationException ex)
         {
             return Conflict(new { message = ex.Message });
         }
-        catch (Exception ex)
+        catch (ArgumentException ex)
         {
             return BadRequest(new { message = ex.Message });
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[ExaminationsController.UpdateExamination Error] {ex}");
+            return StatusCode(500, new { message = "Đã xảy ra lỗi hệ thống khi cập nhật phiếu khám." });
         }
     }
 
@@ -150,7 +178,52 @@ public class ExaminationsController : ControllerBase
         }
         catch (Exception ex)
         {
-            return BadRequest(new { message = ex.Message });
+            Console.Error.WriteLine($"[ExaminationsController.DeleteExamination Error] {ex}");
+            return StatusCode(500, new { message = "Đã xảy ra lỗi hệ thống khi xóa phiếu khám." });
+        }
+    }
+
+    /// <summary>
+    /// Yêu cầu cấp mã OTP ký số SmartCA cho Bác sĩ đang đăng nhập
+    /// </summary>
+    [HttpPost("{id:guid}/sign-otp")]
+    [Authorize(Roles = "Doctor")]
+    public async Task<IActionResult> RequestSignOtp(Guid id)
+    {
+        if (id == Guid.Empty)
+            return BadRequest(new { message = "Mã ID lượt khám không hợp lệ." });
+
+        var currentUserId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (!Guid.TryParse(currentUserId, out var doctorId) || doctorId == Guid.Empty)
+            return Unauthorized(new { message = "Không xác định được danh tính Bác sĩ đăng nhập." });
+
+        var (exists, isOwner) = await _examinationService.CheckDoctorOwnershipAsync(id, doctorId);
+        if (!exists)
+            return NotFound(new { message = $"Không tìm thấy phiếu khám bệnh với ID {id}" });
+        if (!isOwner)
+            return Forbid();
+
+        try
+        {
+            var challenge = await _examinationService.RequestSignOtpAsync(id, doctorId);
+            return Ok(challenge);
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(new { message = ex.Message });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Conflict(new { message = ex.Message });
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            return Unauthorized(new { message = ex.Message });
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[ExaminationsController.RequestSignOtp Error] {ex}");
+            return StatusCode(500, new { message = "Không thể khởi tạo phiên xác thực ký số." });
         }
     }
 
@@ -164,11 +237,29 @@ public class ExaminationsController : ControllerBase
         if (id == Guid.Empty)
             return BadRequest(new { message = "Mã ID lượt khám không hợp lệ." });
 
+        Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var doctorId);
+        if (doctorId == Guid.Empty)
+            return Unauthorized(new { message = "Không xác định được danh tính Bác sĩ đăng nhập." });
+
+        var (exists, isOwner) = await _examinationService.CheckDoctorOwnershipAsync(id, doctorId);
+        if (!exists)
+            return NotFound(new { message = $"Không tìm thấy phiếu khám bệnh với ID {id}" });
+        if (!isOwner)
+            return Forbid();
+
         try
         {
             var doctorName = User.FindFirstValue(ClaimTypes.Name) ?? "Bác sĩ lâm sàng";
-            var result = await _examinationService.SignExaminationAsync(id, dto, doctorName);
+            var result = await _examinationService.SignExaminationAsync(
+                id,
+                dto,
+                doctorName,
+                doctorId);
             return Ok(result);
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            return Unauthorized(new { message = ex.Message });
         }
         catch (KeyNotFoundException ex)
         {
@@ -180,7 +271,8 @@ public class ExaminationsController : ControllerBase
         }
         catch (Exception ex)
         {
-            return BadRequest(new { message = ex.Message });
+            Console.Error.WriteLine($"[ExaminationsController.SignExamination Error] {ex}");
+            return StatusCode(500, new { message = "Không thể hoàn tất ký số bệnh án. Vui lòng thử lại sau." });
         }
     }
 
@@ -218,7 +310,8 @@ public class ExaminationsController : ControllerBase
         }
         catch (Exception ex)
         {
-            return BadRequest(new { message = ex.Message });
+            Console.Error.WriteLine($"[ExaminationsController.VerifySignature Error] {ex}");
+            return StatusCode(500, new { message = "Không thể xác minh chữ ký số vào lúc này." });
         }
     }
 
@@ -241,9 +334,14 @@ public class ExaminationsController : ControllerBase
 
             return Ok(new { message = "Cập nhật và chứng thực kết quả cận lâm sàng thành công." });
         }
-        catch (Exception ex)
+        catch (ArgumentException ex)
         {
             return BadRequest(new { message = ex.Message });
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[ExaminationsController.UpdateClsResult Error] {ex}");
+            return StatusCode(500, new { message = "Không thể cập nhật kết quả cận lâm sàng." });
         }
     }
 
@@ -266,9 +364,14 @@ public class ExaminationsController : ControllerBase
 
             return Ok(new { message = "Ghi nhận chỉ số sinh tồn và phân loại sàng lọc thành công." });
         }
-        catch (Exception ex)
+        catch (ArgumentException ex)
         {
             return BadRequest(new { message = ex.Message });
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[ExaminationsController.RecordVitalSigns Error] {ex}");
+            return StatusCode(500, new { message = "Không thể ghi nhận chỉ số sinh tồn." });
         }
     }
 
