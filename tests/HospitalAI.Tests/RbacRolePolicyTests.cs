@@ -47,16 +47,16 @@ public class RbacRolePolicyTests
     [InlineData("Receptionist", false)]
     [InlineData("Triage", false)]
     [InlineData("Pharmacy", false)]
-    [InlineData("Nurse", false)]
+    [InlineData("Nurse", true)]
     [InlineData("Cashier", false)]
     [InlineData("Patient", false)]
-    public void TestCallNextPatientPolicy_ShouldAllowOnlyDoctorAndAdmin(string role, bool expectedAllowed)
+    public void TestCallNextPatientPolicy_ShouldAllowDoctorNurseAndAdmin(string role, bool expectedAllowed)
     {
         // Arrange
         var user = CreateUserWithRole(role);
 
-        // Act: Tiêu chí CallNext trong QueueController [Authorize(Roles = "Doctor,Admin")]
-        bool isAllowed = user.IsInRole("Doctor") || user.IsInRole("Admin");
+        // Act: Tiêu chí CallNext trong QueueController [Authorize(Roles = "Doctor,Nurse,Admin")]
+        bool isAllowed = user.IsInRole("Doctor") || user.IsInRole("Nurse") || user.IsInRole("Admin");
 
         // Assert
         Assert.Equal(expectedAllowed, isAllowed);

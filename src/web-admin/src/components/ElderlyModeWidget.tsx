@@ -72,19 +72,19 @@ export const ElderlyModeWidget: React.FC = () => {
           </button>
 
           <a
-            href="tel:19001150"
+            href="tel:19008888"
             className="elderly-floating-call-btn"
             style={{ width: '100%', justifyContent: 'center' }}
-            title="Bấm để gọi ngay Tổng đài Cấp cứu & Đặt lịch: 1900 1150 (Miễn phí)"
+            title="Bấm để gọi ngay Tổng đài Cấp cứu 24/7: 1900 8888 (Miễn phí)"
           >
             <PhoneFilled style={{ fontSize: 15 }} />
-            <span className="elderly-call-text">Cấp cứu: 1900 1150</span>
+            <span className="elderly-call-text">Cấp cứu: 1900 8888</span>
           </a>
         </div>
       )}
 
       <Tooltip
-        title={isElderlyMode ? 'Trợ năng Chữ To đang BẬT (Nhấp mở tùy chọn)' : 'Trợ năng Chữ To & Hotline 1900 1150'}
+        title={isElderlyMode ? 'Trợ năng Chữ To đang BẬT (Nhấp mở tùy chọn)' : 'Trợ năng Chữ To & Hotline 1900 6868'}
         placement="right"
       >
         <button

@@ -635,7 +635,7 @@ Trả về DUY NHẤT JSON:
         }
     }
 
-    internal static CheckDrugInteractionsResponseDto EvaluateDrugInteractions(
+    public static CheckDrugInteractionsResponseDto EvaluateDrugInteractions(
         List<PrescribedMedicineInputDto> meds,
         string? allergies,
         string? conditions)
@@ -752,7 +752,7 @@ Trả về DUY NHẤT JSON:
                 .ToList();
             foreach (var med in meds)
             {
-                var medLower = med.MedicineName.ToLowerInvariant();
+                var medLower = $"{med.MedicineName} {med.ActiveIngredient}".ToLowerInvariant();
                 var matchedToken = allergyTokens.FirstOrDefault(tok => medLower.Contains(tok));
                 if (matchedToken != null && !interactions.Any(i => i.DrugA.Contains(med.MedicineName, StringComparison.OrdinalIgnoreCase)))
                 {
@@ -867,7 +867,9 @@ Trả về DUY NHẤT JSON:
             });
         }
 
-        if (names.Any(n => n.Contains("enalapril") || n.Contains("lisinopril") || n.Contains("perindopril") || n.Contains("losartan") || n.Contains("valsartan")) &&
+        if (names.Any(n => n.Contains("enalapril") || n.Contains("lisinopril") || n.Contains("perindopril") || n.Contains("coversyl") ||
+                           n.Contains("captopril") || n.Contains("ramipril") || n.Contains("losartan") || n.Contains("valsartan") ||
+                           n.Contains("telmisartan") || n.Contains("irbesartan") || n.Contains("candesartan")) &&
             names.Any(n => n.Contains("spironolactone") || n.Contains("kali") || n.Contains("potassium")))
         {
             interactions.Add(new DrugInteractionPairDto
@@ -898,12 +900,12 @@ Trả về DUY NHẤT JSON:
             });
         }
 
-        if (names.Any(n => n.Contains("cipro") || n.Contains("levofloxacin") || n.Contains("doxycycline") || n.Contains("azithromycin")) &&
+        if (names.Any(n => n.Contains("cipro") || n.Contains("levofloxacin") || n.Contains("moxifloxacin") || n.Contains("doxycycline") || n.Contains("tetracycline")) &&
             names.Any(n => n.Contains("canxi") || n.Contains("calcium") || n.Contains("sắt") || n.Contains("iron") || n.Contains("antacid") || n.Contains("maalox") || n.Contains("phosphalugel")))
         {
             interactions.Add(new DrugInteractionPairDto
             {
-                DrugA = "Kháng sinh (Quinolone / Tetracycline / Macrolide)",
+                DrugA = "Kháng sinh (Quinolone / Tetracycline)",
                 DrugB = "Chế phẩm Sắt / Canxi / Antacid",
                 Severity = "MODERATE",
                 Mechanism = "Ion kim loại hóa trị II/III (Ca2+, Fe2+, Al3+, Mg2+) tạo phức chelate khó hấp thu với kháng sinh tại ruột.",
@@ -917,7 +919,7 @@ Trả về DUY NHẤT JSON:
         if (!string.IsNullOrWhiteSpace(lowerConditions) && !lowerConditions.Contains("không có"))
         {
             if ((lowerConditions.Contains("hen") || lowerConditions.Contains("asthma") || lowerConditions.Contains("copd")) &&
-                (nsaidMeds.Any() || names.Any(n => n.Contains("aspirin") || n.Contains("propranolol"))))
+                (nsaidMeds.Any() || names.Any(n => n.Contains("aspirin") || n.Contains("propranolol") || n.Contains("carvedilol"))))
             {
                 interactions.Add(new DrugInteractionPairDto
                 {

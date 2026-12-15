@@ -192,9 +192,13 @@ export interface Invoice {
   maTheBHYT?: string;
   gioiTinh?: string;
   ngaySinh?: string;
+  soDienThoai?: string;
+  diaChi?: string;
   maLuotKham: string;
   appointmentId?: string;
   ngayLap: string;
+  ngayThanhToan?: string;
+  nguoiThuTien?: string;
   tongTien: number;
   loaiHoaDon: string;
   phuongThucThanhToan: string;

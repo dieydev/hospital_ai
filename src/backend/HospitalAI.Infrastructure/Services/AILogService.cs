@@ -37,13 +37,21 @@ public class AILogService : IAILogService
             Status = dto.Status
         };
 
-        await _context.AILogs.InsertOneAsync(log);
+        if (_context.IsConfigured && _context.AILogs != null)
+        {
+            await _context.AILogs.InsertOneAsync(log);
+        }
 
         return MapToDto(log);
     }
 
     public async Task<List<AILogDto>> GetLogsAsync()
     {
+        if (!_context.IsConfigured || _context.AILogs == null)
+        {
+            return new List<AILogDto>();
+        }
+
         var logs = await _context.AILogs
             .Find(_ => true)
             .SortByDescending(x => x.Timestamp)

@@ -78,7 +78,19 @@ export const DepartmentIcon: React.FC<DepartmentIconProps> = ({
     );
   }
 
-  // 4. Khoa Mắt (Nhãn Khoa)
+  // 4. Khoa Răng Hàm Mặt (kiểm tra 'rang'/'ham'/'nha khoa' trước 'mat' tránh 'rang-ham-mat' khớp nhầm mắt)
+  if (key.includes('rang') || key.includes('ham') || key.includes('nha khoa') || key.includes('dental')) {
+    return (
+      <svg {...svgProps}>
+        {/* Anatomical tooth / molar */}
+        <path d="M7 4.5c2.5-1.5 7.5-1.5 10 0c2 1.2 2.5 4 2 7c-.6 3.5-2 9-4 9c-1.5 0-2-3-3-3s-1.5 3-3 3c-2 0-3.4-5.5-4-9c-.5-3 0-5.8 2-7z" />
+        {/* Tooth crown highlight shine */}
+        <path d="M9 7.5c1.5-.7 4.5-.7 6 0" strokeWidth={1.8} />
+      </svg>
+    );
+  }
+
+  // 5. Khoa Mắt (Nhãn Khoa)
   if (key.includes('mat') || key.includes('nhan khoa') || key.includes('eye')) {
     return (
       <svg {...svgProps}>
@@ -92,7 +104,7 @@ export const DepartmentIcon: React.FC<DepartmentIconProps> = ({
     );
   }
 
-  // 5. Khoa Tai Mũi Họng (TMH)
+  // 6. Khoa Tai Mũi Họng (TMH)
   if (key.includes('tai') || key.includes('mui') || key.includes('hong') || key.includes('tmh') || key.includes('ent')) {
     return (
       <svg {...svgProps}>
@@ -102,18 +114,6 @@ export const DepartmentIcon: React.FC<DepartmentIconProps> = ({
         {/* Sound waves emitted */}
         <path d="M18.5 7a6 6 0 0 1 0 7" strokeWidth={1.8} />
         <path d="M21 5a9.5 9.5 0 0 1 0 11" strokeWidth={1.8} />
-      </svg>
-    );
-  }
-
-  // 6. Khoa Răng Hàm Mặt
-  if (key.includes('rang') || key.includes('ham') || key.includes('nha khoa') || key.includes('dental')) {
-    return (
-      <svg {...svgProps}>
-        {/* Anatomical tooth / molar */}
-        <path d="M7 4.5c2.5-1.5 7.5-1.5 10 0c2 1.2 2.5 4 2 7c-.6 3.5-2 9-4 9c-1.5 0-2-3-3-3s-1.5 3-3 3c-2 0-3.4-5.5-4-9c-.5-3 0-5.8 2-7z" />
-        {/* Tooth crown highlight shine */}
-        <path d="M9 7.5c1.5-.7 4.5-.7 6 0" strokeWidth={1.8} />
       </svg>
     );
   }

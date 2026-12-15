@@ -99,7 +99,8 @@ public class ExaminationService : IExaminationService
             .OrderByDescending(e => e.ExaminationDate)
             .ToListAsync();
 
-        return list.Select(MapToDto).ToList();
+        var staffMap = await ResolveStaffProfilesAsync(list.Select(e => e.DoctorId));
+        return list.Select(e => MapToDto(e, staffMap.GetValueOrDefault(e.DoctorId))).ToList();
     }
 
     public async Task<ExaminationDto?> GetExaminationByIdAsync(Guid id)
@@ -112,7 +113,8 @@ public class ExaminationService : IExaminationService
             .FirstOrDefaultAsync(e => e.Id == id);
 
         if (exam == null) return null;
-        return MapToDto(exam);
+        var staffMap = await ResolveStaffProfilesAsync(new[] { exam.DoctorId });
+        return MapToDto(exam, staffMap.GetValueOrDefault(exam.DoctorId));
     }
 
     public async Task<ExaminationDto> CreateExaminationAsync(CreateExaminationDto dto)
@@ -122,6 +124,7 @@ public class ExaminationService : IExaminationService
             throw new KeyNotFoundException($"Không tìm thấy bệnh nhân với ID {dto.PatientId}");
 
         var doctor = await _context.Users.FindAsync(dto.DoctorId);
+        var doctorStaff = (await ResolveStaffProfilesAsync(new[] { dto.DoctorId })).GetValueOrDefault(dto.DoctorId);
 
         await _examCodeLock.WaitAsync();
         Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction? tx = null;
@@ -151,6 +154,11 @@ public class ExaminationService : IExaminationService
 
             var examCode = $"{datePrefix}{nextNum:D4}";
 
+            var resolvedFacilityCode = string.IsNullOrWhiteSpace(dto.FacilityCode)
+                ? HospitalIdentityDefaults.FacilityCode
+                : dto.FacilityCode.Trim();
+            var resolvedFacilityName = HospitalIdentityDefaults.FacilityName;
+
             var exam = new Examination
             {
                 Id = Guid.NewGuid(),
@@ -169,6 +177,15 @@ public class ExaminationService : IExaminationService
                 Assessment = dto.Assessment,
                 ICD10Code = dto.ICD10Code,
                 ICD10Name = dto.ICD10Name,
+                ICD10ChapterCode = dto.ICD10ChapterCode,
+                ICD10ChapterName = dto.ICD10ChapterName,
+                DiseaseStage = dto.DiseaseStage,
+                DiagnosisType = dto.DiagnosisType,
+                IsEpidemicAlert = dto.IsEpidemicAlert,
+                NationalPrescriptionCode = dto.NationalPrescriptionCode,
+                FacilityCode = resolvedFacilityCode,
+                FacilityName = resolvedFacilityName,
+                NationalSyncStatus = string.IsNullOrWhiteSpace(dto.NationalSyncStatus) ? "NotSynced" : dto.NationalSyncStatus,
                 Plan = dto.Plan,
                 Status = string.IsNullOrWhiteSpace(dto.Status) ? "Hoàn thành" : dto.Status,
                 CreatedAt = DateTime.UtcNow,
@@ -186,31 +203,31 @@ public class ExaminationService : IExaminationService
                 PreviousRecordCode = dto.PreviousRecordCode,
                 TreatmentResponse = dto.TreatmentResponse,
                 SymptomProgress = dto.SymptomProgress,
-                DigitalSignature = dto.DigitalSignature
+                DigitalSignature = dto.DigitalSignature,
+                DoctorLicenseNumber = !string.IsNullOrWhiteSpace(dto.DoctorLicenseNumber)
+                    ? dto.DoctorLicenseNumber
+                    : doctorStaff?.PracticeLicenseNumber,
+                DoctorScopeOfPractice = doctorStaff?.ScopeOfPractice,
+                DoctorDegreeLevel = doctorStaff?.DegreeLevel,
+                DoctorIssuer = doctorStaff?.PracticeLicenseIssuer
             };
 
+            var catalogDrugs = await LoadDrugCatalogLookupAsync();
             if (dto.PrescriptionDetails != null && dto.PrescriptionDetails.Any())
             {
                 foreach (var p in dto.PrescriptionDetails)
                 {
-                    exam.PrescriptionDetails.Add(new PrescriptionDetail
-                    {
-                        Id = Guid.NewGuid(),
-                        ExaminationId = exam.Id,
-                        MedicineName = p.MedicineName,
-                        Unit = string.IsNullOrWhiteSpace(p.Unit) ? "Viên" : p.Unit,
-                        Quantity = p.Quantity,
-                        DosageInstruction = p.DosageInstruction,
-                        UnitPrice = p.UnitPrice
-                    });
+                    exam.PrescriptionDetails.Add(BuildNormalizedPrescriptionDetail(exam.Id, p, catalogDrugs));
                 }
             }
 
+            var createdServiceOrders = new List<(ServiceOrderDetail Detail, ServiceOrder? Order)>();
             if (dto.ServiceOrderDetails != null && dto.ServiceOrderDetails.Any())
             {
                 foreach (var s in dto.ServiceOrderDetails)
                 {
-                    exam.ServiceOrderDetails.Add(new ServiceOrderDetail
+                    var svcStatus = string.IsNullOrWhiteSpace(s.Status) ? "Chờ thực hiện" : s.Status;
+                    var detail = new ServiceOrderDetail
                     {
                         Id = Guid.NewGuid(),
                         ExaminationId = exam.Id,
@@ -218,8 +235,30 @@ public class ExaminationService : IExaminationService
                         ServiceCategory = string.IsNullOrWhiteSpace(s.ServiceCategory) ? "Xét nghiệm" : s.ServiceCategory,
                         Price = s.Price,
                         Result = s.Result,
-                        Status = string.IsNullOrWhiteSpace(s.Status) ? "Đã có kết quả" : s.Status
-                    });
+                        Status = svcStatus
+                    };
+                    exam.ServiceOrderDetails.Add(detail);
+
+                    ServiceOrder? orderEntity = null;
+                    if (doctorStaff != null && !string.IsNullOrWhiteSpace(s.ServiceName))
+                    {
+                        var svcCode = s.ServiceName.Contains(" - ")
+                            ? s.ServiceName.Split(" - ")[0].Trim()
+                            : "CLS";
+                        if (svcCode.Length > 20) svcCode = svcCode[..20];
+                        orderEntity = new ServiceOrder
+                        {
+                            Id = Guid.NewGuid(),
+                            ExaminationId = exam.Id,
+                            DoctorId = doctorStaff.Id,
+                            ServiceCode = svcCode,
+                            ServiceName = s.ServiceName.Length > 150 ? s.ServiceName[..150] : s.ServiceName,
+                            Status = svcStatus.Length > 20 ? svcStatus[..20] : svcStatus,
+                            OrderTime = DateTime.UtcNow
+                        };
+                        _context.ServiceOrders.Add(orderEntity);
+                    }
+                    createdServiceOrders.Add((detail, orderEntity));
                 }
             }
 
@@ -248,12 +287,16 @@ public class ExaminationService : IExaminationService
             });
 
             await _context.SaveChangesAsync();
+
+            var billingOptions = PaymentQrHelper.ResolveOptions(_configuration);
+            await SyncExaminationRelatedBillingsAsync(exam, patient, createdServiceOrders, billingOptions);
+
             if (tx != null) await tx.CommitAsync();
 
             exam.Patient = patient;
             exam.Doctor = doctor;
 
-            return MapToDto(exam);
+            return MapToDto(exam, doctorStaff);
         }
         catch
         {
@@ -336,6 +379,11 @@ public class ExaminationService : IExaminationService
         exam.Assessment = dto.Assessment;
         exam.ICD10Code = dto.ICD10Code;
         exam.ICD10Name = dto.ICD10Name;
+        exam.ICD10ChapterCode = dto.ICD10ChapterCode ?? exam.ICD10ChapterCode;
+        exam.ICD10ChapterName = dto.ICD10ChapterName ?? exam.ICD10ChapterName;
+        exam.DiseaseStage = dto.DiseaseStage ?? exam.DiseaseStage;
+        exam.DiagnosisType = dto.DiagnosisType ?? exam.DiagnosisType;
+        exam.IsEpidemicAlert = dto.IsEpidemicAlert || (exam.IsEpidemicAlert ?? false);
         exam.Plan = dto.Plan;
         exam.Status = dto.Status;
 
@@ -380,20 +428,12 @@ public class ExaminationService : IExaminationService
         // Update Prescriptions (explicitly register new entities in DbSet so EF Core marks them Added)
         _context.PrescriptionDetails.RemoveRange(exam.PrescriptionDetails);
         exam.PrescriptionDetails.Clear();
+        var catalogDrugs = await LoadDrugCatalogLookupAsync();
         if (dto.PrescriptionDetails != null)
         {
             foreach (var p in dto.PrescriptionDetails)
             {
-                var detail = new PrescriptionDetail
-                {
-                    Id = Guid.NewGuid(),
-                    ExaminationId = exam.Id,
-                    MedicineName = p.MedicineName,
-                    Unit = p.Unit,
-                    Quantity = p.Quantity,
-                    DosageInstruction = p.DosageInstruction,
-                    UnitPrice = p.UnitPrice
-                };
+                var detail = BuildNormalizedPrescriptionDetail(exam.Id, p, catalogDrugs);
                 exam.PrescriptionDetails.Add(detail);
                 _context.PrescriptionDetails.Add(detail);
             }
@@ -401,8 +441,80 @@ public class ExaminationService : IExaminationService
 
         await _context.SaveChangesAsync();
 
+        var patientEntity = await _context.Patients.FindAsync(exam.PatientId);
+        if (patientEntity != null)
+        {
+            var billingOptions = PaymentQrHelper.ResolveOptions(_configuration);
+            var detailTuples = exam.ServiceOrderDetails
+                .Select(d => (d, (ServiceOrder?)null))
+                .ToList();
+            await SyncExaminationRelatedBillingsAsync(exam, patientEntity, detailTuples, billingOptions);
+        }
+
         var updatedExam = await GetExaminationByIdAsync(id);
         return updatedExam!;
+    }
+
+    private static bool IsInpatientOrTransferDisposition(string? nextPlan, string? dischargeStatus)
+    {
+        var combined = $"{nextPlan} {dischargeStatus}".ToLowerInvariant();
+        return combined.Contains("nhập viện") || combined.Contains("nội trú") || combined.Contains("chuyển tuyến") || combined.Contains("chuyển viện");
+    }
+
+    private async Task SyncExaminationRelatedBillingsAsync(
+        Examination exam,
+        Patient patient,
+        IReadOnlyCollection<(ServiceOrderDetail Detail, ServiceOrder? Order)> serviceDetails,
+        SepayPaymentOptions billingOptions)
+    {
+        var pendingClsItems = serviceDetails
+            .Where(x => x.Detail.Price > 0m &&
+                        !string.Equals(x.Detail.Status, "Đã hủy", StringComparison.OrdinalIgnoreCase) &&
+                        !string.Equals(x.Detail.Status, "Cancelled", StringComparison.OrdinalIgnoreCase))
+            .Select(x => new BillingItem
+            {
+                ItemName = $"CLS: {x.Detail.ServiceName}",
+                UnitPrice = x.Detail.Price,
+                Quantity = 1,
+                TotalPrice = x.Detail.Price,
+                ReferenceId = x.Order?.Id ?? x.Detail.Id
+            })
+            .ToList();
+
+        if (pendingClsItems.Count > 0)
+        {
+            await BillingSettlementService.CreateOrUpdateExaminationBillingAsync(
+                _context, exam, patient, "ServiceOrder", pendingClsItems, billingOptions);
+        }
+
+        if (string.Equals(exam.Status, "Hoàn thành", StringComparison.OrdinalIgnoreCase) &&
+            exam.PrescriptionDetails.Count > 0 &&
+            !IsInpatientOrTransferDisposition(exam.NextTreatmentPlan, exam.DischargeStatus))
+        {
+            var drugCatalog = await LoadDrugCatalogLookupAsync();
+            var bhytRateMap = new Dictionary<Guid, decimal>();
+            var rxItems = new List<BillingItem>();
+
+            foreach (var p in exam.PrescriptionDetails.Where(x => x.Quantity > 0 && x.UnitPrice > 0m))
+            {
+                var matchedDrug = MatchCatalogDrug(p.NationalDrugCode, p.MedicineName, drugCatalog);
+                bhytRateMap[p.Id] = matchedDrug != null ? matchedDrug.BhytCoveredRate : 1.00m;
+                rxItems.Add(new BillingItem
+                {
+                    ItemName = $"Thuốc: {p.MedicineName} ({p.Quantity} {p.Unit})",
+                    UnitPrice = p.UnitPrice,
+                    Quantity = p.Quantity,
+                    TotalPrice = p.UnitPrice * p.Quantity,
+                    ReferenceId = p.Id
+                });
+            }
+
+            if (rxItems.Count > 0)
+            {
+                await BillingSettlementService.CreateOrUpdateExaminationBillingAsync(
+                    _context, exam, patient, "Prescription", rxItems, billingOptions, ct: default, bhytItemRateMap: bhytRateMap);
+            }
+        }
     }
 
     public async Task<bool> DeleteExaminationAsync(Guid id)
@@ -420,7 +532,32 @@ public class ExaminationService : IExaminationService
         return true;
     }
 
-    private static ExaminationDto MapToDto(Examination e)
+    private async Task<Dictionary<Guid, StaffProfile>> ResolveStaffProfilesAsync(IEnumerable<Guid> doctorIds)
+    {
+        var ids = doctorIds.Where(id => id != Guid.Empty).Distinct().ToList();
+        if (ids.Count == 0)
+        {
+            return new Dictionary<Guid, StaffProfile>();
+        }
+
+        var profiles = await _context.StaffProfiles
+            .AsNoTracking()
+            .Where(s => ids.Contains(s.UserId) || ids.Contains(s.Id))
+            .ToListAsync();
+
+        var result = new Dictionary<Guid, StaffProfile>();
+        foreach (var profile in profiles)
+        {
+            if (profile.UserId != Guid.Empty)
+            {
+                result.TryAdd(profile.UserId, profile);
+            }
+            result.TryAdd(profile.Id, profile);
+        }
+        return result;
+    }
+
+    private static ExaminationDto MapToDto(Examination e, StaffProfile? doctorStaff = null)
     {
         var age = 0;
         if (e.Patient != null && e.Patient.DateOfBirth != default)
@@ -430,6 +567,14 @@ public class ExaminationService : IExaminationService
 
         var heightInMeters = e.Height > 0 ? e.Height / 100m : 1.7m;
         var bmi = heightInMeters > 0 ? Math.Round(e.Weight / (heightInMeters * heightInMeters), 1) : 0m;
+        var resolvedDoctorName = !string.IsNullOrWhiteSpace(doctorStaff?.FullName)
+            ? doctorStaff.FullName
+            : (!string.IsNullOrWhiteSpace(e.Doctor?.FullName)
+                ? e.Doctor.FullName
+                : "Bác sĩ điều trị");
+        var resolvedLicense = !string.IsNullOrWhiteSpace(e.DoctorLicenseNumber)
+            ? e.DoctorLicenseNumber
+            : doctorStaff?.PracticeLicenseNumber;
 
         return new ExaminationDto
         {
@@ -444,7 +589,7 @@ public class ExaminationService : IExaminationService
             IdentityCardNumber = e.Patient?.IdentityCardNumber ?? string.Empty,
             HealthInsuranceNumber = e.Patient?.HealthInsuranceNumber,
             DoctorId = e.DoctorId,
-            DoctorName = e.Doctor?.FullName ?? "BS. CKII. Nguyễn Thanh Duy",
+            DoctorName = resolvedDoctorName,
             DepartmentName = e.DepartmentName,
             ExaminationDate = e.ExaminationDate,
             Subjective = e.Subjective,
@@ -478,9 +623,34 @@ public class ExaminationService : IExaminationService
             DigitalSignature = e.DigitalSignature,
             IsDigitallySigned = e.IsDigitallySigned ?? false,
             SignedAt = e.SignedAt,
-            DoctorLicenseNumber = e.DoctorLicenseNumber,
+            DoctorLicenseNumber = resolvedLicense,
             SignatureCertificateSerial = e.SignatureCertificateSerial,
             SignatureHash = e.SignatureHash,
+            ICD10ChapterCode = e.ICD10ChapterCode,
+            ICD10ChapterName = e.ICD10ChapterName,
+            DiseaseStage = e.DiseaseStage,
+            DiagnosisType = e.DiagnosisType,
+            IsEpidemicAlert = e.IsEpidemicAlert ?? false,
+            NationalPrescriptionCode = e.NationalPrescriptionCode,
+            FacilityCode = string.IsNullOrWhiteSpace(e.FacilityCode) ? HospitalIdentityDefaults.FacilityCode : e.FacilityCode,
+            FacilityName = string.IsNullOrWhiteSpace(e.FacilityName) ? HospitalIdentityDefaults.FacilityName : e.FacilityName,
+            NationalSyncStatus = string.IsNullOrWhiteSpace(e.NationalSyncStatus) ? "NotSynced" : e.NationalSyncStatus,
+            NationalTransactionId = e.NationalTransactionId,
+            NationalSyncTimestamp = e.NationalSyncTimestamp,
+            NationalLookupQR = e.NationalLookupQR,
+            DoctorScopeOfPractice = !string.IsNullOrWhiteSpace(e.DoctorScopeOfPractice)
+                ? e.DoctorScopeOfPractice
+                : doctorStaff?.ScopeOfPractice,
+            DoctorDegreeLevel = !string.IsNullOrWhiteSpace(e.DoctorDegreeLevel)
+                ? e.DoctorDegreeLevel
+                : doctorStaff?.DegreeLevel,
+            DoctorIssuer = !string.IsNullOrWhiteSpace(e.DoctorIssuer)
+                ? e.DoctorIssuer
+                : doctorStaff?.PracticeLicenseIssuer,
+            IsPracticeScopeCompliant = e.IsPracticeScopeCompliant ?? true,
+            PrescriptionDispenseStatus = e.PrescriptionDispenseStatus,
+            PrescriptionDispensedAt = e.PrescriptionDispensedAt,
+            PrescriptionDispensedBy = e.PrescriptionDispensedBy,
             PrescriptionDetails = e.PrescriptionDetails.Select(p => new PrescriptionDetailDto
             {
                 Id = p.Id,
@@ -488,7 +658,18 @@ public class ExaminationService : IExaminationService
                 Unit = p.Unit,
                 Quantity = p.Quantity,
                 DosageInstruction = p.DosageInstruction,
-                UnitPrice = p.UnitPrice
+                UnitPrice = p.UnitPrice,
+                NationalDrugCode = p.NationalDrugCode,
+                BrandName = p.BrandName,
+                ActiveIngredient = p.ActiveIngredient,
+                Concentration = p.Concentration,
+                DosageForm = p.DosageForm,
+                AdministrationRoute = p.AdministrationRoute,
+                DurationDays = p.DurationDays,
+                MorningDose = p.MorningDose,
+                NoonDose = p.NoonDose,
+                AfternoonDose = p.AfternoonDose,
+                EveningDose = p.EveningDose
             }).ToList(),
             ServiceOrderDetails = e.ServiceOrderDetails.Select(s => new ServiceOrderDetailDto
             {
@@ -770,8 +951,13 @@ public class ExaminationService : IExaminationService
             ? $"{exam.ExaminationCode[..3]}***{exam.ExaminationCode[^2..]}" 
             : "***";
 
-        var maskedDoctor = !string.IsNullOrEmpty(exam.Doctor?.FullName)
-            ? $"{exam.Doctor.FullName.Split(' ').FirstOrDefault()} ***"
+        var staffMap = await ResolveStaffProfilesAsync(new[] { exam.DoctorId });
+        staffMap.TryGetValue(exam.DoctorId, out var doctorStaff);
+        var fullDoctorName = !string.IsNullOrWhiteSpace(doctorStaff?.FullName)
+            ? doctorStaff.FullName
+            : exam.Doctor?.FullName;
+        var maskedDoctor = !string.IsNullOrEmpty(fullDoctorName)
+            ? $"{fullDoctorName.Split(' ').FirstOrDefault()} ***"
             : "***";
 
         var maskedHash = !string.IsNullOrEmpty(exam.SignatureHash) && exam.SignatureHash.Length >= 8
@@ -852,6 +1038,15 @@ public class ExaminationService : IExaminationService
         detail.Result = result;
         detail.Status = string.IsNullOrWhiteSpace(status) ? "Đã có kết quả" : status;
 
+        var matchingOrders = await _context.ServiceOrders
+            .Where(s => s.ExaminationId == examinationId &&
+                        (s.ServiceName == detail.ServiceName || detail.ServiceName.StartsWith(s.ServiceCode)))
+            .ToListAsync();
+        foreach (var ord in matchingOrders)
+        {
+            ord.Status = detail.Status.Length > 20 ? detail.Status[..20] : detail.Status;
+        }
+
         await _context.SaveChangesAsync();
         return true;
     }
@@ -891,6 +1086,163 @@ public class ExaminationService : IExaminationService
 
         await _context.SaveChangesAsync();
         return true;
+    }
+
+    public async Task<SyncNationalPrescriptionResultDto> SyncNationalPrescriptionAsync(Guid id)
+    {
+        var exam = await _context.Examinations
+            .Include(e => e.PrescriptionDetails)
+            .FirstOrDefaultAsync(e => e.Id == id);
+
+        if (exam == null)
+            throw new KeyNotFoundException($"Không tìm thấy phiếu khám bệnh với ID {id}");
+
+        if (exam.PrescriptionDetails == null || exam.PrescriptionDetails.Count == 0)
+            throw new InvalidOperationException("Lượt khám chưa có đơn thuốc để liên thông Cổng Đơn thuốc quốc gia.");
+
+        var catalogDrugs = await LoadDrugCatalogLookupAsync();
+        foreach (var p in exam.PrescriptionDetails)
+        {
+            var matched = MatchCatalogDrug(p.NationalDrugCode, p.MedicineName, catalogDrugs);
+            if (matched != null)
+            {
+                if (string.IsNullOrWhiteSpace(p.NationalDrugCode))
+                    p.NationalDrugCode = matched.DrugCode;
+                if (string.IsNullOrWhiteSpace(p.ActiveIngredient))
+                    p.ActiveIngredient = matched.ActiveIngredient;
+                if (string.IsNullOrWhiteSpace(p.Concentration))
+                    p.Concentration = matched.Concentration;
+                if (string.IsNullOrWhiteSpace(p.DosageForm))
+                    p.DosageForm = matched.DosageForm;
+                if (string.IsNullOrWhiteSpace(p.AdministrationRoute))
+                    p.AdministrationRoute = matched.AdministrationRoute;
+            }
+        }
+
+        var facilityCode = string.IsNullOrWhiteSpace(exam.FacilityCode)
+            ? HospitalIdentityDefaults.FacilityCode
+            : exam.FacilityCode.Trim();
+        var facilityName = HospitalIdentityDefaults.FacilityName;
+
+        var rxCode = !string.IsNullOrWhiteSpace(exam.NationalPrescriptionCode)
+            ? exam.NationalPrescriptionCode.Trim()
+            : $"{facilityCode}-{DateTime.UtcNow:yyyyMMdd}-{exam.ExaminationCode.Replace("LK", "", StringComparison.OrdinalIgnoreCase)}";
+
+        if (rxCode.Length > 50) rxCode = rxCode[..50];
+
+        var txnId = !string.IsNullOrWhiteSpace(exam.NationalTransactionId)
+            ? exam.NationalTransactionId.Trim()
+            : $"ERX-{DateTime.UtcNow:yyyyMMddHHmmss}-{exam.Id.ToString("N")[..6].ToUpperInvariant()}";
+
+        var syncedAt = exam.NationalSyncTimestamp ?? DateTime.UtcNow;
+        var lookupQr = !string.IsNullOrWhiteSpace(exam.NationalLookupQR)
+            ? exam.NationalLookupQR
+            : $"https://donthuocquocgia.vn/tra-cuu?ma={Uri.EscapeDataString(rxCode)}";
+
+        exam.FacilityCode = facilityCode;
+        exam.FacilityName = facilityName;
+        exam.NationalPrescriptionCode = rxCode;
+        exam.NationalSyncStatus = "Synced";
+        exam.NationalTransactionId = txnId;
+        exam.NationalSyncTimestamp = syncedAt;
+        exam.NationalLookupQR = lookupQr;
+        exam.NationalSyncMessage = "Liên thông mô phỏng Cổng Đơn thuốc điện tử quốc gia (Thông tư 26/2025/TT-BYT)";
+
+        await _context.SaveChangesAsync();
+
+        return new SyncNationalPrescriptionResultDto
+        {
+            Success = true,
+            ExaminationId = exam.Id,
+            ExaminationCode = exam.ExaminationCode,
+            NationalPrescriptionCode = rxCode,
+            FacilityCode = facilityCode,
+            FacilityName = facilityName,
+            NationalSyncStatus = "Synced",
+            NationalTransactionId = txnId,
+            NationalSyncTimestamp = syncedAt,
+            NationalLookupQR = lookupQr,
+            Message = "Liên thông Đơn thuốc điện tử quốc gia thành công (Mô phỏng chuẩn TT 26/2025/TT-BYT)."
+        };
+    }
+
+    private async Task<List<DrugCatalogItem>> LoadDrugCatalogLookupAsync()
+    {
+        var items = await _context.DrugCatalogs
+            .AsNoTracking()
+            .Where(d => d.IsActive)
+            .ToListAsync();
+
+        return items.Count > 0 ? items : MasterCatalogDefaults.CreateDefaultDrugs();
+    }
+
+    private static DrugCatalogItem? MatchCatalogDrug(
+        string? nationalOrDrugCode,
+        string? medicineName,
+        IReadOnlyCollection<DrugCatalogItem> catalog)
+    {
+        if (!string.IsNullOrWhiteSpace(nationalOrDrugCode))
+        {
+            var cleanCode = nationalOrDrugCode.Trim();
+            var byCode = catalog.FirstOrDefault(d =>
+                d.DrugCode.Equals(cleanCode, StringComparison.OrdinalIgnoreCase) ||
+                d.NationalDrugCode.Equals(cleanCode, StringComparison.OrdinalIgnoreCase));
+            if (byCode != null) return byCode;
+        }
+
+        if (!string.IsNullOrWhiteSpace(medicineName))
+        {
+            var cleanName = medicineName.Trim();
+            var exactName = catalog.FirstOrDefault(d =>
+                d.Name.Equals(cleanName, StringComparison.OrdinalIgnoreCase) ||
+                d.DrugCode.Equals(cleanName, StringComparison.OrdinalIgnoreCase));
+            if (exactName != null) return exactName;
+
+            var prefixName = catalog.FirstOrDefault(d =>
+                d.Name.StartsWith(cleanName, StringComparison.OrdinalIgnoreCase) ||
+                cleanName.StartsWith(d.Name, StringComparison.OrdinalIgnoreCase));
+            if (prefixName != null) return prefixName;
+        }
+
+        return null;
+    }
+
+    private static PrescriptionDetail BuildNormalizedPrescriptionDetail(
+        Guid examinationId,
+        PrescriptionDetailDto p,
+        IReadOnlyCollection<DrugCatalogItem> catalog)
+    {
+        var matched = MatchCatalogDrug(p.NationalDrugCode, p.MedicineName, catalog);
+
+        return new PrescriptionDetail
+        {
+            Id = Guid.NewGuid(),
+            ExaminationId = examinationId,
+            MedicineName = matched != null && string.IsNullOrWhiteSpace(p.MedicineName)
+                ? matched.Name
+                : p.MedicineName,
+            Unit = !string.IsNullOrWhiteSpace(p.Unit)
+                ? p.Unit
+                : (matched?.Unit ?? "Viên"),
+            Quantity = p.Quantity,
+            DosageInstruction = !string.IsNullOrWhiteSpace(p.DosageInstruction)
+                ? p.DosageInstruction
+                : (matched?.StandardDosage ?? string.Empty),
+            UnitPrice = matched != null && matched.UnitPrice > 0m ? matched.UnitPrice : p.UnitPrice,
+            NationalDrugCode = !string.IsNullOrWhiteSpace(p.NationalDrugCode)
+                ? p.NationalDrugCode
+                : matched?.DrugCode,
+            BrandName = !string.IsNullOrWhiteSpace(p.BrandName) ? p.BrandName : matched?.Name,
+            ActiveIngredient = !string.IsNullOrWhiteSpace(p.ActiveIngredient) ? p.ActiveIngredient : matched?.ActiveIngredient,
+            Concentration = !string.IsNullOrWhiteSpace(p.Concentration) ? p.Concentration : matched?.Concentration,
+            DosageForm = !string.IsNullOrWhiteSpace(p.DosageForm) ? p.DosageForm : matched?.DosageForm,
+            AdministrationRoute = !string.IsNullOrWhiteSpace(p.AdministrationRoute) ? p.AdministrationRoute : matched?.AdministrationRoute,
+            DurationDays = p.DurationDays ?? 7,
+            MorningDose = p.MorningDose,
+            NoonDose = p.NoonDose,
+            AfternoonDose = p.AfternoonDose,
+            EveningDose = p.EveningDose
+        };
     }
 
 }

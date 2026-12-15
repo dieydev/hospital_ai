@@ -302,29 +302,54 @@ public class KioskController : ControllerBase
     [AllowAnonymous]
     public async Task<IActionResult> ProcessClsReturn([FromBody] KioskClsReturnRequestDto request)
     {
-        var (allowed, _, terminal) = ValidateKioskAccess();
+        var (allowed, _, _) = ValidateKioskAccess();
         if (!allowed) return BuildUnauthorizedTerminalResult();
 
-        if (string.IsNullOrWhiteSpace(request.QrCodeOrCode))
+        var (statusCode, payload) = await ExecuteClsReturnAsync(
+            _dbContext,
+            _queueService,
+            _hubContext,
+            _configuration,
+            request);
+
+        return statusCode switch
         {
-            return BadRequest(new { message = "Vui lòng quét mã QR hoặc nhập mã bệnh nhân / STT." });
+            400 => BadRequest(payload),
+            404 => NotFound(payload),
+            _ => Ok(payload)
+        };
+    }
+
+    internal static async Task<(int StatusCode, KioskClsReturnResponseDto Payload)> ExecuteClsReturnAsync(
+        HospitalDbContext dbContext,
+        IQueueService queueService,
+        IHubContext<QueueHub> hubContext,
+        IConfiguration? configuration,
+        KioskClsReturnRequestDto? request)
+    {
+        if (request == null || string.IsNullOrWhiteSpace(request.QrCodeOrCode))
+        {
+            return (400, new KioskClsReturnResponseDto
+            {
+                Outcome = "NOT_FOUND",
+                Message = "Vui lòng quét mã QR hoặc nhập mã bệnh nhân / STT."
+            });
         }
 
         var parsed = KioskQrParser.Parse(request.QrCodeOrCode);
-        var patient = await FindPatientByLookupAsync(parsed);
+        var patient = await FindPatientByLookupInDbAsync(dbContext, parsed);
         if (patient == null)
         {
-            // Thử tìm theo STT trong ngày
-            var ticketBySeq = await FindTodayTicketInSqlAsync(parsed);
+            var ticketBySeq = await FindTodayTicketInDbAsync(dbContext, queueService, parsed);
             if (ticketBySeq != null)
             {
-                patient = await _dbContext.Patients.FirstOrDefaultAsync(p => p.Id == ticketBySeq.PatientId);
+                patient = await dbContext.Patients.FirstOrDefaultAsync(p => p.Id == ticketBySeq.PatientId);
             }
         }
 
         if (patient == null)
         {
-            return NotFound(new KioskClsReturnResponseDto
+            return (404, new KioskClsReturnResponseDto
             {
                 Outcome = "NOT_FOUND",
                 Message = $"Không tìm thấy hồ sơ bệnh nhân với mã \"{request.QrCodeOrCode.Trim()}\"."
@@ -332,11 +357,11 @@ public class KioskController : ControllerBase
         }
 
         // Kiểm tra hóa đơn Cận lâm sàng chưa thanh toán (nếu có -> nhắc qua Quầy Thu ngân, Kiosk không thu trực tiếp)
-        var unpaidClsBill = await FindUnpaidBillingAsync(patient.Id, "ServiceOrder");
+        var unpaidClsBill = await FindUnpaidBillingInDbAsync(dbContext, patient.Id, "ServiceOrder");
         if (unpaidClsBill != null)
         {
-            var summary = BuildBillingSummary(unpaidClsBill, patient, _configuration);
-            return Ok(new KioskClsReturnResponseDto
+            var summary = BuildBillingSummary(unpaidClsBill, patient, configuration);
+            return (200, new KioskClsReturnResponseDto
             {
                 Outcome = "UNPAID_CLS",
                 Message = $"Quý khách còn hóa đơn Cận lâm sàng {summary.BillingCode} ({summary.Amount:N0} VNĐ) chưa thanh toán. Vui lòng thanh toán tại Quầy Thu ngân.",
@@ -344,16 +369,16 @@ public class KioskController : ControllerBase
             });
         }
 
-        // Tìm lượt khám gần nhất có chỉ định CLS
-        var exam = await _dbContext.Examinations
+        // Tìm lượt khám gần nhất có chỉ định CLS (bỏ qua lượt đã hủy)
+        var exam = await dbContext.Examinations
             .Include(e => e.ServiceOrderDetails)
-            .Where(e => e.PatientId == patient.Id)
+            .Where(e => e.PatientId == patient.Id && e.Status != "Đã hủy")
             .OrderByDescending(e => e.ExaminationDate)
             .ThenByDescending(e => e.CreatedAt)
             .FirstOrDefaultAsync();
 
         var serviceOrders = exam != null
-            ? await _dbContext.ServiceOrders.Include(s => s.Results).Where(s => s.ExaminationId == exam.Id).ToListAsync()
+            ? await dbContext.ServiceOrders.Include(s => s.Results).Where(s => s.ExaminationId == exam.Id).ToListAsync()
             : new List<ServiceOrder>();
 
         var items = new List<KioskClsServiceItemDto>();
@@ -386,7 +411,7 @@ public class KioskController : ControllerBase
 
         if (items.Count == 0)
         {
-            return NotFound(new KioskClsReturnResponseDto
+            return (404, new KioskClsReturnResponseDto
             {
                 Outcome = "NOT_FOUND",
                 Message = $"Bệnh nhân {patient.FullName} ({patient.PatientCode}) chưa có chỉ định Cận lâm sàng nào cần đọc kết quả.",
@@ -396,8 +421,8 @@ public class KioskController : ControllerBase
 
         static bool IsCompletedStatus(KioskClsServiceItemDto s)
         {
-            var st = (s.Status ?? string.Empty).ToLowerInvariant();
-            return st.Contains("đã có") || st.Contains("completed") || st.Contains("hoàn") || !string.IsNullOrWhiteSpace(s.ResultSummary);
+            var st = (s.Status ?? string.Empty).Trim().ToLowerInvariant();
+            return st.Contains("đã có") || st.Contains("completed") || st.Contains("hoàn") || st.Contains("đã trả");
         }
 
         var completedCount = items.Count(IsCompletedStatus);
@@ -405,7 +430,7 @@ public class KioskController : ControllerBase
 
         if (completedCount == 0)
         {
-            return Ok(new KioskClsReturnResponseDto
+            return (200, new KioskClsReturnResponseDto
             {
                 Outcome = "PENDING_RESULTS",
                 Message = $"Các dịch vụ Cận lâm sàng của {patient.FullName} đang chờ Kỹ thuật viên thực hiện ({pendingCount} dịch vụ chưa có kết quả).",
@@ -416,22 +441,23 @@ public class KioskController : ControllerBase
             });
         }
 
-        // Tìm hoặc cấp phiếu hàng chờ hôm nay để chuyển sang Hàng đợi ưu tiên Đọc KQ CLS
-        var today = DateTime.UtcNow.Date;
-        var todayTicket = await _dbContext.QueueTickets
-            .Where(q => q.PatientId == patient.Id && q.CreatedAt.Date == today)
+        // Tìm hoặc cấp phiếu hàng chờ hôm nay (theo giờ Việt Nam GMT+7) để chuyển sang Hàng đợi ưu tiên Đọc KQ CLS
+        var vnStartUtc = DateTime.UtcNow.AddHours(7).Date.AddHours(-7);
+        var vnEndUtc = vnStartUtc.AddDays(1);
+        var todayTicket = await dbContext.QueueTickets
+            .Where(q => q.PatientId == patient.Id && q.CreatedAt >= vnStartUtc && q.CreatedAt < vnEndUtc)
             .OrderByDescending(q => q.CreatedAt)
             .FirstOrDefaultAsync();
 
         QueueTicketDto updatedTicket;
         if (todayTicket != null)
         {
-            updatedTicket = await _queueService.MarkTicketAsParaclinicalReturnAsync(todayTicket.Id, exam?.ExaminationCode);
+            updatedTicket = await queueService.MarkTicketAsParaclinicalReturnAsync(todayTicket.Id, exam?.ExaminationCode);
         }
         else
         {
-            var targetDept = await ResolveDepartmentByNameAsync(exam?.DepartmentName);
-            var issued = await _queueService.IssueQueueTicketAsync(new IssueQueueTicketDto
+            var targetDept = await ResolveDepartmentByNameInDbAsync(dbContext, exam?.DepartmentName);
+            var issued = await queueService.IssueQueueTicketAsync(new IssueQueueTicketDto
             {
                 PatientId = patient.Id,
                 DepartmentId = targetDept.Id,
@@ -439,12 +465,12 @@ public class KioskController : ControllerBase
                 QueueType = "ParaclinicalResult",
                 PreviousRecordCode = exam?.ExaminationCode
             });
-            updatedTicket = await _queueService.MarkTicketAsParaclinicalReturnAsync(issued.Id, exam?.ExaminationCode);
+            updatedTicket = await queueService.MarkTicketAsParaclinicalReturnAsync(issued.Id, exam?.ExaminationCode);
         }
 
-        await BroadcastQueueSignalsAsync("ReceiveGlobalQueueUpdate", updatedTicket);
+        await BroadcastQueueSignalsInDbAsync(dbContext, hubContext, "ReceiveGlobalQueueUpdate", updatedTicket);
 
-        return Ok(new KioskClsReturnResponseDto
+        return (200, new KioskClsReturnResponseDto
         {
             Outcome = "SUCCESS",
             Message = $"Đã xác nhận {completedCount}/{items.Count} kết quả CLS cho {patient.FullName}. Xếp vào Hàng đợi Ưu tiên Đọc kết quả #{updatedTicket.SequenceNumber} tại {updatedTicket.DepartmentName}.",
@@ -760,7 +786,10 @@ public class KioskController : ControllerBase
             .FirstOrDefaultAsync();
     }
 
-    private async Task<Patient?> FindPatientByLookupAsync(KioskQrParseResultDto parsed)
+    private Task<Patient?> FindPatientByLookupAsync(KioskQrParseResultDto parsed) =>
+        FindPatientByLookupInDbAsync(_dbContext, parsed);
+
+    internal static async Task<Patient?> FindPatientByLookupInDbAsync(HospitalDbContext dbContext, KioskQrParseResultDto parsed)
     {
         var keys = new[] { parsed.PatientCode, parsed.IdentityCardNumber, parsed.LookupKey }
             .Where(k => !string.IsNullOrWhiteSpace(k))
@@ -770,7 +799,7 @@ public class KioskController : ControllerBase
 
         foreach (var k in keys)
         {
-            var p = await _dbContext.Patients
+            var p = await dbContext.Patients
                 .Include(pt => pt.User)
                 .FirstOrDefaultAsync(pt =>
                     pt.PatientCode == k ||
@@ -784,9 +813,15 @@ public class KioskController : ControllerBase
         return null;
     }
 
-    private async Task<QueueTicketDto?> FindTodayTicketInSqlAsync(KioskQrParseResultDto parsed)
+    private Task<QueueTicketDto?> FindTodayTicketInSqlAsync(KioskQrParseResultDto parsed) =>
+        FindTodayTicketInDbAsync(_dbContext, _queueService, parsed);
+
+    internal static async Task<QueueTicketDto?> FindTodayTicketInDbAsync(
+        HospitalDbContext dbContext,
+        IQueueService queueService,
+        KioskQrParseResultDto parsed)
     {
-        var todayTickets = await _queueService.GetTodayQueueTicketsAsync(null, null);
+        var todayTickets = await queueService.GetTodayQueueTicketsAsync(null, null);
 
         if (Guid.TryParse(parsed.AppointmentId, out var parsedAptOrTicketGuid))
         {
@@ -810,7 +845,7 @@ public class KioskController : ControllerBase
 
         if (byCodeOrSeq != null) return byCodeOrSeq;
 
-        var patient = await FindPatientByLookupAsync(parsed);
+        var patient = await FindPatientByLookupInDbAsync(dbContext, parsed);
         if (patient != null)
         {
             return todayTickets.FirstOrDefault(t => t.PatientId == patient.Id);
@@ -863,11 +898,18 @@ public class KioskController : ControllerBase
         return pNew;
     }
 
-    private async Task<Billing?> FindUnpaidBillingAsync(Guid patientId, string billingType, Guid? appointmentId = null)
+    private Task<Billing?> FindUnpaidBillingAsync(Guid patientId, string billingType, Guid? appointmentId = null) =>
+        FindUnpaidBillingInDbAsync(_dbContext, patientId, billingType, appointmentId);
+
+    internal static async Task<Billing?> FindUnpaidBillingInDbAsync(
+        HospitalDbContext dbContext,
+        Guid patientId,
+        string billingType,
+        Guid? appointmentId = null)
     {
         if (appointmentId.HasValue && appointmentId.Value != Guid.Empty)
         {
-            var aptBill = await _dbContext.Billings
+            var aptBill = await dbContext.Billings
                 .Include(b => b.Patient)
                 .Where(b => b.AppointmentId == appointmentId.Value
                     && b.BillingType == billingType
@@ -878,7 +920,7 @@ public class KioskController : ControllerBase
         }
 
         var cutoff = DateTime.UtcNow.Date.AddDays(-1);
-        return await _dbContext.Billings
+        return await dbContext.Billings
             .Include(b => b.Patient)
             .Where(b => b.PatientId == patientId
                 && b.BillingType == billingType
@@ -910,9 +952,12 @@ public class KioskController : ControllerBase
         };
     }
 
-    private async Task<Department> ResolveDepartmentByNameAsync(string? deptName)
+    private Task<Department> ResolveDepartmentByNameAsync(string? deptName) =>
+        ResolveDepartmentByNameInDbAsync(_dbContext, deptName);
+
+    internal static async Task<Department> ResolveDepartmentByNameInDbAsync(HospitalDbContext dbContext, string? deptName)
     {
-        var departments = await _dbContext.Departments.ToListAsync();
+        var departments = await dbContext.Departments.ToListAsync();
         if (!string.IsNullOrWhiteSpace(deptName))
         {
             var matched = departments.FirstOrDefault(d =>
@@ -930,8 +975,8 @@ public class KioskController : ControllerBase
             Location = "Phòng 102 - Tầng 1",
             RoomType = "Clinical"
         };
-        _dbContext.Departments.Add(fallback);
-        await _dbContext.SaveChangesAsync();
+        dbContext.Departments.Add(fallback);
+        await dbContext.SaveChangesAsync();
         return fallback;
     }
 
@@ -962,16 +1007,23 @@ public class KioskController : ControllerBase
         };
     }
 
-    private async Task BroadcastQueueSignalsAsync(string primaryEvent, QueueTicketDto ticket)
+    private Task BroadcastQueueSignalsAsync(string primaryEvent, QueueTicketDto ticket) =>
+        BroadcastQueueSignalsInDbAsync(_dbContext, _hubContext, primaryEvent, ticket);
+
+    internal static async Task BroadcastQueueSignalsInDbAsync(
+        HospitalDbContext dbContext,
+        IHubContext<QueueHub> hubContext,
+        string primaryEvent,
+        QueueTicketDto ticket)
     {
         try
         {
-            var ownerUserId = await _dbContext.Patients
+            var ownerUserId = await dbContext.Patients
                 .AsNoTracking()
                 .Where(p => p.Id == ticket.PatientId)
                 .Select(p => p.UserId)
                 .FirstOrDefaultAsync();
-            await QueueHub.BroadcastTicketAsync(_hubContext, ticket, ownerUserId, primaryEvent, "ReceiveQueueUpdate", "ReceiveGlobalQueueUpdate");
+            await QueueHub.BroadcastTicketAsync(hubContext, ticket, ownerUserId, primaryEvent, "ReceiveQueueUpdate", "ReceiveGlobalQueueUpdate");
         }
         catch (Exception ex)
         {

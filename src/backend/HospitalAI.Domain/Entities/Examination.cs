@@ -70,7 +70,7 @@ public class Examination
     // Chuẩn liên thông Đơn thuốc điện tử quốc gia (Thông tư 26/2025/TT-BYT & Donthuocquocgia.vn)
     public string? NationalPrescriptionCode { get; set; } // Mã đơn thuốc điện tử quốc gia: 74001_YYYYMMDD_STT
     public string? FacilityCode { get; set; } = "74001"; // Mã CSKCB Bộ Y Tế
-    public string? FacilityName { get; set; } = "Bệnh viện Đa khoa Thủ Dầu Một - Hospital AI";
+    public string? FacilityName { get; set; } = "Bệnh viện Đa khoa D-Medical Bình Dương";
     public string? NationalSyncStatus { get; set; } = "NotSynced"; // NotSynced, Pending, Synced, Failed
     public string? NationalTransactionId { get; set; } // Mã giao dịch ERX
     public DateTime? NationalSyncTimestamp { get; set; }

@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { geminiService, ICD10SuggestionItem } from '../services/geminiService';
 import { QRCodeSVG } from 'qrcode.react';
 import '../styles/prescriptionPrint.css';
@@ -48,11 +48,14 @@ import {
   CloudUploadOutlined,
   GlobalOutlined,
   LockOutlined,
+  EditOutlined,
 } from '@ant-design/icons';
 import { useThemeStore } from '../store/useThemeStore';
 import { useAuthStore } from '../store/useAuthStore';
 import { usePermissions } from '../hooks/usePermissions';
 import { RbacButton } from '../components/RbacButton';
+import api from '../services/api';
+import { HOSPITAL_CONFIG } from '../config/hospitalConfig';
 import {
   examinationService,
   ExaminationItem,
@@ -62,6 +65,7 @@ import {
 } from '../services/examinationService';
 import { patientService, Patient } from '../services/patientService';
 import { queueService } from '../services/queueService';
+import { appointmentService } from '../services/appointmentService';
 import { signalrService } from '../services/signalrService';
 import { showSuccessAlert, showToast, showErrorAlert } from '../utils/sweetAlert';
 import { speakVietnamese } from '../utils/vietnameseSpeaker';
@@ -98,7 +102,7 @@ const STANDARD_DRUG_CATALOG: DrugCatalogItem[] = [
   { code: 'SPIR-1.5', name: 'Rovamycine 1.5M IU (Spiramycin)', activeIngredient: 'Spiramycin 1.500.000 IU', category: 'Kháng sinh & Kháng khuẩn', unit: 'Viên', unitPrice: 9500, defaultDosage: 'Sáng 1 viên, Tối 1 viên sau ăn' },
 
   // 2. Giảm đau - Hạ sốt - Kháng viêm NSAID
-  { code: 'PARA-500', name: 'Paracetamol 500mg (Panadol/Hasan)', activeIngredient: 'Paracetamol 500mg', category: 'Giảm đau & Hạ sốt', unit: 'Viên', unitPrice: 1500, defaultDosage: 'Sáng 1v, Tối 1v sau ăn (uống cách nhau 4-6h khi sốt > 38.5°C)' },
+  { code: 'PARA-500', name: 'Paracetamol 500mg (Panadol/Hasan)', activeIngredient: 'Paracetamol 500mg', category: 'Giảm đau & Hạ sốt', unit: 'Viên', unitPrice: 1500, defaultDosage: 'Sáng 1v, Tối 1v sau ăn (uống cách nhau 4-6h khi sốt >= 38.5°C)' },
   { code: 'HAPA-650', name: 'Hapacol 650mg (Paracetamol)', activeIngredient: 'Paracetamol 650mg', category: 'Giảm đau & Hạ sốt', unit: 'Viên', unitPrice: 2200, defaultDosage: 'Uống 1 viên khi sốt hoặc đau đầu, cách nhau 4-6 giờ' },
   { code: 'EFFER-500', name: 'Efferalgan 500mg (Viên sủi)', activeIngredient: 'Paracetamol 500mg', category: 'Giảm đau & Hạ sốt', unit: 'Viên', unitPrice: 3500, defaultDosage: 'Hòa tan 1 viên trong 150ml nước sôi để nguội, uống khi sốt' },
   { code: 'EFFER-COD', name: 'Efferalgan Codeine (Paracetamol/Codein)', activeIngredient: 'Paracetamol 500mg + Codein phosphat 30mg', category: 'Giảm đau & Hạ sốt', unit: 'Viên', unitPrice: 7500, defaultDosage: 'Hòa tan 1 viên uống khi đau nhiều, tối đa 3 viên/ngày' },
@@ -177,8 +181,8 @@ const STANDARD_DRUG_CATALOG: DrugCatalogItem[] = [
   { code: 'CALCI-CORB', name: 'Canxi Corbiere 10ml (Ống uống)', activeIngredient: 'Calcium glucoheptonate 1.1g + Vitamin C + PP', category: 'Vitamin & Khoáng chất', unit: 'Ống', unitPrice: 8500, defaultDosage: 'Sáng 1 ống uống sau ăn sáng' },
   { code: 'ZINC-10', name: 'Farzincol 10mg (Kẽm Zinc)', activeIngredient: 'Kẽm gluconat 70mg (tương đương Kẽm 10mg)', category: 'Vitamin & Khoáng chất', unit: 'Viên', unitPrice: 2200, defaultDosage: 'Uống 1 viên sau ăn trưa' },
   { code: 'ORESOL-245', name: 'Oresol 245 (Bù nước & Điện giải)', activeIngredient: 'Glucose, Natri clorid, Kali clorid, Natri citrat', category: 'Vitamin & Khoáng chất', unit: 'Gói', unitPrice: 4000, defaultDosage: 'Pha 1 gói vào đúng 200ml nước nguội, uống rải rác trong ngày' },
-  { code: 'TOBRA-DEX', name: 'Tobradex 5ml (Nhỏ mắt kháng viêm)', activeIngredient: 'Tobramycin 0.3% + Dexamethasone 0.1%', category: 'Vitamin & Khoáng chất', unit: 'Lọ', unitPrice: 58000, defaultDosage: 'Nhỏ 1-2 giọt vào mắt đau, 4-6 lần/ngày' },
-  { code: 'NACL-0.9', name: 'Natri Clorid 0.9% 500ml (Dung dịch tiêm truyền)', activeIngredient: 'Natri clorid 0.9%', category: 'Vitamin & Khoáng chất', unit: 'Chai', unitPrice: 15000, defaultDosage: 'Truyền tĩnh mạch theo y lệnh của Bác sĩ' },
+  { code: 'TOBRA-DEX', name: 'Tobradex 5ml (Nhỏ mắt kháng viêm)', activeIngredient: 'Tobramycin 0.3% + Dexamethasone 0.1%', category: 'Nhãn khoa', unit: 'Lọ', unitPrice: 52000, defaultDosage: 'Nhỏ 1-2 giọt vào mắt đau, 4-6 lần/ngày' },
+  { code: 'NACL-0.9', name: 'Natri Clorid 0.9% 10ml (Nhỏ mắt / Rửa mũi)', activeIngredient: 'Natri clorid 0.9%', category: 'Dung dịch & Hỗ trợ', unit: 'Lọ', unitPrice: 5000, defaultDosage: 'Nhỏ mắt/rửa mũi 3-4 lần/ngày' },
 ];
 
 // ==========================================
@@ -187,12 +191,39 @@ const STANDARD_DRUG_CATALOG: DrugCatalogItem[] = [
 interface ParaclinicalCatalogItem {
   code: string;
   name: string;
-  category: 'Xét nghiệm Huyết học & Miễn dịch' | 'Xét nghiệm Sinh hóa & Nước tiểu' | 'Chẩn đoán hình ảnh' | 'Thăm dò chức năng & Nội soi';
+  category: string;
   room: string;
   price: number;
   insurancePrice: number;
   sampleType: string;
 }
+
+const resolveIcd10Chapter = (rawCode?: string): { chapterCode: string; chapterName: string } => {
+  const code = (rawCode || '').trim().toUpperCase();
+  const lead = code[0];
+  const num = parseInt(code.slice(1, 3), 10) || 0;
+  if (lead === 'A' || lead === 'B') return { chapterCode: 'I', chapterName: 'Bệnh nhiễm trùng & ký sinh trùng' };
+  if (lead === 'C' || (lead === 'D' && num <= 48)) return { chapterCode: 'II', chapterName: 'Khối u / Ung bướu' };
+  if (lead === 'D') return { chapterCode: 'III', chapterName: 'Bệnh máu & cơ quan tạo máu' };
+  if (lead === 'E') return { chapterCode: 'IV', chapterName: 'Bệnh nội tiết, dinh dưỡng & chuyển hóa' };
+  if (lead === 'F') return { chapterCode: 'V', chapterName: 'Rối loạn tâm thần & hành vi' };
+  if (lead === 'G') return { chapterCode: 'VI', chapterName: 'Bệnh hệ thần kinh' };
+  if (lead === 'H' && num <= 59) return { chapterCode: 'VII', chapterName: 'Bệnh mắt & phần phụ' };
+  if (lead === 'H') return { chapterCode: 'VIII', chapterName: 'Bệnh tai & xương chũm' };
+  if (lead === 'I') return { chapterCode: 'IX', chapterName: 'Bệnh hệ tuần hoàn' };
+  if (lead === 'J') return { chapterCode: 'X', chapterName: 'Bệnh hệ hô hấp' };
+  if (lead === 'K') return { chapterCode: 'XI', chapterName: 'Bệnh hệ tiêu hóa' };
+  if (lead === 'L') return { chapterCode: 'XII', chapterName: 'Bệnh da & mô dưới da' };
+  if (lead === 'M') return { chapterCode: 'XIII', chapterName: 'Bệnh hệ cơ xương khớp' };
+  if (lead === 'N') return { chapterCode: 'XIV', chapterName: 'Bệnh hệ tiết niệu - sinh dục' };
+  if (lead === 'O') return { chapterCode: 'XV', chapterName: 'Thai nghén, sinh đẻ & hậu sản' };
+  if (lead === 'P') return { chapterCode: 'XVI', chapterName: 'Bệnh lý thời kỳ chu sinh' };
+  if (lead === 'Q') return { chapterCode: 'XVII', chapterName: 'Dị tật bẩm sinh' };
+  if (lead === 'R') return { chapterCode: 'XVIII', chapterName: 'Triệu chứng & dấu hiệu lâm sàng' };
+  if (lead === 'S' || lead === 'T') return { chapterCode: 'XIX', chapterName: 'Chấn thương & ngộ độc' };
+  if (lead === 'V' || lead === 'W' || lead === 'X' || lead === 'Y') return { chapterCode: 'XX', chapterName: 'Nguyên nhân bên ngoài' };
+  return { chapterCode: 'XXI', chapterName: 'Các yếu tố ảnh hưởng sức khỏe (ICD-10)' };
+};
 
 const STANDARD_PARACLINICAL_CATALOG: ParaclinicalCatalogItem[] = [
   // Xét nghiệm Huyết học & Miễn dịch
@@ -286,6 +317,7 @@ const ICD10_CATALOG: ICD10OptionItem[] = [
 
 export const ExaminationsPage: React.FC = () => {
   const location = useLocation();
+  const navigate = useNavigate();
   const { isDarkMode } = useThemeStore();
   const { user } = useAuthStore();
   const permissions = usePermissions();
@@ -294,6 +326,8 @@ export const ExaminationsPage: React.FC = () => {
   const [examinations, setExaminations] = useState<ExaminationItem[]>([]);
   const [patients, setPatients] = useState<Patient[]>([]);
   const [queueList, setQueueList] = useState<any[]>([]); // Danh sách Hàng chờ
+  const [drugCatalogItems, setDrugCatalogItems] = useState<DrugCatalogItem[]>(STANDARD_DRUG_CATALOG);
+  const [serviceCatalogItems, setServiceCatalogItems] = useState<ParaclinicalCatalogItem[]>(STANDARD_PARACLINICAL_CATALOG);
   const [searchText, setSearchText] = useState('');
   const [isSoundOn, setIsSoundOn] = useState(signalrService.getSoundEnabled());
 
@@ -332,13 +366,35 @@ export const ExaminationsPage: React.FC = () => {
   // CLS Return / Re-enter queue state (Mắt xích 6: Quét QR quay lại đọc kết quả CLS)
   const [isClsReturnModalOpen, setIsClsReturnModalOpen] = useState(false);
   const [clsReturnInputCode, setClsReturnInputCode] = useState('');
+  const [clsReturnSubmitting, setClsReturnSubmitting] = useState(false);
+  const [editingExamId, setEditingExamId] = useState<string | null>(null);
+  const [isClsResultModalOpen, setIsClsResultModalOpen] = useState(false);
+  const [clsTargetExam, setClsTargetExam] = useState<ExaminationItem | null>(null);
+  const [clsDrafts, setClsDrafts] = useState<Array<{ id?: string; serviceName: string; serviceCategory?: string; status: string; result: string }>>([]);
+  const [clsSaving, setClsSaving] = useState(false);
+  const [examStatusFilter, setExamStatusFilter] = useState<'all' | 'pendingCls'>(() =>
+    location.pathname === '/cls-pacs' ? 'pendingCls' : 'all'
+  );
   const [clsFilterTab, setClsFilterTab] = useState<'all' | 'new' | 'cls'>(
     location.pathname === '/cls-pacs' ? 'cls' : 'all'
   );
 
   useEffect(() => {
     setClsFilterTab(location.pathname === '/cls-pacs' ? 'cls' : 'all');
+    setExamStatusFilter(location.pathname === '/cls-pacs' ? 'pendingCls' : 'all');
   }, [location.pathname]);
+
+  const filteredExaminations = useMemo(() => {
+    if (examStatusFilter === 'pendingCls') {
+      return examinations.filter(
+        (e) =>
+          e.status === 'Chờ kết quả CLS' ||
+          (e.serviceOrderDetails &&
+            e.serviceOrderDetails.some((s) => s.status !== 'Đã có kết quả' && s.status !== 'Hoàn thành'))
+      );
+    }
+    return examinations;
+  }, [examinations, examStatusFilter]);
 
   const {
     filteredQueueList,
@@ -358,14 +414,9 @@ export const ExaminationsPage: React.FC = () => {
     }
     return { filteredQueueList: filtered, initialWaitingCount: initCount, clsWaitingCount: clsCount };
   }, [queueList, clsFilterTab]);
-  const [prescriptions, setPrescriptions] = useState<PrescriptionDetailItem[]>([
-    { medicineName: 'Paracetamol 500mg (Panadol/Hasan)', activeIngredient: 'Paracetamol 500mg', unit: 'Viên', quantity: 15, dosageInstruction: 'Sáng 1v, Tối 1v sau ăn (uống khi sốt > 38.5°C)', unitPrice: 1500 },
-    { medicineName: 'Augmentin 1g (Amoxicillin/Clavulanate)', activeIngredient: 'Amoxicillin 875mg + Acid Clavulanic 125mg', unit: 'Viên', quantity: 10, dosageInstruction: 'Sáng 1 viên, Tối 1 viên sau ăn no (cách 12 giờ)', unitPrice: 18500 },
-  ]);
+  const [prescriptions, setPrescriptions] = useState<PrescriptionDetailItem[]>([]);
 
-  const [services, setServices] = useState<ServiceOrderItem[]>([
-    { serviceName: 'CBC-18 - Tổng phân tích tế bào máu ngoại vi bằng laser (CBC 18 thông số)', serviceCategory: 'Xét nghiệm Huyết học & Miễn dịch', price: 110000, status: 'Đã chỉ định', result: 'Phòng thực hiện: P.105 - Khoa Xét Nghiệm' },
-  ]);
+  const [services, setServices] = useState<ServiceOrderItem[]>([]);
 
   // Vitals calculation
   const [weight, setWeight] = useState<number>(65);
@@ -437,14 +488,45 @@ export const ExaminationsPage: React.FC = () => {
   const fetchExaminations = useCallback(async () => {
     setLoading(true);
     try {
-      const [examRes, patientRes, queueRes] = await Promise.all([
+      const [examRes, patientRes, queueRes, invRes, svcRes] = await Promise.all([
         examinationService.getExaminations(searchText),
         patientService.getPatients('', 1, 100),
-        queueService.getTodayQueue(), // Bỏ mock department, load hàng chờ theo thực tế
+        queueService.getTodayQueue(),
+        api.get('/pharmacy/inventory').catch(() => ({ data: [] })),
+        api.get('/pharmacy/services').catch(() => ({ data: [] })),
       ]);
       setExaminations(examRes);
       setPatients(patientRes.items || []);
       setQueueList(queueRes.filter((q: any) => q.status === 'Waiting' || q.status === 'Calling'));
+      if (Array.isArray(invRes.data) && invRes.data.length > 0) {
+        setDrugCatalogItems(
+          invRes.data.map((d: any) => ({
+            code: String(d.drugCode || '').toUpperCase(),
+            name: String(d.name || d.drugName || ''),
+            activeIngredient: String(d.activeIngredient || ''),
+            category: String(d.category || 'Khác'),
+            unit: String(d.unit || 'Viên'),
+            unitPrice: Number(d.unitPrice || 0),
+            defaultDosage: String(d.standardDosage || 'Theo chỉ định của bác sĩ'),
+          }))
+        );
+      }
+      if (Array.isArray(svcRes.data) && svcRes.data.length > 0) {
+        const clsServices = svcRes.data.filter((s: any) => s.category !== 'Khám chuyên khoa');
+        if (clsServices.length > 0) {
+          setServiceCatalogItems(
+            clsServices.map((s: any) => ({
+              code: String(s.serviceCode || ''),
+              name: String(s.serviceName || '').replace(`${s.serviceCode} - `, ''),
+              category: String(s.category || 'Cận lâm sàng'),
+              room: String(s.executionRoom || s.departmentName || 'Phòng Cận Lâm Sàng'),
+              price: Number(s.unitPrice || 0),
+              insurancePrice: Number(s.bhytPrice || 0),
+              sampleType: String(s.preparationNotes || 'Theo quy trình kỹ thuật'),
+            }))
+          );
+        }
+      }
     } catch {
       showErrorAlert('Lỗi tải dữ liệu', 'Không thể kết nối danh sách khám bệnh.');
     } finally {
@@ -605,75 +687,117 @@ export const ExaminationsPage: React.FC = () => {
     }
   };
 
-  // ⚡ Xử lý Quét QR Bệnh nhân Quay Lại Phòng Khám (Đọc Kết Quả CLS - Mắt xích 6)
-  const handleClsReturnScan = () => {
-    if (!clsReturnInputCode.trim()) {
+  // ⚡ Xử lý Quét QR Bệnh nhân Quay Lại Phòng Khám (Đọc Kết Quả CLS - gọi Backend kiểm tra hóa đơn & KQ CLS thực tế)
+  const handleClsReturnScan = async () => {
+    const rawCode = clsReturnInputCode.trim();
+    if (!rawCode) {
       showToast('Vui lòng quét hoặc nhập mã QR / Mã bệnh nhân!', 'warning');
       return;
     }
-    const code = clsReturnInputCode.trim().toLowerCase();
-    const targetQueueItem = queueList.find(
-      (q) => (q.patientCode && q.patientCode.toLowerCase() === code) ||
-        (q.patientName && q.patientName.toLowerCase().includes(code))
-    );
 
-    if (targetQueueItem) {
-      const updated = queueList.map((item) => {
-        if (item.id === targetQueueItem.id) {
-          return {
-            ...item,
-            queueType: 'ParaclinicalResult' as const,
-            priority: 'Priority' as const,
-            status: 'Calling' as const,
-          };
-        }
-        return item;
-      });
-      const prioritized = [
-        ...updated.filter((item) => item.id === targetQueueItem.id),
-        ...updated.filter((item) => item.id !== targetQueueItem.id),
-      ];
-      setQueueList(prioritized);
-      setIsClsReturnModalOpen(false);
-      setClsReturnInputCode('');
-      showSuccessAlert(
-        'Đã Xác Nhận Quay Lại Phòng Khám (Đọc Kết Quả CLS)!',
-        `Bệnh nhân: ${targetQueueItem.patientName} (${targetQueueItem.patientCode})\n• Đã có đầy đủ kết quả Xét nghiệm & CĐHA!\n• Hệ thống tự động xếp vào Hàng đợi Ưu tiên đọc kết quả của Bác sĩ.`
-      );
-    } else {
-      const matchedPatient = patients.find(
-        (p) => (p.maBenhNhan && p.maBenhNhan.toLowerCase() === code) ||
-          (p.hoTen && p.hoTen.toLowerCase().includes(code))
-      ) || patients[0];
-
-      if (matchedPatient) {
-        const newQueueItem = {
-          id: `queue-cls-${Date.now()}`,
-          patientId: matchedPatient.id,
-          patientCode: matchedPatient.maBenhNhan,
-          patientName: matchedPatient.hoTen,
-          patientGender: matchedPatient.gioiTinh || 'Nam',
-          patientAge: matchedPatient.tuoi || 40,
-          sequenceNumber: queueList.length + 1,
-          departmentName: 'Khoa Nội Tổng Hợp',
-          priority: 'Priority' as const,
-          queueType: 'ParaclinicalResult' as const,
-          visitType: 'NewVisit' as const,
-          paymentStatus: 'Paid' as const,
-          status: 'Waiting' as const,
-          createdAt: new Date().toISOString(),
-        };
-        setQueueList([newQueueItem, ...queueList]);
+    setClsReturnSubmitting(true);
+    try {
+      const res = await queueService.markClsReturn(rawCode);
+      if (res.outcome === 'SUCCESS') {
         setIsClsReturnModalOpen(false);
         setClsReturnInputCode('');
-        showSuccessAlert(
-          'Đã Tiếp Nhận Bệnh Nhân Quay Lại (Đọc Kết Quả CLS)!',
-          `Bệnh nhân: ${matchedPatient.hoTen} (${matchedPatient.maBenhNhan})\n• Kết quả CLS đã được đẩy tự động vào hồ sơ điện tử.\n• Tự động xếp vào Hàng đợi Ưu tiên đọc kết quả.`
-        );
+        await fetchExaminations();
+        showSuccessAlert('Đã Xác Nhận Quay Lại Phòng Khám (Đọc Kết Quả CLS)!', res.message);
+      } else if (res.outcome === 'UNPAID_CLS') {
+        showErrorAlert('Chưa Thanh Toán Cận Lâm Sàng', res.message);
+      } else if (res.outcome === 'PENDING_RESULTS') {
+        showErrorAlert('Chưa Có Kết Quả Cận Lâm Sàng', res.message);
       } else {
-        showToast(`Không tìm thấy bệnh nhân với mã hoặc tên: "${clsReturnInputCode}"`, 'error');
+        showToast(res.message || `Không tìm thấy hồ sơ với mã "${rawCode}".`, 'error');
       }
+    } catch (err: any) {
+      showErrorAlert('Lỗi xác nhận CLS', err?.message || 'Không thể kiểm tra kết quả Cận lâm sàng.');
+    } finally {
+      setClsReturnSubmitting(false);
     }
+  };
+
+  const handleOpenClsResultModal = (exam: ExaminationItem) => {
+    setClsTargetExam(exam);
+    setClsDrafts(
+      (exam.serviceOrderDetails || []).map((d) => ({
+        id: d.id,
+        serviceName: d.serviceName,
+        serviceCategory: d.serviceCategory,
+        status: d.status || 'Chờ thực hiện',
+        result: d.result || '',
+      }))
+    );
+    setIsClsResultModalOpen(true);
+  };
+
+  const handleSaveClsResults = async () => {
+    if (!clsTargetExam) return;
+    const validDrafts = clsDrafts.filter((d) => Boolean(d.id));
+    if (validDrafts.length === 0) {
+      showToast('Không tìm thấy mã chỉ định CLS hợp lệ để lưu kết quả.', 'warning');
+      return;
+    }
+    const hasCompletedWithoutResult = validDrafts.some(
+      (d) => d.status === 'Đã có kết quả' && !d.result.trim()
+    );
+    if (hasCompletedWithoutResult) {
+      showToast('Vui lòng nhập nội dung kết quả cho các dịch vụ đánh dấu "Đã có kết quả".', 'warning');
+      return;
+    }
+
+    setClsSaving(true);
+    try {
+      for (const item of validDrafts) {
+        if (!item.id) continue;
+        await examinationService.updateClsResult(
+          clsTargetExam.id,
+          item.id,
+          item.result.trim(),
+          item.status
+        );
+      }
+      setIsClsResultModalOpen(false);
+      setIsDrawerOpen(false);
+      await fetchExaminations();
+      showSuccessAlert(
+        'Cập nhật Kết quả CLS thành công!',
+        `Đã lưu kết quả ${validDrafts.length} dịch vụ Cận lâm sàng cho hồ sơ ${clsTargetExam.examinationCode}. Bệnh nhân có thể quét QR hoặc nhân viên đưa vào hàng đợi đọc kết quả.`
+      );
+    } catch (err: any) {
+      showErrorAlert('Không thể lưu kết quả CLS', err?.response?.data?.message || err?.message || 'Lỗi kết nối máy chủ.');
+    } finally {
+      setClsSaving(false);
+    }
+  };
+
+  const handleOpenExamFormFromRecord = (exam: ExaminationItem) => {
+    form.resetFields();
+    setDrugSafetyWarnings([]);
+    setEditingExamId(exam.id);
+    setSelectedPatientId(exam.patientId);
+    loadPreviousExam(exam.patientId);
+    setWeight(exam.weight || 65);
+    setHeight(exam.height || 168);
+    setPrescriptions(exam.prescriptionDetails || []);
+    setServices(exam.serviceOrderDetails || []);
+    form.setFieldsValue({
+      patientId: exam.patientId,
+      pulseRate: exam.pulseRate || 78,
+      temperature: exam.temperature || 37.0,
+      bloodPressure: exam.bloodPressure || '120/80',
+      respiratoryRate: exam.respiratoryRate || 18,
+      spO2: exam.spO2 || 98,
+      weight: exam.weight || 65,
+      height: exam.height || 168,
+      subjective: exam.subjective || '',
+      assessment: exam.assessment || '',
+      icd10Code: exam.icd10Code || undefined,
+      plan: exam.plan || '',
+      diseaseStage: exam.diseaseStage || 'Cấp tính',
+      diagnosisType: exam.diagnosisType || 'Xác định',
+    });
+    setIsModalOpen(true);
   };
 
   // 💊 Thao tác Kê Đơn Thuốc (Medicine Handlers)
@@ -685,11 +809,12 @@ export const ExaminationsPage: React.FC = () => {
   };
 
   const handleSelectMedicine = (index: number, drugCode: string) => {
-    const drug = STANDARD_DRUG_CATALOG.find((d) => d.code === drugCode);
+    const drug = drugCatalogItems.find((d) => d.code === drugCode);
     if (!drug) return;
     const updated = [...prescriptions];
     updated[index] = {
       ...updated[index],
+      nationalDrugCode: drug.code,
       medicineName: drug.name,
       activeIngredient: drug.activeIngredient,
       unit: drug.unit,
@@ -719,16 +844,16 @@ export const ExaminationsPage: React.FC = () => {
   };
 
   const handleSelectService = (index: number, serviceCode: string) => {
-    const svc = STANDARD_PARACLINICAL_CATALOG.find((s) => s.code === serviceCode);
+    const svc = serviceCatalogItems.find((s) => s.code === serviceCode);
     if (!svc) return;
     const updated = [...services];
     updated[index] = {
       ...updated[index],
       serviceName: `${svc.code} - ${svc.name}`,
-      serviceCategory: svc.category,
+      serviceCategory: `${svc.category} • ${svc.room}`,
       price: svc.price,
       status: 'Đã chỉ định',
-      result: `Phòng: ${svc.room} | Mẫu: ${svc.sampleType}`,
+      result: '',
     };
     setServices(updated);
     showToast(`Đã thêm chỉ định: ${svc.name}`, 'info');
@@ -755,8 +880,11 @@ export const ExaminationsPage: React.FC = () => {
                   nationalSyncTimestamp: res.syncTimestamp,
                   nationalLookupQR: res.lookupUrl,
                   nationalSyncMessage: res.message,
-                  doctorLicenseNumber: item.doctorLicenseNumber || '004568/BD-GPHN',
-                  doctorScopeOfPractice: item.doctorScopeOfPractice || 'Khám bệnh, chữa bệnh chuyên khoa Nội khoa (theo TT 32/2023/TT-BYT)',
+                  doctorLicenseNumber: item.doctorLicenseNumber || user?.soChungChiHanhNghe || 'Đang đồng bộ GPHN',
+                  doctorScopeOfPractice:
+                    item.doctorScopeOfPractice ||
+                    user?.phamViHanhNghe ||
+                    `Khám bệnh, chữa bệnh chuyên khoa ${user?.chuyenKhoa || item.departmentName || 'theo TT 32/2023/TT-BYT'}`,
                 }
               : item
           )
@@ -766,7 +894,7 @@ export const ExaminationsPage: React.FC = () => {
           'Liên Thông Cổng Đơn Thuốc Quốc Gia Thành Công!',
           `• Mã Đơn Thuốc Quốc Gia: ${res.nationalPrescriptionCode}\n` +
           `• Mã Giao Dịch ERX: ${res.nationalTransactionId}\n` +
-          `• Cơ sở KCB: 74001 (Bệnh viện Đa khoa Thủ Dầu Một)\n` +
+          `• Cơ sở KCB: ${HOSPITAL_CONFIG.facilityCode} (${HOSPITAL_CONFIG.name})\n` +
           `• Chuẩn tuân thủ: Thông tư 26/2025/TT-BYT & QĐ 808/QĐ-BYT\n\n` +
           `Đơn thuốc điện tử đã được mã hóa bảo mật và sẵn sàng tra cứu trên Cổng Donthuocquocgia.vn!`
         );
@@ -806,7 +934,45 @@ export const ExaminationsPage: React.FC = () => {
         };
       });
 
-      await examinationService.createExamination({
+      const validPrescriptions = prescriptions.filter((p) => Boolean(p.medicineName && p.medicineName.trim().length > 0));
+      const validServices = services.filter((s) => Boolean(s.serviceName && s.serviceName.trim().length > 0));
+      const hasPendingCls = validServices.some(
+        (s) => s.status !== 'Đã có kết quả' && s.status !== 'Hoàn thành'
+      );
+
+      const disp = values.disposition || 'outpatient';
+      const patient = patients.find((p) => p.id === values.patientId);
+      const pName = patient ? patient.hoTen : 'Bệnh nhân';
+
+      let followDays = 0;
+      let fDate = new Date();
+      let fDateStr = '';
+      let appCode: string | undefined;
+      if (!hasPendingCls && disp === 'outpatient') {
+        followDays = Number(values.followUpDays || 7);
+        fDate = new Date();
+        fDate.setDate(fDate.getDate() + followDays);
+        fDateStr = fDate.toLocaleDateString('vi-VN');
+        appCode = `HEN-${patient?.maBenhNhan?.slice(-4) || '2026'}-${Date.now().toString().slice(-4)}`;
+      }
+
+      const dischargeStatus = hasPendingCls
+        ? 'Đang chờ kết quả Cận lâm sàng'
+        : disp === 'inpatient'
+        ? `Nhập viện (${values.inpatientDepartment || 'Khoa Nội Tổng Hợp'})`
+        : disp === 'transfer'
+        ? `Chuyển tuyến BHYT (${values.transferHospital || 'Tuyến trên'})`
+        : 'Điều trị ngoại trú ổn định';
+
+      const nextTreatmentPlan = hasPendingCls
+        ? 'Hoàn thành chỉ định CLS và quay lại phòng khám đọc kết quả'
+        : disp === 'inpatient'
+        ? `Nhập viện ${values.inpatientDepartment || 'Khoa Nội Tổng Hợp'}: ${values.inpatientReason || 'Theo dõi nội trú'}`
+        : disp === 'transfer'
+        ? `Chuyển ${values.transferHospital || 'Bệnh viện Tuyến trên'}: ${values.transferReason || 'Theo chuyên môn'}`
+        : values.followUpNote || values.plan || 'Tiếp tục dùng thuốc theo toa và tái khám theo hẹn';
+
+      const payload = {
         patientId: values.patientId,
         doctorId: user?.id || 'usr-001',
         departmentName: user?.chuyenKhoa || 'Khoa Nội Tổng Hợp',
@@ -815,32 +981,41 @@ export const ExaminationsPage: React.FC = () => {
         temperature: values.temperature || 37.0,
         bloodPressure: values.bloodPressure || '120/80',
         respiratoryRate: values.respiratoryRate || 18,
+        spO2: values.spO2 || 98,
         weight: values.weight || 65,
         height: values.height || 168,
         assessment: values.assessment || '',
         icd10Code: selectedICD.code,
         icd10Name: selectedICD.name,
-        icd10ChapterCode: (selectedICD as any).chapterCode || 'XI',
-        icd10ChapterName: (selectedICD as any).chapterName || 'Bệnh hệ tiêu hóa',
+        icd10ChapterCode: (selectedICD as any).chapterCode || resolveIcd10Chapter(selectedICD.code).chapterCode,
+        icd10ChapterName: (selectedICD as any).chapterName || resolveIcd10Chapter(selectedICD.code).chapterName,
         secondaryDiagnoses: secondaryItems,
         diseaseStage: values.diseaseStage || 'Cấp tính',
         diagnosisType: values.diagnosisType || 'Xác định',
         plan: values.plan || '',
-        status: services.some((s) => !s.status || s.status === 'Đã chỉ định' || s.status === 'Chờ kết quả' || s.status === 'Đang thực hiện')
-          ? 'Chờ kết quả CLS'
-          : 'Hoàn thành',
-        prescriptionDetails: prescriptions,
-        serviceOrderDetails: services,
-        doctorLicenseNumber: user?.chucDanh ? undefined : undefined,
-        doctorScopeOfPractice: 'Khám bệnh, chữa bệnh chuyên khoa Nội khoa (theo TT 32/2023/TT-BYT)',
-        doctorDegreeLevel: 'BS.CKII',
-        nationalSyncStatus: 'NotSynced',
-      });
+        status: hasPendingCls ? 'Chờ kết quả CLS' : 'Hoàn thành',
+        dischargeStatus,
+        nextTreatmentPlan,
+        followUpAppointment: appCode ? fDate.toISOString() : undefined,
+        followUpAppointmentCode: appCode,
+        previousRecordCode: previousExam?.examinationCode,
+        treatmentResponse: values.treatmentResponse,
+        symptomProgress: values.symptomProgress,
+        prescriptionDetails: validPrescriptions,
+        serviceOrderDetails: validServices,
+        doctorLicenseNumber: user?.soChungChiHanhNghe,
+        doctorScopeOfPractice:
+          user?.phamViHanhNghe ||
+          `Khám bệnh, chữa bệnh chuyên khoa ${user?.chuyenKhoa || 'theo TT 32/2023/TT-BYT'}`,
+        doctorDegreeLevel: user?.hocHamHocVi || 'BS',
+        nationalSyncStatus: 'NotSynced' as const,
+      };
 
-      // Kiểm tra trạng thái cận lâm sàng: Không xóa khỏi hàng đợi nếu đang chờ kết quả CLS
-      const hasPendingCls = services.some(
-        (s) => !s.status || s.status === 'Đã chỉ định' || s.status === 'Chờ kết quả' || s.status === 'Đang thực hiện'
-      );
+      if (editingExamId) {
+        await examinationService.updateExamination(editingExamId, payload);
+      } else {
+        await examinationService.createExamination(payload);
+      }
 
       if (values.ticketId) {
         if (hasPendingCls) {
@@ -850,18 +1025,21 @@ export const ExaminationsPage: React.FC = () => {
         }
       }
 
-      const disp = values.disposition || 'outpatient';
-      const patient = patients.find((p) => p.id === values.patientId);
-      const pName = patient ? patient.hoTen : 'Bệnh nhân';
-
       if (hasPendingCls) {
+        setIsModalOpen(false);
+        form.resetFields();
+        setEditingExamId(null);
+        setSelectedPatientId(null);
+        setPreviousExam(null);
+        setPrescriptions([]);
+        setServices([]);
         showSuccessAlert(
           'Đã Lưu Chỉ Định Cận Lâm Sàng (CLS)!',
           `Bệnh nhân: ${pName}\n` +
-          `• Dịch vụ chỉ định: ${services.length} xét nghiệm/CĐHA\n` +
-          `• Trạng thái hồ sơ: Chờ kết quả CLS\n` +
+          `• Dịch vụ chỉ định: ${validServices.length} xét nghiệm/CĐHA\n` +
+          `• Trạng thái hồ sơ: Chờ kết quả CLS (Hóa đơn CLS đã đồng bộ Quầy Thu Ngân)\n` +
           `• Trạng thái hàng đợi: Chờ thực hiện CLS (WaitingCLS)\n\n` +
-          `Bệnh nhân sẽ quay lại phòng khám để Bác sĩ đánh giá và kết luận điều trị sau khi có kết quả.`
+          `Sau khi Thu ngân xác nhận phí (nếu có) và Y tế/KTV trả kết quả CLS, bệnh nhân quét QR quay lại đọc kết quả.`
         );
         fetchExaminations();
         return;
@@ -873,7 +1051,7 @@ export const ExaminationsPage: React.FC = () => {
           `Bệnh nhân: ${pName}\n` +
           `• Khoa điều trị nội trú: ${values.inpatientDepartment || 'Khoa Nội Tổng Hợp'}\n` +
           `• Chỉ định: ${values.inpatientReason || 'Theo dõi và điều trị tích cực'}\n\n` +
-          `Đã chuyển bệnh án sang bộ phận Tiếp Nhận Nội Trú & bàn giao buồng bệnh!`
+          `Đã lưu chỉ định nhập viện vào hồ sơ bệnh án EMR!`
         );
       } else if (disp === 'transfer') {
         showSuccessAlert(
@@ -881,47 +1059,43 @@ export const ExaminationsPage: React.FC = () => {
           `Bệnh nhân: ${pName}\n` +
           `• Tuyến tiếp nhận: ${values.transferHospital || 'Bệnh viện Tuyến Trên'}\n` +
           `• Lý do chuyển tuyến: ${values.transferReason || 'Vượt quá năng lực chuyên môn của cơ sở'}\n\n` +
-          `Đã chốt đối soát chi phí ngoại trú và xuất hồ sơ chuyển viện cho bệnh nhân!`
+          `Đã lưu hồ sơ chuyển tuyến vào bệnh án điện tử EMR!`
         );
       } else {
-        const followDays = Number(values.followUpDays || 7);
-        const fDate = new Date();
-        fDate.setDate(fDate.getDate() + followDays);
-        const fDateStr = fDate.toLocaleDateString('vi-VN');
-        const appCode = `HEN-${patient?.maBenhNhan?.slice(-4) || '2026'}-${Date.now().toString().slice(-4)}`;
-
-        // Lưu thông tin giấy hẹn tái khám vào cache phiên tab hiện tại (không ghi localStorage dài hạn)
-        if (patient) {
-          try {
-            sessionStorage.setItem(`followup_appointment_${patient.maBenhNhan}`, JSON.stringify({
-              code: appCode,
-              patientId: patient.id,
-              patientName: patient.hoTen,
+        if (patient && appCode) {
+          await appointmentService
+            .createAppointment({
               patientCode: patient.maBenhNhan,
-              date: fDateStr,
-              department: user?.chuyenKhoa || 'Khoa Nội Tổng Hợp',
-              doctor: user?.hoTen || 'BS. CKII. Nguyễn Thanh Duy',
-              diagnosis: `${selectedICD.code} - ${selectedICD.name}`,
-              notes: values.followUpNote || 'Nhịn ăn sáng nếu cần xét nghiệm lại.',
-            }));
-          } catch {
-            // ignore
-          }
+              patientName: patient.hoTen,
+              patientPhone: patient.soDienThoai || '0900000000',
+              patientGender: patient.gioiTinh || 'Nam',
+              patientAge: patient.tuoi || 35,
+              departmentName: user?.chuyenKhoa || 'Khoa Nội Tổng Hợp',
+              doctorName: user?.hoTen || 'BS. Điều trị',
+              appointmentDate: fDate.toISOString().slice(0, 10),
+              appointmentTime: '08:30',
+              symptomsReason: `Tái khám theo hẹn (${appCode}): ${selectedICD.code} - ${selectedICD.name}`,
+              sourceApp: 'Web Admin EMR',
+              appointmentType: 'FollowUp',
+              previousRecordCode: appCode,
+              followUpNotes: values.followUpNote || 'Nhịn ăn sáng nếu cần xét nghiệm lại.',
+            })
+            .catch(() => null);
         }
 
         setAppointmentSlipData({
-          appointmentCode: appCode,
+          appointmentCode: appCode || `HEN-${Date.now().toString().slice(-4)}`,
           patientName: pName,
-          patientCode: patient?.maBenhNhan || 'BN20260016',
+          patientCode: patient?.maBenhNhan || '',
           patientGender: patient?.gioiTinh || 'Nam',
           patientAge: patient?.tuoi || 40,
           diagnosis: `${selectedICD.code} - ${selectedICD.name}`,
           icd10Code: selectedICD.code,
           appointmentDate: fDateStr,
-          doctorName: user?.hoTen || 'BS. CKII. Nguyễn Thanh Duy',
+          doctorName: user?.hoTen || 'BS. Điều trị',
           departmentName: user?.chuyenKhoa || 'Khoa Nội Tổng Hợp',
           notes: values.followUpNote || 'Nhịn ăn sáng nếu cần làm lại xét nghiệm máu. Mang theo giấy hẹn và đơn thuốc cũ khi đến khám.',
-          qrValue: `MEDQR|${appCode}|${patient?.maBenhNhan || 'BN2026'}|${fDateStr}|${selectedICD.code}`,
+          qrValue: `MEDQR|${appCode || 'FOLLOWUP'}|${patient?.maBenhNhan || ''}|${fDateStr}|${selectedICD.code}`,
         });
 
         setIsModalOpen(false);
@@ -930,24 +1104,30 @@ export const ExaminationsPage: React.FC = () => {
         showSuccessAlert(
           'Hoàn tất Ca Khám & Đã Lập Giấy Hẹn Tái Khám!',
           `Bệnh nhân: ${pName} (${patient?.maBenhNhan || ''})\n` +
-          `• Ngày hẹn tái khám: ${fDateStr} (Sau ${followDays} ngày)\n` +
-          `• Đã sinh Giấy Hẹn Tái Khám điện tử kèm mã QR chuẩn Bộ Y tế.\n` +
-          `• Đơn thuốc điện tử đã chuyển sang Nhà Thuốc & Thu Ngân quyết toán!`
+          `• Ngày hẹn tái khám: ${fDateStr} (Sau ${followDays} ngày) • Mã hẹn: ${appCode}\n` +
+          `• Đã lưu Giấy hẹn vào CSDL & Đơn thuốc đã đồng bộ Quầy Thu ngân / Nhà Thuốc!`
         );
         form.resetFields();
+        setEditingExamId(null);
         setSelectedPatientId(null);
         setPreviousExam(null);
+        setPrescriptions([]);
+        setServices([]);
         fetchExaminations();
         return;
       }
 
       setIsModalOpen(false);
       form.resetFields();
+      setEditingExamId(null);
       setSelectedPatientId(null);
       setPreviousExam(null);
+      setPrescriptions([]);
+      setServices([]);
       fetchExaminations();
-    } catch {
-      showErrorAlert('Không thể lưu ca khám', 'Vui lòng kiểm tra lại kết nối API Backend.');
+    } catch (err: any) {
+      const serverMsg = err?.response?.data?.message || err?.message || 'Vui lòng kiểm tra lại kết nối API Backend.';
+      showErrorAlert('Không thể lưu ca khám', serverMsg);
     } finally {
       setSubmitting(false);
     }
@@ -1024,10 +1204,10 @@ export const ExaminationsPage: React.FC = () => {
       render: (t: string, record: ExaminationItem) => (
         <div>
           <Tag icon={<SafetyCertificateOutlined style={{ color: '#10b981' }} />} color="green" style={{ fontWeight: 700 }}>
-            {t || 'BS. CKII. Nguyễn Thanh Duy'}
+            {t || 'Bác sĩ điều trị'}
           </Tag>
           <div style={{ fontSize: 11, color: '#15803d', marginTop: 2 }}>
-            GPHN: <strong>{record.doctorLicenseNumber || '004568/BD-GPHN'}</strong>
+            GPHN: <strong>{record.doctorLicenseNumber || 'Chưa cập nhật'}</strong>
           </div>
         </div>
       ),
@@ -1096,6 +1276,35 @@ export const ExaminationsPage: React.FC = () => {
           >
             Liên Thông ERX
           </RbacButton>
+          <RbacButton
+            allowed={permissions.isDoctor || permissions.isNurse || permissions.isAdmin}
+            lockTooltip="Chỉ Bác sĩ hoặc Điều dưỡng/KTV Y tế được phép nhập và chứng thực kết quả Cận lâm sàng"
+            allowedTooltip="Nhập hoặc cập nhật kết quả Xét nghiệm / CĐHA thực tế"
+            size="small"
+            icon={<ExperimentOutlined />}
+            allowedStyle={{
+              backgroundColor: record.status === 'Chờ kết quả CLS' ? '#ea580c' : '#f0f9ff',
+              borderColor: record.status === 'Chờ kết quả CLS' ? '#ea580c' : '#0284c7',
+              color: record.status === 'Chờ kết quả CLS' ? '#ffffff' : '#0369a1',
+            }}
+            onClick={() => handleOpenClsResultModal(record)}
+          >
+            Nhập KQ CLS
+          </RbacButton>
+          {record.status === 'Chờ kết quả CLS' && (
+            <RbacButton
+              allowed={permissions.canPrescribe}
+              lockTooltip={permissions.getLockTooltip('canPrescribe')}
+              allowedTooltip="Mở lại hồ sơ này để đọc kết quả CLS và kết luận điều trị"
+              size="small"
+              type="primary"
+              icon={<EditOutlined />}
+              allowedStyle={{ backgroundColor: '#16a34a', borderColor: '#16a34a' }}
+              onClick={() => handleOpenExamFormFromRecord(record)}
+            >
+              Kết luận CLS
+            </RbacButton>
+          )}
           <Button
             icon={<PrinterOutlined />}
             size="small"
@@ -1198,9 +1407,14 @@ export const ExaminationsPage: React.FC = () => {
             className="medical-hero-btn-primary rounded-lg font-bold flex items-center gap-1.5"
             onClick={() => {
               form.resetFields();
+              setEditingExamId(null);
               setDrugSafetyWarnings([]);
               setSelectedPatientId(null);
               setPreviousExam(null);
+              setPrescriptions([]);
+              setServices([]);
+              setWeight(65);
+              setHeight(168);
               setIsModalOpen(true);
             }}
           >
@@ -1328,8 +1542,21 @@ export const ExaminationsPage: React.FC = () => {
                     allowedStyle={{ backgroundColor: '#0284c7', borderColor: '#0284c7' }}
                     icon={<MedicineBoxOutlined />}
                     onClick={() => {
+                      const pendingClsExam = examinations.find(
+                        (e) => e.patientId === record.patientId && e.status === 'Chờ kết quả CLS'
+                      );
+                      if (pendingClsExam) {
+                        handleOpenExamFormFromRecord(pendingClsExam);
+                        form.setFieldsValue({ ticketId: record.id });
+                        return;
+                      }
                       form.resetFields();
+                      setEditingExamId(null);
                       setDrugSafetyWarnings([]);
+                      setPrescriptions([]);
+                      setServices([]);
+                      setWeight(65);
+                      setHeight(168);
                       setSelectedPatientId(record.patientId);
                       loadPreviousExam(record.patientId);
                       const serverVitals = record.vitals;
@@ -1339,9 +1566,10 @@ export const ExaminationsPage: React.FC = () => {
                           temperature: serverVitals.temperature || 36.8,
                           bloodPressure: serverVitals.bloodPressure || '120/80',
                           respiratoryRate: serverVitals.respiratoryRate || 18,
+                          spO2: serverVitals.spO2 || 98,
                           weight: serverVitals.weight || 65,
                           height: serverVitals.height || 168,
-                          chiefComplaint: serverVitals.initialSymptoms || '',
+                          subjective: serverVitals.initialSymptoms || '',
                         });
                         if (serverVitals.weight) setWeight(serverVitals.weight);
                         if (serverVitals.height) setHeight(serverVitals.height);
@@ -1363,10 +1591,37 @@ export const ExaminationsPage: React.FC = () => {
         />
       </Card>
 
-      {/* Main Table Card (Lịch sử khám) */}
-      <Card style={{ borderRadius: 16, border: isDarkMode ? '1px solid #334155' : '1px solid #bae6fd' }}>
+      {/* Main Table Card (Lịch sử khám & Chờ kết quả CLS) */}
+      <Card
+        title={
+          <Space wrap>
+            <FileTextOutlined style={{ color: '#0284c7' }} />
+            <span style={{ color: isDarkMode ? '#f8fafc' : '#0f172a', fontWeight: 700 }}>
+              {location.pathname === '/cls-pacs'
+                ? 'Danh sách Chỉ định Cận lâm sàng & Trả kết quả LIS/PACS'
+                : 'Danh sách Phiếu khám Bệnh & Chỉ định CLS'}
+            </span>
+            <Badge count={filteredExaminations.length} style={{ backgroundColor: '#0284c7' }} />
+          </Space>
+        }
+        extra={
+          <Radio.Group
+            value={examStatusFilter}
+            onChange={(e) => setExamStatusFilter(e.target.value)}
+            buttonStyle="solid"
+            size="small"
+          >
+            <Radio.Button value="all">Tất cả lượt khám ({examinations.length})</Radio.Button>
+            <Radio.Button value="pendingCls" style={{ color: '#ea580c', fontWeight: 700 }}>
+              🧪 Chờ kết quả CLS (
+              {examinations.filter((e) => e.status === 'Chờ kết quả CLS').length})
+            </Radio.Button>
+          </Radio.Group>
+        }
+        style={{ borderRadius: 16, border: isDarkMode ? '1px solid #334155' : '1px solid #bae6fd' }}
+      >
         <Table
-          dataSource={examinations}
+          dataSource={filteredExaminations}
           columns={columns}
           rowKey="id"
           loading={loading}
@@ -1375,19 +1630,22 @@ export const ExaminationsPage: React.FC = () => {
         />
       </Card>
 
-      {/* Modal Tạo Lượt Khám SOAP Mới */}
+      {/* Modal Tạo / Cập nhật Lượt Khám SOAP */}
       <Modal
         title={
           <Space>
             <MedicineBoxOutlined style={{ color: '#0284c7' }} />
             <span style={{ color: isDarkMode ? '#38bdf8' : '#0369a1', fontWeight: 800 }}>
-              Phiếu Khám Bệnh EMR - Mô hình Chẩn đoán SOAP & Kê Đơn Thuốc
+              {editingExamId
+                ? 'Cập nhật Hồ sơ SOAP, Đọc KQ CLS & Hoàn tất Khám'
+                : 'Phiếu Khám Bệnh EMR - Mô hình Chẩn đoán SOAP & Kê Đơn Thuốc'}
             </span>
           </Space>
         }
         open={isModalOpen}
         onCancel={() => {
           setIsModalOpen(false);
+          setEditingExamId(null);
           setSelectedPatientId(null);
           setPreviousExam(null);
         }}
@@ -1424,28 +1682,22 @@ export const ExaminationsPage: React.FC = () => {
                         onChange={(val) => {
                           setSelectedPatientId(val);
                           loadPreviousExam(val);
-                          const patient = patients.find((p) => p.id === val);
-                          if (patient) {
-                            try {
-                              const cachedVitals = localStorage.getItem(`vitals_${patient.maBenhNhan}`);
-                              if (cachedVitals) {
-                                const parsed = JSON.parse(cachedVitals);
-                                form.setFieldsValue({
-                                  pulseRate: parsed.pulse || 78,
-                                  temperature: parsed.temperature || 36.8,
-                                  bloodPressure: parsed.bloodPressure || '120/80',
-                                  respiratoryRate: parsed.respiratoryRate || 18,
-                                  weight: parsed.weight || 65,
-                                  height: parsed.height || 168,
-                                  chiefComplaint: parsed.initialSymptoms || form.getFieldValue('chiefComplaint'),
-                                });
-                                if (parsed.weight) setWeight(parsed.weight);
-                                if (parsed.height) setHeight(parsed.height);
-                                showToast(`Đã tự động nạp sinh hiệu từ Bàn Sàng Lọc! (HA: ${parsed.bloodPressure}, Mạch: ${parsed.pulse})`, 'info');
-                              }
-                            } catch (e) {
-                              console.warn('Error loading cached vitals', e);
-                            }
+                          const matchedTicket = queueList.find((q) => q.patientId === val);
+                          if (matchedTicket?.vitals) {
+                            const v = matchedTicket.vitals;
+                            form.setFieldsValue({
+                              pulseRate: v.pulse || 78,
+                              temperature: v.temperature || 36.8,
+                              bloodPressure: v.bloodPressure || '120/80',
+                              respiratoryRate: v.respiratoryRate || 18,
+                              spO2: v.spO2 || 98,
+                              weight: v.weight || 65,
+                              height: v.height || 168,
+                              subjective: v.initialSymptoms || form.getFieldValue('subjective'),
+                            });
+                            if (v.weight) setWeight(v.weight);
+                            if (v.height) setHeight(v.height);
+                            showToast(`Đã tự động nạp sinh hiệu từ Bàn Sàng Lọc! (HA: ${v.bloodPressure}, Mạch: ${v.pulse})`, 'info');
                           }
                         }}
                       >
@@ -1508,8 +1760,15 @@ export const ExaminationsPage: React.FC = () => {
                         </Form.Item>
                       </Col>
                       <Col xs={12} sm={6}>
-                        <Form.Item label="Nhịp thở (RR)" name="respiratoryRate" initialValue={18}>
-                          <InputNumber style={{ width: '100%' }} addonAfter="l/p" size="large" />
+                        <Form.Item label="Nhịp thở & SpO₂" style={{ marginBottom: 0 }}>
+                          <Space.Compact style={{ width: '100%' }}>
+                            <Form.Item name="respiratoryRate" initialValue={18} noStyle>
+                              <InputNumber style={{ width: '50%' }} placeholder="Nhịp thở" addonAfter="l/p" size="large" />
+                            </Form.Item>
+                            <Form.Item name="spO2" initialValue={98} noStyle>
+                              <InputNumber style={{ width: '50%' }} min={70} max={100} addonAfter="%" size="large" />
+                            </Form.Item>
+                          </Space.Compact>
                         </Form.Item>
                       </Col>
                     </Row>
@@ -1803,16 +2062,16 @@ export const ExaminationsPage: React.FC = () => {
                       </div>
                       <Row gutter={12} style={{ fontSize: 12.5, color: isDarkMode ? '#cbd5e1' : '#14532d' }}>
                         <Col xs={24} md={8}>
-                          Bác sĩ: <strong>{user?.hoTen || 'BS. CKII. Nguyễn Thanh Duy'}</strong> ({user?.chucDanh || 'Trưởng Khoa Nội'})
+                          Bác sĩ: <strong>{user?.hoTen || 'Bác sĩ Điều trị'}</strong> ({user?.chucDanh || 'Bác sĩ Chuyên khoa'})
                         </Col>
                         <Col xs={24} md={8}>
-                          Số GPHN / CCHN: <strong>004568/BD-GPHN</strong> (Sở Y tế Tỉnh Bình Dương)
+                          Số GPHN / CCHN: <strong>{user?.soChungChiHanhNghe || 'Đang đồng bộ GPHN'}</strong> ({user?.noiCapChungChi || HOSPITAL_CONFIG.licenseIssuer})
                         </Col>
                         <Col xs={24} md={8}>
-                          Mã định danh BYT: <strong style={{ fontFamily: 'monospace' }}>BYT-CCHN-74001-001</strong>
+                          Mã định danh BYT: <strong style={{ fontFamily: 'monospace' }}>{user?.maDinhDanhNhanVienYTe || 'Chưa cấp'}</strong>
                         </Col>
                         <Col xs={24} style={{ marginTop: 4, paddingTop: 4, borderTop: isDarkMode ? '1px dashed #334155' : '1px dashed #bbf7d0' }}>
-                          Phạm vi hoạt động chuyên môn: <strong style={{ color: '#047857' }}>Khám bệnh, chữa bệnh chuyên khoa Nội khoa (theo TT 32/2023/TT-BYT)</strong>
+                          Phạm vi hoạt động chuyên môn: <strong style={{ color: '#047857' }}>{user?.phamViHanhNghe || `Khám bệnh, chữa bệnh chuyên khoa ${user?.chuyenKhoa || 'theo TT 32/2023/TT-BYT'}`}</strong>
                         </Col>
                       </Row>
                     </div>
@@ -2152,9 +2411,10 @@ export const ExaminationsPage: React.FC = () => {
                       </div>
                     ) : (
                       services.map((s, idx) => {
-                        const matched = STANDARD_PARACLINICAL_CATALOG.find(
+                        const matched = serviceCatalogItems.find(
                           (c) => s.serviceName.includes(c.code) || s.serviceName === `${c.code} - ${c.name}`
                         );
+                        const serviceCategories = Array.from(new Set(serviceCatalogItems.map((c) => c.category)));
                         return (
                           <Card
                             key={idx}
@@ -2162,8 +2422,8 @@ export const ExaminationsPage: React.FC = () => {
                             style={{
                               marginBottom: 10,
                               borderRadius: 10,
-                              border: isDarkMode ? '1px solid #334155' : '1px solid #bae6fd',
-                              background: isDarkMode ? '#1e293b' : '#f0f9ff',
+                              border: '1px solid #bae6fd',
+                              background: '#f0f9ff',
                             }}
                           >
                             <Row gutter={[10, 10]} align="middle">
@@ -2181,34 +2441,17 @@ export const ExaminationsPage: React.FC = () => {
                                     (option?.label as string || '').toLowerCase().includes(input.toLowerCase())
                                   }
                                 >
-                                  <OptGroup label="🔬 Xét nghiệm Huyết học & Miễn dịch">
-                                    {STANDARD_PARACLINICAL_CATALOG.filter((c) => c.category === 'Xét nghiệm Huyết học & Miễn dịch').map((c) => (
-                                      <Option key={c.code} value={c.code} label={`${c.code} ${c.name}`}>
-                                        <span><strong>{c.code}</strong> - {c.name}</span>
-                                      </Option>
-                                    ))}
-                                  </OptGroup>
-                                  <OptGroup label="🧪 Xét nghiệm Sinh hóa & Nước tiểu">
-                                    {STANDARD_PARACLINICAL_CATALOG.filter((c) => c.category === 'Xét nghiệm Sinh hóa & Nước tiểu').map((c) => (
-                                      <Option key={c.code} value={c.code} label={`${c.code} ${c.name}`}>
-                                        <span><strong>{c.code}</strong> - {c.name}</span>
-                                      </Option>
-                                    ))}
-                                  </OptGroup>
-                                  <OptGroup label="🩻 Chẩn đoán hình ảnh (X-Quang, Siêu âm, CT)">
-                                    {STANDARD_PARACLINICAL_CATALOG.filter((c) => c.category === 'Chẩn đoán hình ảnh').map((c) => (
-                                      <Option key={c.code} value={c.code} label={`${c.code} ${c.name}`}>
-                                        <span><strong>{c.code}</strong> - {c.name}</span>
-                                      </Option>
-                                    ))}
-                                  </OptGroup>
-                                  <OptGroup label="🩺 Thăm dò chức năng & Nội soi">
-                                    {STANDARD_PARACLINICAL_CATALOG.filter((c) => c.category === 'Thăm dò chức năng & Nội soi').map((c) => (
-                                      <Option key={c.code} value={c.code} label={`${c.code} ${c.name}`}>
-                                        <span><strong>{c.code}</strong> - {c.name}</span>
-                                      </Option>
-                                    ))}
-                                  </OptGroup>
+                                  {serviceCategories.map((cat) => (
+                                    <OptGroup key={cat} label={cat}>
+                                      {serviceCatalogItems
+                                        .filter((c) => c.category === cat)
+                                        .map((c) => (
+                                          <Option key={c.code} value={c.code} label={`${c.code} ${c.name}`}>
+                                            <span><strong>{c.code}</strong> - {c.name}</span>
+                                          </Option>
+                                        ))}
+                                    </OptGroup>
+                                  ))}
                                 </Select>
                               </Col>
                               <Col xs={14} md={7}>
@@ -2320,9 +2563,12 @@ export const ExaminationsPage: React.FC = () => {
                     </div>
 
                     {prescriptions.map((p, idx) => {
-                      const matchedDrug = STANDARD_DRUG_CATALOG.find(
-                        (d) => d.name === p.medicineName || p.medicineName.includes(d.name)
+                      const matchedDrug = drugCatalogItems.find(
+                        (d) =>
+                          (p.nationalDrugCode && d.code.toUpperCase() === p.nationalDrugCode.toUpperCase()) ||
+                          d.name.toLowerCase() === (p.medicineName || '').toLowerCase()
                       );
+                      const drugCategories = Array.from(new Set(drugCatalogItems.map((d) => d.category)));
                       return (
                         <Card
                           key={idx}
@@ -2330,8 +2576,8 @@ export const ExaminationsPage: React.FC = () => {
                           style={{
                             marginBottom: 10,
                             borderRadius: 10,
-                            border: isDarkMode ? '1px solid #334155' : '1px solid #bae6fd',
-                            background: isDarkMode ? '#1e293b' : '#f8fafc',
+                            border: '1px solid #bae6fd',
+                            background: '#f8fafc',
                           }}
                         >
                           <Row gutter={[10, 10]} align="middle">
@@ -2349,62 +2595,20 @@ export const ExaminationsPage: React.FC = () => {
                                   (option?.label as string || '').toLowerCase().includes(input.toLowerCase())
                                 }
                               >
-                                <OptGroup label="💊 Kháng sinh & Kháng khuẩn">
-                                  {STANDARD_DRUG_CATALOG.filter((d) => d.category === 'Kháng sinh & Kháng khuẩn').map((d) => (
-                                    <Option key={d.code} value={d.code} label={`${d.name} ${d.activeIngredient}`}>
-                                      <span><strong>{d.name}</strong> <span style={{ color: '#64748b', fontSize: 11 }}>({d.activeIngredient})</span></span>
-                                    </Option>
-                                  ))}
-                                </OptGroup>
-                                <OptGroup label="💊 Giảm đau & Hạ sốt & Kháng viêm">
-                                  {STANDARD_DRUG_CATALOG.filter((d) => d.category === 'Giảm đau & Hạ sốt' || d.category === 'Kháng viêm NSAID' || d.category === 'Kháng viêm chống phù nề').map((d) => (
-                                    <Option key={d.code} value={d.code} label={`${d.name} ${d.activeIngredient}`}>
-                                      <span><strong>{d.name}</strong> <span style={{ color: '#64748b', fontSize: 11 }}>({d.activeIngredient})</span></span>
-                                    </Option>
-                                  ))}
-                                </OptGroup>
-                                <OptGroup label="💊 Tim mạch - Huyết áp - Mỡ máu">
-                                  {STANDARD_DRUG_CATALOG.filter((d) => d.category === 'Tim mạch & Huyết áp').map((d) => (
-                                    <Option key={d.code} value={d.code} label={`${d.name} ${d.activeIngredient}`}>
-                                      <span><strong>{d.name}</strong> <span style={{ color: '#64748b', fontSize: 11 }}>({d.activeIngredient})</span></span>
-                                    </Option>
-                                  ))}
-                                </OptGroup>
-                                <OptGroup label="💊 Tiêu hóa - Dạ dày">
-                                  {STANDARD_DRUG_CATALOG.filter((d) => d.category === 'Dạ dày & Tiêu hóa').map((d) => (
-                                    <Option key={d.code} value={d.code} label={`${d.name} ${d.activeIngredient}`}>
-                                      <span><strong>{d.name}</strong> <span style={{ color: '#64748b', fontSize: 11 }}>({d.activeIngredient})</span></span>
-                                    </Option>
-                                  ))}
-                                </OptGroup>
-                                <OptGroup label="💊 Đái tháo đường">
-                                  {STANDARD_DRUG_CATALOG.filter((d) => d.category === 'Đái tháo đường').map((d) => (
-                                    <Option key={d.code} value={d.code} label={`${d.name} ${d.activeIngredient}`}>
-                                      <span><strong>{d.name}</strong> <span style={{ color: '#64748b', fontSize: 11 }}>({d.activeIngredient})</span></span>
-                                    </Option>
-                                  ))}
-                                </OptGroup>
-                                <OptGroup label="💊 Hô hấp - Dị ứng">
-                                  {STANDARD_DRUG_CATALOG.filter((d) => d.category === 'Kháng Histamin & Dị ứng' || d.category === 'Hô hấp & Long đờm').map((d) => (
-                                    <Option key={d.code} value={d.code} label={`${d.name} ${d.activeIngredient}`}>
-                                      <span><strong>{d.name}</strong> <span style={{ color: '#64748b', fontSize: 11 }}>({d.activeIngredient})</span></span>
-                                    </Option>
-                                  ))}
-                                </OptGroup>
-                                <OptGroup label="💊 Cơ xương khớp & Bổ thần kinh">
-                                  {STANDARD_DRUG_CATALOG.filter((d) => d.category === 'Cơ xương khớp & Thần kinh').map((d) => (
-                                    <Option key={d.code} value={d.code} label={`${d.name} ${d.activeIngredient}`}>
-                                      <span><strong>{d.name}</strong> <span style={{ color: '#64748b', fontSize: 11 }}>({d.activeIngredient})</span></span>
-                                    </Option>
-                                  ))}
-                                </OptGroup>
-                                <OptGroup label="💊 Vitamin, Khoáng chất & Bổ trợ">
-                                  {STANDARD_DRUG_CATALOG.filter((d) => d.category === 'Vitamin & Khoáng chất').map((d) => (
-                                    <Option key={d.code} value={d.code} label={`${d.name} ${d.activeIngredient}`}>
-                                      <span><strong>{d.name}</strong> <span style={{ color: '#64748b', fontSize: 11 }}>({d.activeIngredient})</span></span>
-                                    </Option>
-                                  ))}
-                                </OptGroup>
+                                {drugCategories.map((cat) => (
+                                  <OptGroup key={cat} label={`💊 ${cat}`}>
+                                    {drugCatalogItems
+                                      .filter((d) => d.category === cat)
+                                      .map((d) => (
+                                        <Option key={d.code} value={d.code} label={`${d.code} ${d.name} ${d.activeIngredient}`}>
+                                          <span>
+                                            <strong>{d.name}</strong>{' '}
+                                            <span style={{ color: '#64748b', fontSize: 11 }}>({d.activeIngredient})</span>
+                                          </span>
+                                        </Option>
+                                      ))}
+                                  </OptGroup>
+                                ))}
                               </Select>
                             </Col>
                             <Col xs={12} sm={6} md={3}>
@@ -2478,7 +2682,7 @@ export const ExaminationsPage: React.FC = () => {
                 loading={submitting}
                 allowedStyle={{ backgroundColor: '#0284c7', borderColor: '#0284c7' }}
               >
-                Lưu Bệnh Án & Ký Chữ Ký Số
+                {editingExamId ? 'Cập Nhật Hồ Sơ Khám' : 'Lưu Bệnh Án & Chỉ Định'}
               </RbacButton>
             </Space>
           </div>
@@ -2531,21 +2735,23 @@ export const ExaminationsPage: React.FC = () => {
             <div className="prescription-facility-info">
               <div>
                 <div style={{ fontSize: 13, fontWeight: 800, color: '#0369a1', textTransform: 'uppercase' }}>
-                  BỆNH VIỆN ĐA KHOA THỦ DẦU MỘT - HOSPITAL AI
+                  {HOSPITAL_CONFIG.upperName}
                 </div>
                 <div style={{ fontSize: 11, color: '#475569' }}>
-                  Địa chỉ: Số 01 Đường Lê Lợi, TP. Thủ Dầu Một, Bình Dương
+                  Địa chỉ: {HOSPITAL_CONFIG.address}
                 </div>
                 <div style={{ fontSize: 11, color: '#475569' }}>
-                  Điện thoại: (0274) 3822 999 • <strong>Mã CSKCBT Quốc gia (BYT): 74001</strong>
+                  Điện thoại: {HOSPITAL_CONFIG.deskPhone} • <strong>Mã CSKCB Quốc gia (BYT): {HOSPITAL_CONFIG.facilityCode}</strong>
                 </div>
               </div>
               <div style={{ textAlign: 'right' }}>
-                <Tag color="green" style={{ fontFamily: 'monospace', fontSize: 12, padding: '3px 8px', fontWeight: 800 }}>
-                  MÃ ĐƠN QG: {examToPrint.nationalPrescriptionCode || `74001_${new Date().toISOString().slice(0, 10).replace(/-/g, '')}_${examToPrint.examinationCode?.slice(-4) || '0189'}`}
+                <Tag color={examToPrint.nationalPrescriptionCode ? 'green' : 'blue'} style={{ fontFamily: 'monospace', fontSize: 12, padding: '3px 8px', fontWeight: 800 }}>
+                  MÃ ĐƠN: {examToPrint.nationalPrescriptionCode || examToPrint.examinationCode}
                 </Tag>
-                <div style={{ fontSize: 10, color: '#059669', fontWeight: 700, marginTop: 4 }}>
-                  ✔ ĐÃ LIÊN THÔNG CỔNG ĐƠN THUỐC QUỐC GIA (TT 26/2025)
+                <div style={{ fontSize: 10, color: examToPrint.nationalPrescriptionCode ? '#059669' : '#0369a1', fontWeight: 700, marginTop: 4 }}>
+                  {examToPrint.nationalPrescriptionCode
+                    ? '✔ ĐÃ LIÊN THÔNG CỔNG ĐƠN THUỐC QUỐC GIA (TT 26/2025)'
+                    : 'Đơn điện tử nội viện (Chờ liên thông Cổng ĐTQG)'}
                 </div>
               </div>
             </div>
@@ -2606,7 +2812,7 @@ export const ExaminationsPage: React.FC = () => {
                     <td>
                       <div style={{ fontWeight: 700, color: '#0f172a' }}>{item.medicineName}</div>
                       <div style={{ fontSize: 10.5, color: '#0369a1' }}>
-                        Hoạt chất: {item.activeIngredient || 'Chuẩn Dược điển Việt Nam'} • Mã QG: {item.nationalDrugCode || `VN-${18000 + idx * 342}-24`}
+                        Hoạt chất: {item.activeIngredient || 'Theo danh mục thuốc BV'} • Mã thuốc: {item.nationalDrugCode || 'Chờ gán mã'}
                       </div>
                     </td>
                     <td style={{ fontSize: 11 }}>
@@ -2637,7 +2843,7 @@ export const ExaminationsPage: React.FC = () => {
               {/* Dynamic QR Verification Box */}
               <div className="prescription-qr-box">
                 <QRCodeSVG
-                  value={`https://donthuocquocgia.vn/tra-cuu?code=${examToPrint.nationalPrescriptionCode || '74001_20261121_000189'}&cskcb=74001`}
+                  value={`https://donthuocquocgia.vn/tra-cuu?code=${encodeURIComponent(examToPrint.nationalPrescriptionCode || examToPrint.examinationCode)}&cskcb=${HOSPITAL_CONFIG.facilityCode}`}
                   size={76}
                   level="H"
                   includeMargin={false}
@@ -2650,7 +2856,7 @@ export const ExaminationsPage: React.FC = () => {
               {/* Doctor Sign Box - Chuẩn Thông Tư 32/2023/TT-BYT */}
               <div style={{ textAlign: 'center', minWidth: 200 }}>
                 <div style={{ fontSize: 11, color: '#64748b' }}>
-                  Thủ Dầu Một, Ngày {new Date().getDate()} tháng {new Date().getMonth() + 1} năm {new Date().getFullYear()}
+                  {HOSPITAL_CONFIG.cityPrintLabel}, ngày {new Date().getDate()} tháng {new Date().getMonth() + 1} năm {new Date().getFullYear()}
                 </div>
                 <div style={{ fontWeight: 800, color: '#0f172a', marginTop: 2, fontSize: 12 }}>BÁC SĨ ĐIỀU TRỊ KÊ ĐƠN</div>
                 <div
@@ -2668,13 +2874,13 @@ export const ExaminationsPage: React.FC = () => {
                     <SafetyCertificateOutlined /> CHỮ KÝ SỐ ĐÃ XÁC THỰC
                   </div>
                   <div style={{ fontSize: 12.5, color: '#047857', fontWeight: 800, marginTop: 2 }}>
-                    {examToPrint.doctorName || 'BS. CKII. Nguyễn Thanh Duy'}
+                    {examToPrint.doctorName || 'Bác sĩ điều trị'}
                   </div>
                   <div style={{ fontSize: 10, color: '#15803d', marginTop: 2 }}>
-                    Số GPHN: <strong>{examToPrint.doctorLicenseNumber || '004568/BD-GPHN'}</strong>
+                    Số GPHN: <strong>{examToPrint.doctorLicenseNumber || 'Chưa cập nhật'}</strong>
                   </div>
                   <div style={{ fontSize: 9.5, color: '#166534', lineHeight: 1.3 }}>
-                    Phạm vi: {examToPrint.doctorScopeOfPractice || 'Khám bệnh, chữa bệnh chuyên khoa Nội khoa (TT 32/2023)'}
+                    Phạm vi: {examToPrint.doctorScopeOfPractice || 'Theo chứng chỉ hành nghề TT 32/2023/TT-BYT'}
                   </div>
                 </div>
               </div>
@@ -2697,13 +2903,37 @@ export const ExaminationsPage: React.FC = () => {
       >
         {selectedExam && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-            <Alert
-              type="success"
-              showIcon
-              icon={<SafetyCertificateOutlined />}
-              message="Đã xác thực Chữ ký số Bác sĩ:"
-              description={`Ký bởi: ${selectedExam.doctorName} (SHA-256 RSA)`}
-            />
+            {selectedExam.isDigitallySigned ? (
+              <Alert
+                type="success"
+                showIcon
+                icon={<SafetyCertificateOutlined />}
+                message="Đã xác thực Chữ ký số Bác sĩ (SmartCA):"
+                description={`Ký bởi: ${selectedExam.doctorName} • Chứng thư: ${selectedExam.signatureCertificateSerial || 'SmartCA-VNPT'}`}
+              />
+            ) : (
+              <Alert
+                type="warning"
+                showIcon
+                icon={<LockOutlined />}
+                message="Hồ sơ chưa ký số SmartCA:"
+                description="Sau khi hoàn tất kết luận & đơn thuốc, Bác sĩ cần thực hiện Ký số EMR để hoàn tất giá trị pháp lý."
+                action={
+                  <RbacButton
+                    allowed={permissions.canSignEMR}
+                    lockTooltip={permissions.getLockTooltip('canSignEMR')}
+                    size="small"
+                    type="primary"
+                    onClick={() => {
+                      setIsDrawerOpen(false);
+                      navigate('/emr', { state: { patientId: selectedExam.patientId, examinationId: selectedExam.id } });
+                    }}
+                  >
+                    Ký số EMR
+                  </RbacButton>
+                }
+              />
+            )}
 
             <Card size="small" title="1. Thông tin Bệnh nhân">
               <Text style={{ display: 'block' }}>Họ tên: <strong>{selectedExam.patientName}</strong></Text>
@@ -2733,15 +2963,33 @@ export const ExaminationsPage: React.FC = () => {
             </Card>
 
             {selectedExam.serviceOrderDetails && selectedExam.serviceOrderDetails.length > 0 && (
-              <Card size="small" title="5. Chỉ Định Cận Lâm Sàng (CLS / Xét Nghiệm / CĐHA)">
+              <Card
+                size="small"
+                title="5. Chỉ Định Cận Lâm Sàng (CLS / Xét Nghiệm / CĐHA)"
+                extra={
+                  <RbacButton
+                    allowed={permissions.isDoctor || permissions.isNurse || permissions.isAdmin}
+                    lockTooltip="Chỉ Bác sĩ hoặc Nhân viên Y tế được phép nhập kết quả CLS"
+                    size="small"
+                    type="primary"
+                    onClick={() => handleOpenClsResultModal(selectedExam)}
+                  >
+                    Nhập / Cập nhật KQ CLS
+                  </RbacButton>
+                }
+              >
                 {selectedExam.serviceOrderDetails.map((s, idx) => (
-                  <div key={idx} style={{ marginBottom: 8, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <div key={idx} style={{ marginBottom: 8, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                     <div>
                       <Text strong>{idx + 1}. {s.serviceName}</Text>
                       <br />
-                      <Text type="secondary" style={{ fontSize: 12 }}>{s.serviceCategory} • {s.result || 'Chỉ định CLS'}</Text>
+                      <Text type="secondary" style={{ fontSize: 12 }}>
+                        {s.serviceCategory} • KQ: <strong>{s.result || 'Chưa có kết quả'}</strong>
+                      </Text>
                     </div>
-                    <Tag color="blue">{s.serviceCategory || 'CLS'}</Tag>
+                    <Tag color={s.status === 'Đã có kết quả' || s.status === 'Hoàn thành' ? 'success' : 'warning'}>
+                      {s.status || 'Chờ thực hiện'}
+                    </Tag>
                   </div>
                 ))}
               </Card>
@@ -2797,8 +3045,9 @@ export const ExaminationsPage: React.FC = () => {
             value={clsReturnInputCode}
             onChange={(e) => setClsReturnInputCode(e.target.value)}
             onSearch={handleClsReturnScan}
+            loading={clsReturnSubmitting}
             enterButton={
-              <Button type="primary" style={{ backgroundColor: '#ea580c', borderColor: '#ea580c' }}>
+              <Button type="primary" loading={clsReturnSubmitting} style={{ backgroundColor: '#ea580c', borderColor: '#ea580c' }}>
                 Xác Nhận Quay Lại
               </Button>
             }
@@ -2835,7 +3084,7 @@ export const ExaminationsPage: React.FC = () => {
         title={
           <Space>
             <CalendarOutlined style={{ color: '#7c3aed', fontSize: 18 }} />
-            <span style={{ fontWeight: 700 }}>Giấy Hẹn Tái Khám - Bệnh Viện Đa Khoa D-Medical</span>
+            <span style={{ fontWeight: 700 }}>Giấy Hẹn Tái Khám - {HOSPITAL_CONFIG.name}</span>
           </Space>
         }
         open={isAppointmentSlipModalOpen}
@@ -2858,6 +3107,7 @@ export const ExaminationsPage: React.FC = () => {
       >
         {appointmentSlipData && (
           <div
+            id="printable-appointment-slip"
             style={{
               padding: 24,
               backgroundColor: '#fff',
@@ -2868,7 +3118,7 @@ export const ExaminationsPage: React.FC = () => {
           >
             <div style={{ textAlign: 'center', borderBottom: '2px solid #7c3aed', paddingBottom: 12, marginBottom: 16 }}>
               <div style={{ fontSize: 13, fontWeight: 800, textTransform: 'uppercase', color: '#0369a1' }}>
-                SỞ Y TẾ TP. HỒ CHÍ MINH • BỆNH VIỆN ĐA KHOA D-MEDICAL
+                {HOSPITAL_CONFIG.licenseIssuer.toUpperCase()} • {HOSPITAL_CONFIG.upperName}
               </div>
               <div style={{ fontSize: 20, fontWeight: 900, color: '#7c3aed', margin: '6px 0 2px' }}>
                 GIẤY HẸN TÁI KHÁM
@@ -2902,12 +3152,95 @@ export const ExaminationsPage: React.FC = () => {
 
               <div style={{ textAlign: 'center', minWidth: 200 }}>
                 <div style={{ fontSize: 12, fontStyle: 'italic', color: '#64748b' }}>
-                  TP.HCM, ngày {new Date().getDate()} tháng {new Date().getMonth() + 1} năm {new Date().getFullYear()}
+                  {HOSPITAL_CONFIG.cityPrintLabel}, ngày {new Date().getDate()} tháng {new Date().getMonth() + 1} năm {new Date().getFullYear()}
                 </div>
                 <div style={{ fontSize: 13, fontWeight: 700, margin: '4px 0 45px' }}>BÁC SĨ ĐIỀU TRỊ</div>
                 <div style={{ fontSize: 14, fontWeight: 800, color: '#0369a1' }}>{appointmentSlipData.doctorName}</div>
               </div>
             </div>
+          </div>
+        )}
+      </Modal>
+      {/* Modal Nhập & Chứng thực Kết quả Cận Lâm Sàng (LIS / PACS) */}
+      <Modal
+        title={
+          <Space>
+            <ExperimentOutlined style={{ color: '#0284c7', fontSize: 18 }} />
+            <span style={{ fontWeight: 700, color: '#0369a1' }}>
+              Nhập & Chứng Thực Kết Quả Cận Lâm Sàng ({clsTargetExam?.examinationCode})
+            </span>
+          </Space>
+        }
+        open={isClsResultModalOpen}
+        onCancel={() => {
+          setIsClsResultModalOpen(false);
+          setClsTargetExam(null);
+        }}
+        onOk={handleSaveClsResults}
+        confirmLoading={clsSaving}
+        okText="Lưu Kết Quả CLS"
+        cancelText="Đóng"
+        width={680}
+      >
+        {clsTargetExam && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: '8px 0' }}>
+            <Alert
+              type="info"
+              showIcon
+              message={`Bệnh nhân: ${clsTargetExam.patientName} (${clsTargetExam.patientCode})`}
+              description="Nhân viên Y tế / Kỹ thuật viên / Bác sĩ nhập kết quả thực tế từ máy xét nghiệm hoặc chẩn đoán hình ảnh để hệ thống cập nhật trạng thái 'Đã có kết quả'."
+            />
+            {clsDrafts.length === 0 ? (
+              <Text type="secondary">Phiếu khám này chưa có chỉ định CLS nào.</Text>
+            ) : (
+              clsDrafts.map((item, idx) => (
+                <Card
+                  key={item.id || `${item.serviceName}-${idx}`}
+                  size="small"
+                  style={{ borderRadius: 10, border: '1px solid #bae6fd', backgroundColor: isDarkMode ? '#1e293b' : '#f0f9ff' }}
+                >
+                  <Row gutter={[12, 8]} align="middle">
+                    <Col xs={24} sm={15}>
+                      <Text strong style={{ color: isDarkMode ? '#f8fafc' : '#0f172a' }}>
+                        {idx + 1}. {item.serviceName}
+                      </Text>
+                      <div style={{ fontSize: 11, color: '#64748b' }}>{item.serviceCategory || 'Cận lâm sàng'}</div>
+                    </Col>
+                    <Col xs={24} sm={9}>
+                      <Select
+                        value={item.status}
+                        style={{ width: '100%' }}
+                        onChange={(val) => {
+                          const next = [...clsDrafts];
+                          next[idx] = { ...next[idx], status: val };
+                          setClsDrafts(next);
+                        }}
+                      >
+                        <Option value="Chờ thực hiện">Chờ thực hiện</Option>
+                        <Option value="Đang thực hiện">Đang thực hiện</Option>
+                        <Option value="Đã có kết quả">Đã có kết quả</Option>
+                      </Select>
+                    </Col>
+                    <Col span={24}>
+                      <TextArea
+                        rows={2}
+                        placeholder="Nhập chỉ số xét nghiệm hoặc kết luận hình ảnh (VD: Bạch cầu 11.2 G/L; Phổi sáng đều, không thấy thâm nhiễm)..."
+                        value={item.result}
+                        onChange={(e) => {
+                          const next = [...clsDrafts];
+                          next[idx] = {
+                            ...next[idx],
+                            result: e.target.value,
+                            status: e.target.value.trim() ? 'Đã có kết quả' : next[idx].status,
+                          };
+                          setClsDrafts(next);
+                        }}
+                      />
+                    </Col>
+                  </Row>
+                </Card>
+              ))
+            )}
           </div>
         )}
       </Modal>

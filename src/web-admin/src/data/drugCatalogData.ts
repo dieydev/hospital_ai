@@ -36,6 +36,9 @@ export interface PrescriptionDispenseItem {
   icd10: string;
   createdAt: string;
   status: 'Chờ cấp phát' | 'Đã thanh toán' | 'Đã cấp phát' | 'Đã hủy';
+  paymentStatus?: 'Paid' | 'Unpaid' | 'FreeOrWaived' | string;
+  billingId?: string;
+  billingCode?: string;
   dispensedAt?: string;
   dispensedBy?: string;
   medicines: {
@@ -423,8 +426,8 @@ export const HOSPITAL_DRUG_CATALOG: HospitalDrugItem[] = [
     activeIngredient: 'Paracetamol 500mg',
     category: 'Giảm đau, Hạ sốt & Kháng viêm NSAID',
     unit: 'Viên',
-    unitPrice: 1200,
-    bhytPrice: 960,
+    unitPrice: 1500,
+    bhytPrice: 1200,
     bhytCoveredRate: 80,
     stockQuantity: 5200,
     minStock: 800,

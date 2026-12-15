@@ -8,7 +8,7 @@ namespace HospitalAI.Infrastructure.Services;
 /// </summary>
 public static class DepartmentFeeCatalog
 {
-    public const decimal DefaultExaminationFee = 150000m;
+    public const decimal DefaultExaminationFee = 2000m;
 
     public static decimal ResolveDepartmentFee(string? departmentName)
     {
@@ -19,23 +19,22 @@ public static class DepartmentFeeCatalog
 
         var normalized = departmentName.Trim();
 
-        if (normalized.Contains("Tim Mạch", StringComparison.OrdinalIgnoreCase))
-            return 200000m;
+        if (normalized.Contains("Tim Mạch", StringComparison.OrdinalIgnoreCase) ||
+            normalized.Contains("Cấp Cứu", StringComparison.OrdinalIgnoreCase))
+            return 3000m;
         if (normalized.Contains("Tiêu Hóa", StringComparison.OrdinalIgnoreCase) ||
-            normalized.Contains("Gan Mật", StringComparison.OrdinalIgnoreCase))
-            return 180000m;
-        if (normalized.Contains("Ngoại", StringComparison.OrdinalIgnoreCase))
-            return 180000m;
-        if (normalized.Contains("Tai Mũi Họng", StringComparison.OrdinalIgnoreCase))
-            return 170000m;
+            normalized.Contains("Gan Mật", StringComparison.OrdinalIgnoreCase) ||
+            normalized.Contains("Sản", StringComparison.OrdinalIgnoreCase) ||
+            normalized.Contains("Ngoại", StringComparison.OrdinalIgnoreCase) ||
+            normalized.Contains("Tai Mũi Họng", StringComparison.OrdinalIgnoreCase))
+            return 2500m;
         if (normalized.Contains("Nhi", StringComparison.OrdinalIgnoreCase) ||
             normalized.Contains("Răng Hàm Mặt", StringComparison.OrdinalIgnoreCase) ||
-            normalized.Contains("Da Liễu", StringComparison.OrdinalIgnoreCase))
-            return 160000m;
-        if (normalized.Contains("Mắt", StringComparison.OrdinalIgnoreCase) ||
+            normalized.Contains("Da Liễu", StringComparison.OrdinalIgnoreCase) ||
+            normalized.Contains("Mắt", StringComparison.OrdinalIgnoreCase) ||
             normalized.Contains("Nhãn Khoa", StringComparison.OrdinalIgnoreCase) ||
             normalized.Contains("Nội", StringComparison.OrdinalIgnoreCase))
-            return 150000m;
+            return 2000m;
 
         return DefaultExaminationFee;
     }

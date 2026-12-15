@@ -1,5 +1,6 @@
 import * as signalR from '@microsoft/signalr';
 import { notification } from 'antd';
+import { API_BASE_URL } from './api';
 
 export type QueueUpdateCallback = (data: any) => void;
 
@@ -77,7 +78,8 @@ class SignalRService {
     }
 
     this.isConnecting = true;
-    const hubUrl = import.meta.env.VITE_SIGNALR_URL || (import.meta.env.PROD ? '/hubs/queue' : 'http://localhost:5000/hubs/queue');
+    const apiOrigin = API_BASE_URL.replace(/\/api\/?$/, '');
+    const hubUrl = import.meta.env.VITE_SIGNALR_URL || `${apiOrigin}/hubs/queue`;
 
     this.connection = new signalR.HubConnectionBuilder()
       .withUrl(hubUrl, {

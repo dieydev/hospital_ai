@@ -1,24 +1,5 @@
 import { UserAccount } from '../types';
-
-const STAFF_ROLES_LOWER = [
-  'admin',
-  'doctor',
-  'receptionist',
-  'triage',
-  'pharmacy',
-  'nurse',
-  'cashier',
-  'quản trị viên',
-  'bác sĩ',
-  'nhân viên tiếp nhận',
-  'lễ tân',
-  'nhân viên sàng lọc bệnh',
-  'nhà thuốc',
-  'dược sĩ',
-  'y tế',
-  'nhân viên y tế',
-  'thu ngân',
-];
+import { STAFF_ROLES_LOWER } from './rbac';
 
 /**
  * Kiểm tra xem tài khoản có thuộc nhóm Cán bộ Y tế / Quản trị viên hay không

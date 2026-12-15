@@ -18,7 +18,6 @@ import {
   MedicineBoxOutlined,
   DollarOutlined,
   ArrowUpOutlined,
-  ArrowDownOutlined,
   PlusOutlined,
   CheckCircleFilled,
   ClockCircleOutlined,
@@ -774,47 +773,60 @@ export const DashboardPage: React.FC = () => {
           </Card>
         </Col>
 
-        {/* Card 5: Giường nội trú */}
+        {/* Card 5: Tỷ lệ ký số EMR */}
         <Col xs={24} sm={12} lg={6}>
-          <Card bordered={false} className="rounded-2xl border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-slate-800 hover-lift shadow-sm" bodyStyle={{ padding: '24px' }}>
+          <Card bordered={false} className="rounded-2xl border border-slate-200/90 bg-white hover-lift shadow-sm" bodyStyle={{ padding: '24px' }}>
             <div className="flex justify-between items-start">
               <div>
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 block">LẤP ĐẦY GIƯỜNG NỘI TRÚ</span>
-                <h2 className="text-3xl font-extrabold text-slate-800 dark:text-white my-2 tracking-tight">
-                  89.2% <span className="text-sm font-normal text-slate-400">(428/480)</span>
+                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 block">HỒ SƠ EMR ĐÃ KÝ SỐ</span>
+                <h2 className="text-3xl font-extrabold text-slate-800 my-2 tracking-tight">
+                  {examinations.length > 0
+                    ? `${Math.round((examinations.filter((e) => e.isDigitallySigned).length / examinations.length) * 100)}%`
+                    : '0%'}{' '}
+                  <span className="text-sm font-normal text-slate-400">
+                    ({examinations.filter((e) => e.isDigitallySigned).length}/{examinations.length})
+                  </span>
                 </h2>
               </div>
-              <div className="w-12 h-12 rounded-xl bg-rose-50 dark:bg-slate-900 text-rose-500 dark:text-rose-400 flex items-center justify-center text-xl shrink-0">
+              <div className="w-12 h-12 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center text-xl shrink-0">
                 <HeartOutlined />
               </div>
             </div>
-            <Progress percent={89.2} size="small" strokeColor="#ef4444" className="my-1.5" />
-            <div className="mt-2.5 pt-2.5 border-t border-slate-100 dark:border-slate-700/60 flex justify-between text-xs text-slate-400">
-              <span className="text-rose-500 font-medium">Hồi sức ICU: 18/20</span>
-              <span>Ngoại trú: Ổn định</span>
+            <Progress
+              percent={examinations.length > 0 ? Math.round((examinations.filter((e) => e.isDigitallySigned).length / examinations.length) * 100) : 0}
+              size="small"
+              strokeColor="#0284c7"
+              className="my-1.5"
+            />
+            <div className="mt-2.5 pt-2.5 border-t border-slate-100 flex justify-between text-xs text-slate-400">
+              <span className="text-sky-600 font-medium">
+                Liên thông ERX: {examinations.filter((e) => e.nationalSyncStatus === 'Synced').length} đơn
+              </span>
+              <span>TT 13/2025/TT-BYT</span>
             </div>
           </Card>
         </Col>
 
-        {/* Card 6: Thời gian chờ trung bình */}
+        {/* Card 6: Hoàn tất hàng chờ hôm nay */}
         <Col xs={24} sm={12} lg={6}>
-          <Card bordered={false} className="rounded-2xl border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-slate-800 hover-lift shadow-sm" bodyStyle={{ padding: '24px' }}>
+          <Card bordered={false} className="rounded-2xl border border-slate-200/90 bg-white hover-lift shadow-sm" bodyStyle={{ padding: '24px' }}>
             <div className="flex justify-between items-start">
               <div>
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 block">THỜI GIAN CHỜ TRUNG BÌNH</span>
-                <h2 className="text-3xl font-extrabold text-slate-800 dark:text-white my-2 tracking-tight">
-                  12.4 <span className="text-sm font-normal text-slate-400">phút/ca</span>
+                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 block">HOÀN TẤT HÀNG CHỜ HÔM NAY</span>
+                <h2 className="text-3xl font-extrabold text-slate-800 my-2 tracking-tight">
+                  {todayQueue.filter((q) => q.status === 'Finished').length}{' '}
+                  <span className="text-sm font-normal text-slate-400">/ {todayQueue.length} ca</span>
                 </h2>
               </div>
-              <div className="w-12 h-12 rounded-xl bg-teal-50 dark:bg-slate-900 text-teal-600 dark:text-teal-400 flex items-center justify-center text-xl shrink-0">
+              <div className="w-12 h-12 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center text-xl shrink-0">
                 <ClockCircleOutlined />
               </div>
             </div>
-            <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-700/60 flex items-center justify-between text-xs">
-              <span className="text-emerald-600 font-semibold flex items-center gap-1">
-                <ArrowDownOutlined /> Giảm 3.2 phút
+            <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
+              <span className="text-sky-700 font-semibold flex items-center gap-1">
+                Đang chờ: {todayQueue.filter((q) => ['Waiting', 'Calling', 'WaitingCLS'].includes(q.status)).length} ca
               </span>
-              <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 font-medium border border-emerald-200">Chuẩn BYT &lt;15p</span>
+              <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 font-medium border border-emerald-200">Dữ liệu SQL thực tế</span>
             </div>
           </Card>
         </Col>

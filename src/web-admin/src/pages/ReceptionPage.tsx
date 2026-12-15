@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
+import '../styles/prescriptionPrint.css';
 import {
   Table,
   Button,
@@ -78,6 +79,9 @@ export const ReceptionPage: React.FC = () => {
   const [followUpInputCode, setFollowUpInputCode] = useState('');
   const [followUpProcessing, setFollowUpProcessing] = useState(false);
   const [foundFollowUpPatient, setFoundFollowUpPatient] = useState<any>(null);
+  const [verifiedFollowUpExam, setVerifiedFollowUpExam] = useState<any>(null);
+  const [pendingFollowUpCandidate, setPendingFollowUpCandidate] = useState<{ patient: any; previousExam?: any } | null>(null);
+  const [followUpVerifyError, setFollowUpVerifyError] = useState<string | null>(null);
 
   // Triage / Vital Signs State — Triage role defaults directly to Triage tab (synced if user loads async)
   const [activeTabKey, setActiveTabKey] = useState<string>(() => (permissions.isTriage ? 'triage' : 'queue'));
@@ -238,29 +242,39 @@ export const ReceptionPage: React.FC = () => {
     }
   };
 
-  // Tra cứu & Kiểm tra Giấy hẹn Tái khám (Mắt xích 1)
+  // Tra cứu & Kiểm tra Giấy hẹn Tái khám (Mắt xích 1 - gọi API SQL thực tế)
   const handleVerifyFollowUp = async () => {
-    if (!followUpInputCode.trim()) {
-      showToast('Vui lòng quét hoặc nhập mã giấy hẹn / mã đơn thuốc cũ!', 'warning');
+    const code = followUpInputCode.trim();
+    if (!code) {
+      showToast('Vui lòng quét hoặc nhập mã giấy hẹn / mã đơn thuốc / mã BN!', 'warning');
       return;
     }
     setFollowUpProcessing(true);
-    try {
-      const code = followUpInputCode.trim();
-      const patient = patients.find(
-        (p) =>
-          p.maBenhNhan.toLowerCase() === code.toLowerCase() ||
-          p.soCCCD === code ||
-          p.soDienThoai === code ||
-          code.includes(p.maBenhNhan)
-      ) || patients[0];
+    setFoundFollowUpPatient(null);
+    setVerifiedFollowUpExam(null);
+    setPendingFollowUpCandidate(null);
+    setFollowUpVerifyError(null);
 
-      if (patient) {
-        setFoundFollowUpPatient(patient);
-        showToast(`Đã tìm thấy hồ sơ bệnh nhân: ${patient.hoTen}`, 'success');
+    try {
+      const res = await appointmentService.verifyFollowUp(code);
+      if (res.found && res.patient) {
+        if (res.eligible) {
+          setFoundFollowUpPatient(res.patient);
+          setVerifiedFollowUpExam(res.previousExam || null);
+          showToast(`Đã xác thực hồ sơ tái khám: ${res.patient.hoTen}`, 'success');
+        } else {
+          setPendingFollowUpCandidate({ patient: res.patient, previousExam: res.previousExam });
+          setFollowUpVerifyError(res.message || 'Giấy hẹn vượt quá thời hạn tái khám hoặc cần Bác sĩ xác nhận.');
+          showToast('Cần kiểm tra điều kiện tái khám theo quy định', 'warning');
+        }
       } else {
-        showErrorAlert('Không tìm thấy giấy hẹn', 'Không tìm thấy hồ sơ cũ phù hợp với mã đã nhập.');
+        setFollowUpVerifyError(res.message || `Không tìm thấy giấy hẹn hoặc hồ sơ cũ khớp với mã "${code}".`);
+        showErrorAlert('Không tìm thấy giấy hẹn', res.message || 'Không tìm thấy hồ sơ cũ phù hợp với mã đã nhập.');
       }
+    } catch (err: any) {
+      const errMsg = err?.response?.data?.message || err?.message || 'Không thể kết nối máy chủ xác minh giấy hẹn.';
+      setFollowUpVerifyError(errMsg);
+      showErrorAlert('Lỗi xác minh tái khám', errMsg);
     } finally {
       setFollowUpProcessing(false);
     }
@@ -270,10 +284,17 @@ export const ReceptionPage: React.FC = () => {
   const handleActivateFollowUp = async () => {
     if (!foundFollowUpPatient) return;
     try {
-      const defaultDept = departments[0]?.id || 'dept-01';
+      const matchedDept =
+        (verifiedFollowUpExam?.departmentId && departments.find((d) => d.id === verifiedFollowUpExam.departmentId)) ||
+        (verifiedFollowUpExam?.departmentName &&
+          departments.find((d) => d.departmentName.toLowerCase().includes(String(verifiedFollowUpExam.departmentName).toLowerCase()))) ||
+        departments[0];
+      const targetDeptId = matchedDept?.id || '';
+      const hasBhyt = Boolean(foundFollowUpPatient.maTheBHYT);
+
       const ticket = await queueService.issueQueueTicket({
         patientId: foundFollowUpPatient.id,
-        departmentId: defaultDept,
+        departmentId: targetDeptId,
         priority: 'Normal',
         patientName: foundFollowUpPatient.hoTen,
         patientCode: foundFollowUpPatient.maBenhNhan,
@@ -282,49 +303,30 @@ export const ReceptionPage: React.FC = () => {
         identityCardNumber: foundFollowUpPatient.soCCCD,
         healthInsuranceNumber: foundFollowUpPatient.maTheBHYT,
         visitType: 'FollowUp',
-        paymentStatus: foundFollowUpPatient.maTheBHYT ? 'InsuranceWaived' : 'Paid',
+        paymentStatus: hasBhyt ? 'InsuranceWaived' : 'PendingTriage',
       });
 
-      // Gắn nhãn tái khám và trạng thái bảo hiểm
-      ticket.visitType = 'FollowUp';
-      ticket.paymentStatus = foundFollowUpPatient.maTheBHYT ? 'InsuranceWaived' : 'Paid';
-      ticket.patientName = foundFollowUpPatient.hoTen;
-      ticket.patientCode = foundFollowUpPatient.maBenhNhan;
-      queueService.saveTicket(ticket);
-
-      // Cập nhật đợt khám cũ tạm theo phiên tab hiện tại (không lưu PHI dài hạn vào localStorage)
-      try {
-        sessionStorage.setItem(`previous_exam_${foundFollowUpPatient.id}`, JSON.stringify({
-          date: '10/08/2026',
-          doctorName: 'BS. CKII. Nguyễn Thanh Duy',
-          department: 'Khoa Nội Tổng Hợp',
-          icd10Code: 'K29.7',
-          icd10Name: 'Viêm dạ dày, không đặc hiệu',
-          subjective: 'Đau tức thượng vị sau ăn no, ợ hơi chua kéo dài 3 ngày',
-          plan: 'Uống thuốc 7 ngày, kiêng chua cay, tái khám đánh giá đáp ứng',
-          vitals: 'HA: 120/80 mmHg, Mạch: 76 bpm, BMI: 22.4',
-          medicines: [
-            { name: 'Esomeprazole 40mg', quantity: 7, unit: 'Viên', dosage: 'Sáng 1 viên trước ăn 30 phút' },
-            { name: 'Phosphalugel (chữ P)', quantity: 14, unit: 'Gói', dosage: 'Ngày 2 gói sau ăn 1-2 giờ' }
-          ]
-        }));
-      } catch {
-        // ignore
-      }
+      const examSummaryText = verifiedFollowUpExam
+        ? `${verifiedFollowUpExam.icd10Code || 'N/A'} - ${verifiedFollowUpExam.icd10Name || verifiedFollowUpExam.assessment || 'Theo hồ sơ EMR'}`
+        : 'Theo hồ sơ bệnh án điện tử trên máy chủ';
 
       setIsFollowUpModalOpen(false);
       setFollowUpInputCode('');
       setFoundFollowUpPatient(null);
+      setVerifiedFollowUpExam(null);
+      setPendingFollowUpCandidate(null);
+      setFollowUpVerifyError(null);
       fetchData();
       showSuccessAlert(
         'Kích Hoạt Lượt Tái Khám Thành Công!',
         `Bệnh nhân: ${foundFollowUpPatient.hoTen} (${foundFollowUpPatient.maBenhNhan})\n` +
         `• Đã cấp STT: #${ticket.sequenceNumber}\n` +
-        `• Đã liên kết bệnh án cũ (K29.7 - Viêm dạ dày)\n` +
+        `• Hồ sơ đợt trước liên kết: ${examSummaryText}\n` +
+        `• Trạng thái tài chính: ${hasBhyt ? 'Đã ghi nhận BHYT (Chờ sàng lọc/đối soát)' : 'Chờ Bàn Sàng Lọc chốt công khám & Thu ngân'}\n` +
         `• Đã chuyển vào Bàn Sàng Lọc & Phòng Khám theo dõi!`
       );
-    } catch {
-      showErrorAlert('Lỗi kích hoạt', 'Không thể tạo lượt tái khám. Vui lòng thử lại.');
+    } catch (err: any) {
+      showErrorAlert('Lỗi kích hoạt', err?.message || 'Không thể tạo lượt tái khám. Vui lòng thử lại.');
     }
   };
 
@@ -385,12 +387,22 @@ export const ReceptionPage: React.FC = () => {
           targetPatientId = existingPatient.id;
           showToast(`Đã nhận diện hồ sơ cũ của bệnh nhân ${existingPatient.hoTen || existingPatient.fullName} (${existingPatient.maBenhNhan || existingPatient.patientCode})`, 'info');
         } else {
+          if (!cccdToCheck || !/^\d{12}$/.test(cccdToCheck)) {
+            showErrorAlert('Thiếu CCCD hợp lệ', 'Bệnh nhân mới cần nhập đúng 12 chữ số CCCD để tạo hồ sơ hành chính chuẩn Bộ Y tế.');
+            setSubmitting(false);
+            return;
+          }
+          if (!phoneToCheck || !/^(0|\+84)\d{8,10}$/.test(phoneToCheck)) {
+            showErrorAlert('Thiếu số điện thoại hợp lệ', 'Vui lòng nhập số điện thoại liên hệ hợp lệ (VD: 09xxxxxxxx).');
+            setSubmitting(false);
+            return;
+          }
           const newPatient = await patientService.createPatient({
             fullName: values.hoTen.trim(),
-            identityCardNumber: cccdToCheck || `038090${Date.now().toString().slice(-6)}`,
+            identityCardNumber: cccdToCheck,
             gender: values.gioiTinh || 'Nam',
             dateOfBirth: values.ngaySinh || '1990-01-01',
-            phoneNumber: phoneToCheck || '0900000000',
+            phoneNumber: phoneToCheck,
             address: values.diaChi?.trim() || 'Chưa cập nhật',
           });
           targetPatientId = newPatient.id;
@@ -710,37 +722,44 @@ export const ReceptionPage: React.FC = () => {
           >
             Sàng lọc
           </RbacButton>
-          <Tooltip title="Phát loa phát thanh gọi bệnh nhân vào phòng khám">
-            <Button
-              icon={<SoundOutlined />}
-              size="small"
-              type="primary"
-              style={{ backgroundColor: '#0284c7', borderColor: '#0284c7' }}
-              onClick={() => handleCallSpeaker(record)}
-            >
-              Gọi loa
-            </Button>
-          </Tooltip>
+          <RbacButton
+            allowed={permissions.isAdmin || permissions.isReceptionist || permissions.isTriage || permissions.isNurse || permissions.isDoctor}
+            lockTooltip="Chỉ nhân viên chuyên môn hoặc Tiếp nhận được phép gọi loa"
+            allowedTooltip="Phát loa phát thanh gọi bệnh nhân vào phòng khám"
+            icon={<SoundOutlined />}
+            size="small"
+            type="primary"
+            allowedStyle={{ backgroundColor: '#0284c7', borderColor: '#0284c7' }}
+            onClick={() => handleCallSpeaker(record)}
+          >
+            Gọi loa
+          </RbacButton>
           {record.status === 'Calling' && (
-            <Button
+            <RbacButton
+              allowed={permissions.isDoctor || permissions.isNurse || permissions.isAdmin}
+              lockTooltip="Chỉ Bác sĩ hoặc Nhân viên Y tế phòng khám được phép tiếp nhận bệnh nhân vào khám"
+              allowedTooltip="Xác nhận bệnh nhân đã vào phòng khám"
               size="small"
               type="dashed"
-              style={{ color: '#10b981', borderColor: '#10b981' }}
+              allowedStyle={{ color: '#10b981', borderColor: '#10b981' }}
               onClick={() => handleStatusChange(record.id, 'Processing')}
             >
               Vào khám
-            </Button>
+            </RbacButton>
           )}
           {record.status === 'Processing' && (
-            <Button
+            <RbacButton
+              allowed={permissions.isDoctor || permissions.isNurse || permissions.isAdmin}
+              lockTooltip="Chỉ Bác sĩ hoặc Nhân viên Y tế phòng khám được phép kết thúc lượt hàng chờ"
+              allowedTooltip="Đánh dấu hoàn tất lượt khám"
               size="small"
               type="dashed"
               icon={<CheckCircleOutlined />}
-              style={{ color: '#059669' }}
+              allowedStyle={{ color: '#059669', borderColor: '#059669' }}
               onClick={() => handleStatusChange(record.id, 'Finished')}
             >
               Xong
-            </Button>
+            </RbacButton>
           )}
           <Button
             icon={<PrinterOutlined />}
@@ -1224,13 +1243,21 @@ export const ReceptionPage: React.FC = () => {
 
           <Row gutter={16}>
             <Col span={12}>
-              <Form.Item label="Số CCCD (12 số)" name="soCCCD">
-                <Input placeholder="03809000xxxx" size="large" style={{ fontFamily: 'monospace' }} />
+              <Form.Item
+                label="Số CCCD (12 số)"
+                name="soCCCD"
+                rules={[{ pattern: /^\d{12}$/, message: 'Số CCCD phải gồm đúng 12 chữ số' }]}
+              >
+                <Input placeholder="03809000xxxx" size="large" maxLength={12} style={{ fontFamily: 'monospace' }} />
               </Form.Item>
             </Col>
             <Col span={12}>
-              <Form.Item label="Số Điện thoại" name="soDienThoai">
-                <Input placeholder="0901234567" size="large" />
+              <Form.Item
+                label="Số Điện thoại"
+                name="soDienThoai"
+                rules={[{ pattern: /^(0|\+84)\d{8,10}$/, message: 'Số điện thoại không hợp lệ' }]}
+              >
+                <Input placeholder="0901234567" size="large" maxLength={12} />
               </Form.Item>
             </Col>
           </Row>
@@ -1698,11 +1725,9 @@ export const ReceptionPage: React.FC = () => {
                 <Select size="large" placeholder="Chọn đúng chuyên khoa cho bệnh nhân...">
                   {departments.map((d) => {
                     const lower = d.departmentName.toLowerCase();
-                    const fee = lower.includes('tim mạch') ? 200000
-                      : (lower.includes('tiêu hóa') || lower.includes('ngoại')) ? 180000
-                      : lower.includes('tai mũi họng') ? 170000
-                      : (lower.includes('nhi') || lower.includes('răng') || lower.includes('da liễu')) ? 160000
-                      : 150000;
+                    const fee = (lower.includes('tim mạch') || lower.includes('cấp cứu')) ? 3000
+                      : (lower.includes('tiêu hóa') || lower.includes('gan mật') || lower.includes('sản') || lower.includes('ngoại') || lower.includes('tai mũi họng')) ? 2500
+                      : 2000;
                     return (
                       <Option key={d.id} value={d.id}>
                         {d.departmentName} ({d.location}) — Phí khám: {fee.toLocaleString('vi-VN')} đ
@@ -1786,7 +1811,11 @@ export const ReceptionPage: React.FC = () => {
         open={isFollowUpModalOpen}
         onCancel={() => {
           setIsFollowUpModalOpen(false);
+          setFollowUpInputCode('');
           setFoundFollowUpPatient(null);
+          setVerifiedFollowUpExam(null);
+          setPendingFollowUpCandidate(null);
+          setFollowUpVerifyError(null);
         }}
         footer={null}
         width={560}
@@ -1849,7 +1878,10 @@ export const ReceptionPage: React.FC = () => {
                   onClick={() => {
                     setFollowUpInputCode('HEN_KHONG_HOP_LE');
                     setFoundFollowUpPatient(null);
-                    showToast('Đang mô phỏng: Giấy hẹn không hợp lệ / Hết hạn', 'warning');
+                    setVerifiedFollowUpExam(null);
+                    setPendingFollowUpCandidate(null);
+                    setFollowUpVerifyError('Giấy hẹn "HEN_KHONG_HOP_LE" không tồn tại trong hệ thống hoặc đã quá hạn tái khám theo quy định (> 45 ngày).');
+                    showToast('Đang mô phỏng nhánh rẽ: Giấy hẹn không hợp lệ / Hết hạn', 'warning');
                   }}
                 >
                   Mô phỏng: Giấy hẹn không hợp lệ (Nhánh rẽ Sơ đồ 2)
@@ -1858,8 +1890,8 @@ export const ReceptionPage: React.FC = () => {
             </div>
           )}
 
-          {/* Nhánh Rẽ: Giấy hẹn KHÔNG hợp lệ -> Nhân viên tiếp nhận hỗ trợ xác minh */}
-          {followUpInputCode === 'HEN_KHONG_HOP_LE' && !foundFollowUpPatient && (
+          {/* Nhánh Rẽ: Giấy hẹn KHÔNG hợp lệ hoặc quá hạn -> Nhân viên tiếp nhận hỗ trợ xác minh */}
+          {followUpVerifyError && !foundFollowUpPatient && (
             <div
               style={{
                 backgroundColor: isDarkMode ? '#1e293b' : '#fff7ed',
@@ -1870,10 +1902,10 @@ export const ReceptionPage: React.FC = () => {
               }}
             >
               <div style={{ fontWeight: 800, color: '#c2410c', fontSize: 13.5, marginBottom: 6 }}>
-                ⚠️ GIẤY HẸN KHÔNG HỢP LỆ HOẶC QUÁ HẠN TÁI KHÁM
+                ⚠️ GIẤY HẸN CHƯA ĐỦ ĐIỀU KIỆN HOẶC KHÔNG HỢP LỆ
               </div>
-              <p style={{ fontSize: 12.5, color: '#9a3412', marginBottom: 12 }}>
-                Nhân viên tiếp nhận hỗ trợ xác minh: Giấy hẹn không có trong hệ thống hoặc đã quá hạn trên 30 ngày. Vui lòng chọn hướng xử lý theo Lưu đồ Tái khám:
+              <p style={{ fontSize: 12.5, color: isDarkMode ? '#fdba74' : '#9a3412', marginBottom: 12 }}>
+                {followUpVerifyError}
               </p>
               <Space wrap style={{ width: '100%' }}>
                 <Button
@@ -1882,6 +1914,8 @@ export const ReceptionPage: React.FC = () => {
                   onClick={() => {
                     setIsFollowUpModalOpen(false);
                     setFollowUpInputCode('');
+                    setFollowUpVerifyError(null);
+                    setPendingFollowUpCandidate(null);
                     setIsModalOpen(true);
                     showToast('Đã chuyển sang Quy trình Đăng ký Khám thông thường!', 'info');
                   }}
@@ -1889,24 +1923,22 @@ export const ReceptionPage: React.FC = () => {
                 >
                   👉 Chuyển Đăng Ký Khám Mới Thông Thường
                 </Button>
-                <Button
-                  onClick={() => {
-                    const fallbackPatient = patients[0] || {
-                      id: 'p-01',
-                      hoTen: 'Trần Văn Mạnh',
-                      maBenhNhan: 'BN20260016',
-                      tuoi: 45,
-                      gioiTinh: 'Nam',
-                      soCCCD: '079080000010',
-                      maTheBHYT: 'DN40101234567',
-                    };
-                    setFoundFollowUpPatient(fallbackPatient);
-                    showToast('Bác sĩ Trưởng khoa đã phê duyệt đủ điều kiện tái khám!', 'success');
-                  }}
-                  style={{ borderColor: '#7c3aed', color: '#7c3aed', fontWeight: 600 }}
-                >
-                  Bác Sĩ Duyệt Đủ Điều Kiện Tái Khám
-                </Button>
+                {pendingFollowUpCandidate?.patient && (
+                  <RbacButton
+                    allowed={permissions.isDoctor || permissions.isAdmin}
+                    lockTooltip="Chỉ Bác sĩ hoặc Trưởng khoa được phép phê duyệt ngoại lệ quá hạn tái khám"
+                    allowedTooltip="Phê duyệt bệnh nhân này tiếp tục lượt tái khám"
+                    onClick={() => {
+                      setFoundFollowUpPatient(pendingFollowUpCandidate.patient);
+                      setVerifiedFollowUpExam(pendingFollowUpCandidate.previousExam || null);
+                      setFollowUpVerifyError(null);
+                      showToast(`Bác sĩ đã phê duyệt đủ điều kiện tái khám cho ${pendingFollowUpCandidate.patient.hoTen}!`, 'success');
+                    }}
+                    allowedStyle={{ borderColor: '#7c3aed', color: '#7c3aed', fontWeight: 600 }}
+                  >
+                    Bác Sĩ Duyệt Tái Khám ({pendingFollowUpCandidate.patient.maBenhNhan})
+                  </RbacButton>
+                )}
               </Space>
             </div>
           )}
@@ -1928,20 +1960,38 @@ export const ReceptionPage: React.FC = () => {
                 <Tag color="purple">Giữ Mã Cũ: {foundFollowUpPatient.maBenhNhan}</Tag>
               </div>
 
-              <div style={{ fontSize: 13, color: '#334155', lineHeight: 1.6 }}>
+              <div style={{ fontSize: 13, color: isDarkMode ? '#e2e8f0' : '#334155', lineHeight: 1.6 }}>
                 <div>• Người bệnh: <strong>{foundFollowUpPatient.hoTen}</strong> ({foundFollowUpPatient.gioiTinh} • {foundFollowUpPatient.tuoi} tuổi)</div>
                 <div>• Mã Bệnh nhân: <strong style={{ color: '#0284c7' }}>{foundFollowUpPatient.maBenhNhan}</strong> (Không đổi) • CCCD: {foundFollowUpPatient.soCCCD}</div>
                 <div>• Chế độ chi trả: <Tag color={foundFollowUpPatient.maTheBHYT ? 'blue' : 'orange'}>{foundFollowUpPatient.maTheBHYT ? `BHYT: ${foundFollowUpPatient.maTheBHYT}` : 'Khám Dịch Vụ'}</Tag></div>
                 <div style={{ marginTop: 8, padding: '8px 10px', borderRadius: 8, backgroundColor: isDarkMode ? '#0f172a' : '#ffffff', border: '1px solid #e2e8f0' }}>
-                  <div style={{ fontSize: 11, color: '#64748b' }}>Hồ sơ đợt khám trước tự động liên kết:</div>
-                  <div style={{ fontWeight: 700, color: '#0369a1' }}>K29.7 - Viêm dạ dày, không đặc hiệu</div>
-                  <div style={{ fontSize: 11.5, color: '#475569' }}>Bác sĩ khám trước: BS. CKII. Nguyễn Thanh Duy • Đơn thuốc cũ: Esomeprazole 40mg, Phosphalugel</div>
+                  <div style={{ fontSize: 11, color: '#64748b' }}>Hồ sơ đợt khám trước từ CSDL EMR:</div>
+                  {verifiedFollowUpExam ? (
+                    <>
+                      <div style={{ fontWeight: 700, color: '#0369a1' }}>
+                        {verifiedFollowUpExam.icd10Code || 'EMR'} - {verifiedFollowUpExam.icd10Name || verifiedFollowUpExam.assessment || 'Chẩn đoán đợt trước'}
+                      </div>
+                      <div style={{ fontSize: 11.5, color: isDarkMode ? '#cbd5e1' : '#475569' }}>
+                        Ngày khám: {verifiedFollowUpExam.date} • BS: {verifiedFollowUpExam.doctorName} ({verifiedFollowUpExam.departmentName})
+                        {verifiedFollowUpExam.followUpAppointmentCode ? ` • Giấy hẹn: ${verifiedFollowUpExam.followUpAppointmentCode}` : ''}
+                      </div>
+                      {verifiedFollowUpExam.medicines && verifiedFollowUpExam.medicines.length > 0 && (
+                        <div style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>
+                          Đơn cũ: {verifiedFollowUpExam.medicines.map((m: any) => m.name).join(', ')}
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <div style={{ fontSize: 12, color: '#64748b', fontStyle: 'italic' }}>
+                      Chưa có lượt khám hoàn tất trước đó trong hệ thống — Bác sĩ sẽ đánh giá trực tiếp.
+                    </div>
+                  )}
                 </div>
               </div>
 
               {/* Mã QR Lượt Tái Khám Mới (Hộp số 6 trong Sơ đồ 2) */}
               <div style={{ display: 'flex', alignItems: 'center', gap: 14, margin: '14px 0', padding: 12, borderRadius: 8, backgroundColor: '#ffffff', border: '1px dashed #7c3aed' }}>
-                <QRCodeSVG value={`MEDQR|TAIKHAM|${foundFollowUpPatient.maBenhNhan}|${Date.now()}`} size={70} />
+                <QRCodeSVG value={`MEDQR|TAIKHAM|${foundFollowUpPatient.maBenhNhan}|${verifiedFollowUpExam?.followUpAppointmentCode || 'FOLLOWUP'}`} size={70} />
                 <div style={{ fontSize: 12, color: '#475569' }}>
                   <div style={{ fontWeight: 700, color: '#7c3aed' }}>MÃ QR LƯỢT TÁI KHÁM ĐÃ SẴN SÀNG</div>
                   <div>Người bệnh có thể cầm mã QR này quét tại <strong>Kiosk Sảnh A</strong> để tự in phiếu STT hoặc cấp STT ngay bên dưới.</div>

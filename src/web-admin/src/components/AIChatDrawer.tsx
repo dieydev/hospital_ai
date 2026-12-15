@@ -29,7 +29,7 @@ interface Message {
 }
 
 // Hàm format text và loại bỏ Markdown thô **
-const renderDrawerMessageText = (rawText: string) => {
+const renderDrawerMessageText = (rawText: string, isDarkMode: boolean) => {
   if (!rawText) return null;
 
   const trimmed = rawText.trim();
@@ -40,11 +40,23 @@ const renderDrawerMessageText = (rawText: string) => {
       if (Array.isArray(parsed) && parsed.length > 0 && parsed[0].code) {
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 4 }}>
-            <div style={{ fontWeight: 600, fontSize: 11, color: '#0369a1' }}>Gợi ý mã bệnh ICD-10:</div>
+            <div style={{ fontWeight: 600, fontSize: 11, color: isDarkMode ? '#38bdf8' : '#0369a1' }}>
+              Gợi ý mã bệnh ICD-10:
+            </div>
             {parsed.map((item: any, idx: number) => (
-              <div key={idx} style={{ padding: '6px 8px', borderRadius: 6, background: '#f0f9ff', border: '1px solid #bae6fd', fontSize: 11 }}>
+              <div
+                key={idx}
+                style={{
+                  padding: '6px 8px',
+                  borderRadius: 6,
+                  background: isDarkMode ? '#0f172a' : '#f0f9ff',
+                  border: isDarkMode ? '1px solid #334155' : '1px solid #bae6fd',
+                  color: isDarkMode ? '#f8fafc' : '#0f172a',
+                  fontSize: 11,
+                }}
+              >
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 2 }}>
-                  <strong style={{ color: '#7c3aed' }}>{item.code}</strong>
+                  <strong style={{ color: isDarkMode ? '#38bdf8' : '#0369a1' }}>{item.code}</strong>
                   {item.match && <Tag color="green" style={{ fontSize: 9, margin: 0, padding: '0 4px' }}>{item.match}</Tag>}
                 </div>
                 <div style={{ fontWeight: 500 }}>{item.name}</div>
@@ -100,6 +112,7 @@ export const AIChatDrawer: React.FC<AIChatDrawerProps> = ({ open, onClose }) => 
   }, [messages, loading, open]);
 
   const handleSend = async (textToSend?: string) => {
+    if (loading) return;
     const query = textToSend || inputText;
     if (!query.trim()) return;
 
@@ -231,7 +244,7 @@ export const AIChatDrawer: React.FC<AIChatDrawerProps> = ({ open, onClose }) => 
                   boxShadow: '0 1px 3px rgba(0,0,0,0.04)',
                 }}
               >
-                {renderDrawerMessageText(m.text)}
+                {renderDrawerMessageText(m.text, isDarkMode)}
 
                 {m.icd10 && (
                   <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -257,7 +270,7 @@ export const AIChatDrawer: React.FC<AIChatDrawerProps> = ({ open, onClose }) => 
               </Text>
             </div>
 
-            {m.sender === 'user' && <Avatar size={30} icon={<FileTextOutlined />} style={{ backgroundColor: '#3b82f6', flexShrink: 0 }} />}
+            {m.sender === 'user' && <Avatar size={30} icon={<FileTextOutlined />} style={{ backgroundColor: '#0369a1', flexShrink: 0 }} />}
           </div>
         ))}
 
@@ -277,7 +290,7 @@ export const AIChatDrawer: React.FC<AIChatDrawerProps> = ({ open, onClose }) => 
         </Text>
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
           <Tag
-            color="sky"
+            color="blue"
             style={{ cursor: 'pointer', padding: '4px 8px', fontSize: 11, borderRadius: 6, margin: 0 }}
             onClick={() => handleSend('Phác đồ chẩn đoán và điều trị Tăng huyết áp vô căn (I10) ở người trưởng thành')}
           >
@@ -320,6 +333,8 @@ export const AIChatDrawer: React.FC<AIChatDrawerProps> = ({ open, onClose }) => 
         <Button
           type="primary"
           icon={<SendOutlined />}
+          loading={loading}
+          disabled={loading}
           onClick={() => handleSend()}
           style={{ height: 'auto', padding: '0 16px', background: '#0284c7', borderRadius: 8 }}
         >

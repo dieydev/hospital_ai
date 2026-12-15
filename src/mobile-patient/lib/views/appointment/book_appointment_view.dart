@@ -97,7 +97,7 @@ class _BookAppointmentViewState extends State<BookAppointmentView> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final appointmentProv = context.read<AppointmentProvider>();
       final dateStr = '${_selectedDate.year}-${_selectedDate.month.toString().padLeft(2, '0')}-${_selectedDate.day.toString().padLeft(2, '0')}';
-      appointmentProv.fetchTimeSlotsWithCapacity(dateStr);
+      appointmentProv.fetchTimeSlotsWithCapacity(dateStr, department: _selectedDepartment);
 
       final user = context.read<AuthProvider>().user;
       if (user != null) {
@@ -888,7 +888,7 @@ class _BookAppointmentViewState extends State<BookAppointmentView> {
                     _selectedTimeSlot = null;
                   });
                   final dateStr = '${picked.year}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}';
-                  context.read<AppointmentProvider>().fetchTimeSlotsWithCapacity(dateStr);
+                  context.read<AppointmentProvider>().fetchTimeSlotsWithCapacity(dateStr, department: _selectedDepartment);
                 }
               },
               child: Container(

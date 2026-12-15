@@ -143,10 +143,12 @@ export const PatientBookingPage: React.FC = () => {
   const [pastAptLoading, setPastAptLoading] = useState(false);
   const [showQuickRebookBanner, setShowQuickRebookBanner] = useState(true);
 
-  // Form selections
+  // Form selections (Mặc định đặt ngày hôm nay nếu đang trong giờ hành chính < 16h, ngược lại sang ngày mai)
   const [selectedDept, setSelectedDept] = useState<DepartmentOption>(DEPARTMENTS_CATALOG[0]);
   const [selectedDoctor, setSelectedDoctor] = useState<DoctorOption | null>(null);
-  const [selectedDate, setSelectedDate] = useState<string>(dayjs().add(1, 'day').format('YYYY-MM-DD'));
+  const [selectedDate, setSelectedDate] = useState<string>(
+    (dayjs().hour() >= 16 ? dayjs().add(1, 'day') : dayjs()).format('YYYY-MM-DD')
+  );
   const [selectedSlot, setSelectedSlot] = useState<string>('');
   const [slots, setSlots] = useState<TimeSlotQuotaItem[]>([]);
   const [slotsLoading, setSlotsLoading] = useState(false);
@@ -206,7 +208,7 @@ export const PatientBookingPage: React.FC = () => {
         setBookingMode('byDoctor');
         const matchedDept = DEPARTMENTS_CATALOG.find((d) => d.name === foundDoc.department);
         if (matchedDept) setSelectedDept(matchedDept);
-        setCurrentStep(bookingMode === 'byDoctor' ? 1 : 2);
+        setCurrentStep(1);
       }
     }
 
@@ -224,10 +226,14 @@ export const PatientBookingPage: React.FC = () => {
 
     const profileParam = searchParams.get('profile');
     if (profileParam === 'open') {
-      setCompleteProfileModalOpen(true);
-      setCompleteProfileAllowClose(true);
+      if (user) {
+        setCompleteProfileModalOpen(true);
+        setCompleteProfileAllowClose(true);
+      } else {
+        setRequireLoginModalOpen(true);
+      }
     }
-  }, [searchParams]);
+  }, [searchParams, user]);
 
   // Auth Guard & Profile Completion Modal States
   const [requireLoginModalOpen, setRequireLoginModalOpen] = useState(false);
@@ -339,15 +345,15 @@ export const PatientBookingPage: React.FC = () => {
 
   // Helper tính giá khám & BHYT
   const calculatePricing = () => {
-    let basePrice = 150000;
-    let bhytDiscount = 42100;
+    let basePrice = 2000;
+    let bhytDiscount = 2000;
 
     if (selectedPackage) {
       basePrice = selectedPackage.discountPrice;
       bhytDiscount = selectedPackage.bhytSupport;
     } else if (selectedDoctor && selectedDoctor.consultationFee) {
       basePrice = selectedDoctor.consultationFee;
-      bhytDiscount = 42100;
+      bhytDiscount = selectedDoctor.consultationFee;
     } else if (selectedDept && selectedDept.price) {
       basePrice = selectedDept.price;
       bhytDiscount = selectedDept.bhytPrice;
@@ -583,7 +589,7 @@ export const PatientBookingPage: React.FC = () => {
       if (user) {
         openPatientAppointments();
       } else {
-        setLookupModalOpen(true);
+        setRequireLoginModalOpen(true);
       }
     }
   }, [searchParams, user]);
@@ -1009,9 +1015,14 @@ export const PatientBookingPage: React.FC = () => {
     <div className="booking-page-container">
       {/* 1. Header */}
       <PatientPortalHeader
+        onSelectBookingTab={(tab) => {
+          setBookingMode(tab);
+          setCurrentStep(0);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
         onOpenLookup={() => {
           if (user) openPatientAppointments();
-          else setLookupModalOpen(true);
+          else setRequireLoginModalOpen(true);
         }}
         onOpenProfile={() => {
           setCompleteProfileModalOpen(true);
@@ -3886,11 +3897,11 @@ export const PatientBookingPage: React.FC = () => {
                   size="large"
                   style={{ borderColor: '#bae6fd', color: '#0369a1', fontWeight: 600, borderRadius: 10 }}
                   onClick={() => {
-                    const title = encodeURIComponent(`Lịch Khám D-Medical: ${createdAppointment.departmentName}`);
+                    const title = encodeURIComponent(`Lịch Khám D-Medical Bình Dương: ${createdAppointment.departmentName}`);
                     const details = encodeURIComponent(
-                      `Bác sĩ: ${createdAppointment.doctorName}\nMã phiếu: ${createdAppointment.id.toUpperCase()}\nĐịa chỉ: 215 Hồng Bàng, P.11, Q.5, TP.HCM\nQuét mã QR tại Kiosk để vào khám.`
+                      `Bác sĩ: ${createdAppointment.doctorName}\nMã phiếu: ${createdAppointment.id.toUpperCase()}\nĐịa chỉ: Số 01 Đường Lê Lợi, P. Phú Cường, TP. Thủ Dầu Một, Bình Dương\nQuét mã QR tại Kiosk để vào khám.`
                     );
-                    const location = encodeURIComponent('Bệnh viện Đa khoa D-Medical, 215 Hồng Bàng, Quận 5, TP.HCM');
+                    const location = encodeURIComponent('Bệnh viện Đa khoa D-Medical Bình Dương, Số 01 Đường Lê Lợi, Thủ Dầu Một, Bình Dương');
                     const datePart = dayjs(createdAppointment.appointmentDate).format('YYYY-MM-DD');
                     const slotText = selectedSlot || createdAppointment.appointmentTime || '08:00 - 08:30';
                     const timeParts = slotText.split('-').map((t) => t.trim());
@@ -4204,7 +4215,7 @@ export const PatientBookingPage: React.FC = () => {
         destroyOnClose
       >
         {viewingTicketAppointment && (
-          <div style={{ textAlign: 'center', padding: '10px 0' }}>
+          <div id="printable-appointment-qr" style={{ textAlign: 'center', padding: '10px 0' }}>
             <div style={{ display: 'inline-block', padding: 14, background: '#fff', borderRadius: 16, border: '2px solid #bae6fd', marginBottom: 12 }}>
               <QRCodeSVG
                 value={appointmentService.getScannableQrValue(viewingTicketAppointment)}

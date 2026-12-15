@@ -756,6 +756,161 @@ namespace HospitalAI.QueueService.Controllers
         }
 
         /// <summary>
+        /// Xác minh giấy hẹn tái khám / mã hồ sơ cũ tại Quầy Tiếp đón từ CSDL SQL Server thực tế
+        /// </summary>
+        [HttpGet("verify-followup")]
+        [Authorize(Roles = "Admin,Receptionist,Triage,Nurse,Doctor")]
+        public async Task<IActionResult> VerifyFollowUp([FromQuery] string code)
+        {
+            if (string.IsNullOrWhiteSpace(code))
+            {
+                return BadRequest(new { found = false, eligible = false, message = "Vui lòng nhập hoặc quét mã giấy hẹn / mã hồ sơ / mã bệnh nhân." });
+            }
+
+            var raw = code.Trim();
+            var parsed = KioskQrParser.Parse(raw);
+            var lookupKey = !string.IsNullOrWhiteSpace(parsed.PreviousRecordCode)
+                ? parsed.PreviousRecordCode.Trim()
+                : (!string.IsNullOrWhiteSpace(parsed.PatientCode) ? parsed.PatientCode.Trim() : raw);
+
+            var examQuery = _dbContext.Examinations
+                .Include(e => e.Patient)
+                .Include(e => e.Doctor)
+                .Include(e => e.PrescriptionDetails)
+                .AsNoTracking()
+                .Where(e => e.Status != "Đã hủy");
+
+            Examination? matchedExam = await examQuery
+                .Where(e => e.FollowUpAppointmentCode == raw ||
+                            e.FollowUpAppointmentCode == lookupKey ||
+                            e.ExaminationCode == raw ||
+                            e.ExaminationCode == lookupKey)
+                .OrderByDescending(e => e.ExaminationDate)
+                .FirstOrDefaultAsync();
+
+            Patient? matchedPatient = matchedExam?.Patient;
+
+            if (matchedPatient == null)
+            {
+                matchedPatient = await _dbContext.Patients
+                    .Include(p => p.User)
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(p =>
+                        p.PatientCode == lookupKey ||
+                        p.IdentityCardNumber == lookupKey ||
+                        p.EmergencyContactPhone == lookupKey ||
+                        (p.User != null && p.User.PhoneNumber == lookupKey));
+
+                if (matchedPatient != null)
+                {
+                    matchedExam = await examQuery
+                        .Where(e => e.PatientId == matchedPatient.Id)
+                        .OrderByDescending(e => !string.IsNullOrEmpty(e.FollowUpAppointmentCode))
+                        .ThenByDescending(e => e.ExaminationDate)
+                        .FirstOrDefaultAsync();
+                }
+            }
+
+            Appointment? matchedAppointment = null;
+            if (Guid.TryParse(parsed.AppointmentId ?? raw, out var aptGuid))
+            {
+                matchedAppointment = await _dbContext.Appointments
+                    .Include(a => a.Patient)
+                    .Include(a => a.Schedule)
+                    .ThenInclude(s => s!.Department)
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(a => a.Id == aptGuid);
+
+                if (matchedAppointment != null && matchedPatient == null)
+                {
+                    matchedPatient = matchedAppointment.Patient;
+                    if (matchedPatient != null)
+                    {
+                        matchedExam = await examQuery
+                            .Where(e => e.PatientId == matchedPatient.Id)
+                            .OrderByDescending(e => e.ExaminationDate)
+                            .FirstOrDefaultAsync();
+                    }
+                }
+            }
+
+            if (matchedPatient == null)
+            {
+                return Ok(new
+                {
+                    found = false,
+                    eligible = false,
+                    message = $"Không tìm thấy hồ sơ bệnh nhân hoặc giấy hẹn tái khám khớp với mã \"{raw}\"."
+                });
+            }
+
+            var hasFollowUpSlip = matchedExam != null &&
+                                  (!string.IsNullOrWhiteSpace(matchedExam.FollowUpAppointmentCode) ||
+                                   !string.IsNullOrWhiteSpace(matchedExam.FollowUpAppointment));
+            var hasFollowUpApt = matchedAppointment != null &&
+                                 !string.Equals(matchedAppointment.Status, "Cancelled", StringComparison.OrdinalIgnoreCase);
+
+            var eligible = matchedExam != null || hasFollowUpApt;
+            var daysSinceLastExam = matchedExam != null ? (GetVietnamNow().Date - matchedExam.ExaminationDate.Date).TotalDays : 0;
+            var eligibilityReason = !eligible
+                ? "Bệnh nhân chưa có lượt khám hoặc lịch hẹn tái khám trước đó trong hệ thống."
+                : (daysSinceLastExam > 45 && !hasFollowUpApt
+                    ? $"Đã quá 45 ngày kể từ lần khám gần nhất ({matchedExam!.ExaminationDate:dd/MM/yyyy}). Cần Bác sĩ hoặc Tiếp nhận xác nhận lại điều kiện tái khám."
+                    : (hasFollowUpSlip
+                        ? $"Hợp lệ theo giấy hẹn {matchedExam!.FollowUpAppointmentCode ?? "tái khám"}."
+                        : "Tìm thấy hồ sơ bệnh nhân và lịch sử khám bệnh hợp lệ."));
+
+            var deptId = (await _dbContext.Departments
+                .AsNoTracking()
+                .FirstOrDefaultAsync(d => matchedExam != null && d.DepartmentName == matchedExam.DepartmentName))?.Id
+                ?? matchedAppointment?.Schedule?.DepartmentId;
+
+            return Ok(new
+            {
+                found = true,
+                eligible = eligible && (daysSinceLastExam <= 45 || hasFollowUpApt),
+                requiresConfirmation = eligible && daysSinceLastExam > 45 && !hasFollowUpApt,
+                message = eligibilityReason,
+                patient = new
+                {
+                    id = matchedPatient.Id,
+                    maBenhNhan = matchedPatient.PatientCode,
+                    hoTen = matchedPatient.FullName,
+                    gioiTinh = matchedPatient.Gender,
+                    tuoi = Math.Max(1, DateTime.UtcNow.Year - matchedPatient.DateOfBirth.Year),
+                    soCCCD = matchedPatient.IdentityCardNumber,
+                    maTheBHYT = matchedPatient.HealthInsuranceNumber,
+                    soDienThoai = matchedPatient.EmergencyContactPhone ?? matchedPatient.User?.PhoneNumber ?? string.Empty,
+                    diaChi = matchedPatient.Address
+                },
+                previousExam = matchedExam == null ? null : new
+                {
+                    examinationId = matchedExam.Id,
+                    examinationCode = matchedExam.ExaminationCode,
+                    date = matchedExam.ExaminationDate.ToString("dd/MM/yyyy"),
+                    departmentId = deptId,
+                    departmentName = matchedExam.DepartmentName,
+                    doctorName = matchedExam.Doctor?.FullName ?? "Bác sĩ điều trị",
+                    icd10Code = matchedExam.ICD10Code,
+                    icd10Name = matchedExam.ICD10Name,
+                    subjective = matchedExam.Subjective,
+                    assessment = matchedExam.Assessment,
+                    plan = matchedExam.Plan,
+                    followUpAppointment = matchedExam.FollowUpAppointment,
+                    followUpAppointmentCode = matchedExam.FollowUpAppointmentCode,
+                    vitals = $"HA: {matchedExam.BloodPressure} mmHg, Mạch: {matchedExam.PulseRate} bpm, Nhiệt độ: {matchedExam.Temperature}°C",
+                    medicines = matchedExam.PrescriptionDetails.Select(p => new
+                    {
+                        name = p.MedicineName,
+                        quantity = p.Quantity,
+                        unit = p.Unit,
+                        dosage = p.DosageInstruction
+                    }).ToList()
+                }
+            });
+        }
+
+        /// <summary>
         /// Lấy danh sách khung giờ và số lượng đặt khám theo ngày
         /// </summary>
         [HttpGet("slots")]
@@ -768,15 +923,21 @@ namespace HospitalAI.QueueService.Controllers
                 ? DateTime.UtcNow.ToString("yyyy-MM-dd")
                 : date.Trim();
 
+            var targetDeptFilter = departmentName?.Trim();
+
             lock (_lock)
             {
                 var result = _cachedSlots!.Select(s =>
                 {
-                    // Đếm số lượng bệnh nhân đã đặt trong khung giờ này vào ngày chỉ định
+                    // Đếm số lượng bệnh nhân đã đặt trong khung giờ này vào ngày (và chuyên khoa nếu truyền)
                     var slotStartTime = s.TimeSlot.Split('-')[0].Trim();
                     var count = _cachedAppointments!
                         .Where(a => a.AppointmentDate == targetDate &&
                                     a.Status != "Cancelled" &&
+                                    (string.IsNullOrWhiteSpace(targetDeptFilter) ||
+                                     string.IsNullOrWhiteSpace(a.DepartmentName) ||
+                                     a.DepartmentName.Contains(targetDeptFilter, StringComparison.OrdinalIgnoreCase) ||
+                                     targetDeptFilter.Contains(a.DepartmentName, StringComparison.OrdinalIgnoreCase)) &&
                                     (a.AppointmentTime == slotStartTime || a.AppointmentTime == s.TimeSlot || a.AppointmentTime.StartsWith(slotStartTime)))
                         .Count();
 
@@ -1024,35 +1185,45 @@ namespace HospitalAI.QueueService.Controllers
                 }
                 var targetDay = appointmentDate.Date;
 
+                var requestedDeptName = string.IsNullOrWhiteSpace(model.DepartmentName)
+                    ? "Khoa Nội Tổng Hợp"
+                    : model.DepartmentName.Trim();
+                var dept = await _dbContext.Departments
+                    .FirstOrDefaultAsync(d => d.DepartmentName == requestedDeptName)
+                    ?? await _dbContext.Departments
+                    .FirstOrDefaultAsync(d => d.DepartmentName.Contains(requestedDeptName))
+                    ?? await _dbContext.Departments.FirstOrDefaultAsync();
+                if (dept == null)
+                {
+                    dept = new Department
+                    {
+                        Id = Guid.NewGuid(),
+                        DepartmentName = requestedDeptName,
+                        Location = "Khu A - Tầng 1",
+                        RoomType = "KhamLamSang"
+                    };
+                    _dbContext.Departments.Add(dept);
+                    await _dbContext.SaveChangesAsync();
+                }
+
                 var schedule = await _dbContext.DoctorSchedules
-                    .FirstOrDefaultAsync(s => s.TimeSlot == model.AppointmentTime && s.WorkDate.Date == targetDay)
+                    .FirstOrDefaultAsync(s => s.DepartmentId == dept.Id && s.TimeSlot == model.AppointmentTime && s.WorkDate.Date == targetDay)
                     ?? await _dbContext.DoctorSchedules
                         .OrderByDescending(s => s.WorkDate)
-                        .FirstOrDefaultAsync(s => s.TimeSlot == model.AppointmentTime)
-                    ?? await _dbContext.DoctorSchedules.FirstOrDefaultAsync();
+                        .FirstOrDefaultAsync(s => s.DepartmentId == dept.Id && s.TimeSlot == model.AppointmentTime)
+                    ?? await _dbContext.DoctorSchedules
+                        .FirstOrDefaultAsync(s => s.DepartmentId == dept.Id);
                 if (schedule == null)
                 {
-                    var dept = await _dbContext.Departments.FirstOrDefaultAsync();
-                    if (dept == null)
-                    {
-                        dept = new Department
-                        {
-                            Id = Guid.NewGuid(),
-                            DepartmentName = model.DepartmentName ?? "Khoa Khám Bệnh",
-                            Location = "Khu A - Tầng 1",
-                            RoomType = "KhamLamSang"
-                        };
-                        _dbContext.Departments.Add(dept);
-                        await _dbContext.SaveChangesAsync();
-                    }
-
-                    var staff = await _dbContext.StaffProfiles.FirstOrDefaultAsync();
+                    var staff = await _dbContext.StaffProfiles
+                        .FirstOrDefaultAsync(s => s.DepartmentId == dept.Id && s.IsAvailable)
+                        ?? await _dbContext.StaffProfiles.FirstOrDefaultAsync();
                     schedule = new DoctorSchedule
                     {
                         Id = Guid.NewGuid(),
                         StaffId = staff?.Id ?? Guid.NewGuid(),
                         DepartmentId = dept.Id,
-                        WorkDate = DateTime.UtcNow.Date,
+                        WorkDate = targetDay,
                         TimeSlot = model.AppointmentTime,
                         MaxPatients = 20
                     };

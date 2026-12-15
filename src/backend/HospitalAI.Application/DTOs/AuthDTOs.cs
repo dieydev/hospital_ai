@@ -60,6 +60,12 @@ public class UserProfileDto
     public string PhoneNumber { get; set; } = string.Empty;
     public string? Specialty { get; set; }
     public string? Title { get; set; }
+    public string? PracticeLicenseNumber { get; set; }
+    public string? PracticeLicenseDate { get; set; }
+    public string? PracticeLicenseIssuer { get; set; }
+    public string? ScopeOfPractice { get; set; }
+    public string? NationalPractitionerId { get; set; }
+    public string? DegreeLevel { get; set; }
     public List<string> Roles { get; set; } = new();
     public string AvatarUrl { get; set; } = string.Empty;
     public string? PatientCode { get; set; }
@@ -179,6 +185,12 @@ public class DoctorDto
     public string Dept { get; set; } = string.Empty;
     public string Title { get; set; } = string.Empty;
     public string Avatar { get; set; } = string.Empty;
+    public string? PracticeLicenseNumber { get; set; }
+    public string? PracticeLicenseDate { get; set; }
+    public string? PracticeLicenseIssuer { get; set; }
+    public string? ScopeOfPractice { get; set; }
+    public string? NationalPractitionerId { get; set; }
+    public string? DegreeLevel { get; set; }
 }
 
 public class UserAccountItemDto

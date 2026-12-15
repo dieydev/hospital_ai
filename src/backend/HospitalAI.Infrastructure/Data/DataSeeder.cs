@@ -258,6 +258,99 @@ public static class DataSeeder
             await context.SaveChangesAsync();
         }
 
+        // 3b. Seed StaffProfiles cho toàn bộ Bác sĩ (Tuân thủ Thông tư 32/2023/TT-BYT - GPHN tại Bình Dương)
+        var allDepartments = await context.Departments.ToListAsync();
+        var seededDoctorProfiles = new (string username, string fullName, string deptName, string title, string degree, string licenseNo, string licenseDate, string practitionerId)[]
+        {
+            ("dr.duy", "BS. CKII. Nguyễn Thanh Duy", "Khoa Nội Tổng Hợp", "Trưởng Khoa Nội Tổng Hợp", "BS.CKII", "004568/BD-GPHN", "15/04/2018", "BYT-CCHN-74001-001"),
+            ("dr.duc", "BS. CKI. Phạm Minh Đức", "Khoa Nhi", "Trưởng Khoa Nhi", "BS.CKI", "004569/BD-GPHN", "20/06/2019", "BYT-CCHN-74001-002"),
+            ("dr.mai", "BS. CKI. Trần Ngọc Mai", "Khoa Mắt", "Trưởng Khoa Mắt", "BS.CKI", "004570/BD-GPHN", "12/08/2019", "BYT-CCHN-74001-003"),
+            ("dr.tuan", "BS. CKII. Lê Văn Tuấn", "Khoa Tai Mũi Họng", "Trưởng Khoa TMH", "BS.CKII", "004571/BD-GPHN", "05/03/2017", "BYT-CCHN-74001-004"),
+            ("dr.dung", "TS. BS. Huỳnh Quốc Dũng", "Khoa Tim Mạch", "Trưởng Khoa Tim Mạch", "TS.BS", "004572/BD-GPHN", "10/01/2015", "BYT-CCHN-74001-005"),
+            ("dr.vuong", "BS. CKII. Đinh Khắc Vương", "Khoa Tiêu Hóa", "Trưởng Khoa Tiêu Hóa", "BS.CKII", "004573/BD-GPHN", "22/09/2016", "BYT-CCHN-74001-006"),
+            ("dr.giang", "BS. CKII. Đỗ Hoàng Giang", "Khoa Ngoại Tổng Quát", "Trưởng Khoa Ngoại", "BS.CKII", "004574/BD-GPHN", "18/11/2017", "BYT-CCHN-74001-007"),
+            ("dr.nghia", "BS. CKI. Hoàng Trọng Nghĩa", "Khoa Răng Hàm Mặt", "Trưởng Khoa Răng Hàm Mặt", "BS.CKI", "004575/BD-GPHN", "04/05/2020", "BYT-CCHN-74001-008"),
+            ("dr.phuonganh", "BS. CKI. Nguyễn Phương Anh", "Khoa Da Liễu", "Trưởng Khoa Da Liễu", "BS.CKI", "004576/BD-GPHN", "19/07/2020", "BYT-CCHN-74001-009"),
+            ("dr.phuong", "BS. CKII. Lê Thị Kim Phượng", "Khoa Sản Phụ Khoa", "Trưởng Khoa Sản", "BS.CKII", "004577/BD-GPHN", "14/02/2018", "BYT-CCHN-74001-010"),
+            ("dr.thanh", "BS. CKI. Trịnh Văn Thành", "Khoa Cấp Cứu & Hồi Sức", "Trưởng Kíp Cấp Cứu", "BS.CKI", "004578/BD-GPHN", "28/10/2019", "BYT-CCHN-74001-011")
+        };
+
+        var defaultDept = allDepartments.FirstOrDefault();
+        if (defaultDept != null)
+        {
+            var staffSeedChanged = false;
+            foreach (var docInfo in seededDoctorProfiles)
+            {
+                var docUser = await context.Users.FirstOrDefaultAsync(u => u.Username == docInfo.username);
+                if (docUser == null) continue;
+
+                var targetDept = allDepartments.FirstOrDefault(d =>
+                    d.DepartmentName.Equals(docInfo.deptName, StringComparison.OrdinalIgnoreCase)) ?? defaultDept;
+
+                var existingStaff = await context.StaffProfiles.FirstOrDefaultAsync(s => s.UserId == docUser.Id);
+                if (existingStaff == null)
+                {
+                    context.StaffProfiles.Add(new StaffProfile
+                    {
+                        Id = Guid.NewGuid(),
+                        UserId = docUser.Id,
+                        DepartmentId = targetDept.Id,
+                        FullName = docInfo.fullName,
+                        Title = docInfo.title,
+                        IsAvailable = true,
+                        PracticeLicenseNumber = docInfo.licenseNo,
+                        PracticeLicenseDate = docInfo.licenseDate,
+                        PracticeLicenseIssuer = Services.HospitalIdentityDefaults.LicenseIssuer,
+                        ScopeOfPractice = $"Khám bệnh, chữa bệnh chuyên khoa {docInfo.deptName.Replace("Khoa ", "")} (theo TT 32/2023/TT-BYT)",
+                        NationalPractitionerId = docInfo.practitionerId,
+                        DegreeLevel = docInfo.degree,
+                        PracticeStatus = "Active"
+                    });
+                    staffSeedChanged = true;
+                }
+                else
+                {
+                    // Sửa dữ liệu CCHN bị gán sai chuyên khoa trước đây (vd dr.duy bị gán Tim mạch thay vì Nội Tổng Hợp)
+                    if (docInfo.username == "dr.duy" &&
+                        existingStaff.ScopeOfPractice != null &&
+                        existingStaff.ScopeOfPractice.Contains("Tim mạch", StringComparison.OrdinalIgnoreCase))
+                    {
+                        existingStaff.DepartmentId = targetDept.Id;
+                        existingStaff.ScopeOfPractice = "Khám bệnh, chữa bệnh chuyên khoa Nội Tổng Hợp (theo TT 32/2023/TT-BYT)";
+                        existingStaff.PracticeLicenseIssuer = Services.HospitalIdentityDefaults.LicenseIssuer;
+                        staffSeedChanged = true;
+                    }
+                    if (string.IsNullOrWhiteSpace(existingStaff.PracticeLicenseNumber))
+                    {
+                        existingStaff.PracticeLicenseNumber = docInfo.licenseNo;
+                        existingStaff.PracticeLicenseDate = docInfo.licenseDate;
+                        existingStaff.PracticeLicenseIssuer = Services.HospitalIdentityDefaults.LicenseIssuer;
+                        existingStaff.ScopeOfPractice = $"Khám bệnh, chữa bệnh chuyên khoa {docInfo.deptName.Replace("Khoa ", "")} (theo TT 32/2023/TT-BYT)";
+                        existingStaff.NationalPractitionerId = docInfo.practitionerId;
+                        existingStaff.DegreeLevel = docInfo.degree;
+                        existingStaff.PracticeStatus = "Active";
+                        staffSeedChanged = true;
+                    }
+                }
+            }
+            if (staffSeedChanged)
+            {
+                await context.SaveChangesAsync();
+            }
+        }
+
+        // 3c. Seed Master DanhMucThuoc & DanhMucDichVuYTe (Đồng nhất Thuốc - CLS toàn viện)
+        if (!await context.DrugCatalogs.AnyAsync())
+        {
+            await context.DrugCatalogs.AddRangeAsync(MasterCatalogDefaults.CreateDefaultDrugs());
+            await context.SaveChangesAsync();
+        }
+        if (!await context.MedicalServiceCatalogs.AnyAsync())
+        {
+            await context.MedicalServiceCatalogs.AddRangeAsync(MasterCatalogDefaults.CreateDefaultServices());
+            await context.SaveChangesAsync();
+        }
+
         // 4. Seed Default Patients
         if (!await context.Patients.AnyAsync())
         {
@@ -271,7 +364,7 @@ public static class DataSeeder
                     DateOfBirth = new DateTime(1990, 5, 15),
                     IdentityCardNumber = "038090001234",
                     HealthInsuranceNumber = "DN40101234567",
-                    Address = "123 Đường Bác Bác, TP. Thủ Dầu Một, Bình Dương",
+                    Address = "123 Đại lộ Bình Dương, P. Phú Cường, TP. Thủ Dầu Một, Bình Dương",
                     EmergencyContactName = "Nguyễn Văn Bình",
                     EmergencyContactPhone = "0903112233",
                     EmergencyContactRelation = "Cha ruột",
@@ -285,7 +378,7 @@ public static class DataSeeder
                     DateOfBirth = new DateTime(1985, 11, 20),
                     IdentityCardNumber = "038185005678",
                     HealthInsuranceNumber = "GD40109876543",
-                    Address = "45 Lê Duẩn, Phường Bến Nghé, Quận 1, TP. Hồ Chí Minh",
+                    Address = "45 Cách Mạng Tháng Tám, P. Lái Thiêu, TP. Thuận An, Bình Dương",
                     EmergencyContactName = "Trần Văn Cường",
                     EmergencyContactPhone = "0908887766",
                     EmergencyContactRelation = "Chồng",
@@ -380,8 +473,8 @@ public static class DataSeeder
                     Status = "Hoàn thành",
                     PrescriptionDetails = new List<PrescriptionDetail>
                     {
-                        new PrescriptionDetail { MedicineName = "Paracetamol 500mg", Unit = "Viên", Quantity = 20, DosageInstruction = "Uống 1 viên khi sốt > 38.5°C, mỗi 6-8h", UnitPrice = 1200 },
-                        new PrescriptionDetail { MedicineName = "Augmentin 1g", Unit = "Viên", Quantity = 14, DosageInstruction = "Uống 1 viên sau ăn sáng và tối", UnitPrice = 18500 }
+                        new PrescriptionDetail { MedicineName = "Paracetamol 500mg", NationalDrugCode = "PARA-500", ActiveIngredient = "Paracetamol", Concentration = "500mg", DosageForm = "Viên nén", AdministrationRoute = "Uống", Unit = "Viên", Quantity = 20, DosageInstruction = "Uống 1 viên khi sốt >= 38.5°C, cách mỗi 6 giờ", UnitPrice = 1500 },
+                        new PrescriptionDetail { MedicineName = "Augmentin 1g", NationalDrugCode = "AUG-1G", ActiveIngredient = "Amoxicillin + Acid clavulanic", Concentration = "875mg + 125mg", DosageForm = "Viên nén bao phim", AdministrationRoute = "Uống", Unit = "Viên", Quantity = 14, DosageInstruction = "Uống 1 viên sau ăn sáng và tối", UnitPrice = 18500 }
                     },
                     ServiceOrderDetails = new List<ServiceOrderDetail>
                     {
@@ -766,20 +859,74 @@ public static class DataSeeder
                     CREATE UNIQUE NONCLUSTERED INDEX IX_NhatKyGiaoDichSePay_SepayTransactionId ON dbo.NhatKyGiaoDichSePay(SepayTransactionId);
                 END;";
 
+            var ensureMasterCatalogTables = @"
+                IF OBJECT_ID('dbo.DanhMucThuoc', 'U') IS NULL
+                BEGIN
+                    CREATE TABLE dbo.DanhMucThuoc (
+                        Id UNIQUEIDENTIFIER NOT NULL PRIMARY KEY DEFAULT NEWID(),
+                        DrugCode NVARCHAR(50) NOT NULL,
+                        NationalDrugCode NVARCHAR(50) NOT NULL,
+                        RegistrationNumber NVARCHAR(50) NULL,
+                        Name NVARCHAR(200) NOT NULL,
+                        ActiveIngredient NVARCHAR(200) NOT NULL,
+                        Concentration NVARCHAR(100) NOT NULL DEFAULT '',
+                        Unit NVARCHAR(30) NOT NULL DEFAULT N'Viên',
+                        DosageForm NVARCHAR(100) NOT NULL DEFAULT N'Viên nén',
+                        AdministrationRoute NVARCHAR(100) NOT NULL DEFAULT N'Uống',
+                        Category NVARCHAR(100) NOT NULL DEFAULT N'Khác',
+                        StockQuantity INT NOT NULL DEFAULT 0,
+                        MinThreshold INT NOT NULL DEFAULT 100,
+                        UnitPrice DECIMAL(18,2) NOT NULL DEFAULT 0,
+                        Manufacturer NVARCHAR(150) NOT NULL DEFAULT '',
+                        OriginCountry NVARCHAR(100) NOT NULL DEFAULT N'Việt Nam',
+                        LotNumber NVARCHAR(50) NOT NULL DEFAULT '',
+                        ExpiryDate NVARCHAR(20) NOT NULL DEFAULT '',
+                        Packaging NVARCHAR(100) NULL,
+                        PrescriptionRequired BIT NOT NULL DEFAULT 1,
+                        IsBhytCovered BIT NOT NULL DEFAULT 1,
+                        BhytCoveredRate DECIMAL(5,2) NOT NULL DEFAULT 1.00,
+                        StandardDosage NVARCHAR(300) NULL,
+                        IsActive BIT NOT NULL DEFAULT 1,
+                        UpdatedAt DATETIME2 NOT NULL DEFAULT GETUTCDATE()
+                    );
+                    CREATE UNIQUE NONCLUSTERED INDEX IX_DanhMucThuoc_DrugCode ON dbo.DanhMucThuoc(DrugCode);
+                END;
+                IF OBJECT_ID('dbo.DanhMucDichVuYTe', 'U') IS NULL
+                BEGIN
+                    CREATE TABLE dbo.DanhMucDichVuYTe (
+                        Id UNIQUEIDENTIFIER NOT NULL PRIMARY KEY DEFAULT NEWID(),
+                        ServiceCode NVARCHAR(30) NOT NULL,
+                        ServiceName NVARCHAR(200) NOT NULL,
+                        Category NVARCHAR(100) NOT NULL DEFAULT N'Xét nghiệm',
+                        DepartmentName NVARCHAR(150) NOT NULL DEFAULT N'Khoa Khám Bệnh',
+                        UnitPrice DECIMAL(18,2) NOT NULL DEFAULT 0,
+                        BhytPrice DECIMAL(18,2) NOT NULL DEFAULT 0,
+                        IsBhytCovered BIT NOT NULL DEFAULT 1,
+                        Unit NVARCHAR(30) NOT NULL DEFAULT N'Lần',
+                        ExecutionRoom NVARCHAR(150) NULL,
+                        PreparationNotes NVARCHAR(300) NULL,
+                        IsActive BIT NOT NULL DEFAULT 1,
+                        UpdatedAt DATETIME2 NOT NULL DEFAULT GETUTCDATE()
+                    );
+                    CREATE UNIQUE NONCLUSTERED INDEX IX_DanhMucDichVuYTe_ServiceCode ON dbo.DanhMucDichVuYTe(ServiceCode);
+                END;";
+
             await context.Database.ExecuteSqlRawAsync(alterHoSoNhanVien);
             await context.Database.ExecuteSqlRawAsync(alterLuotKhamBenh);
             await context.Database.ExecuteSqlRawAsync(alterChiTietDonThuoc);
             await context.Database.ExecuteSqlRawAsync(ensureVitalSignsAndBilling);
             await context.Database.ExecuteSqlRawAsync(ensureBillingBackfillAndIndexes);
+            await context.Database.ExecuteSqlRawAsync(ensureMasterCatalogTables);
 
-            // Gán dữ liệu mẫu CCHN TT 32/2023 cho nhân sự nếu chưa có
+            // Gán dữ liệu mẫu CCHN TT 32/2023 cho nhân sự nếu chưa có và chuẩn hóa tên BV Bình Dương
             var updateDefaultLicense = @"
                 UPDATE dbo.HoSoNhanVien SET PracticeStatus = 'Active' WHERE PracticeStatus IS NULL;
                 UPDATE dbo.LuotKhamBenh SET IsDigitallySigned = 0 WHERE IsDigitallySigned IS NULL;
                 UPDATE dbo.LuotKhamBenh SET IsEpidemicAlert = 0 WHERE IsEpidemicAlert IS NULL;
                 UPDATE dbo.LuotKhamBenh SET IsPracticeScopeCompliant = 1 WHERE IsPracticeScopeCompliant IS NULL;
                 UPDATE dbo.LuotKhamBenh SET FacilityCode = '74001' WHERE FacilityCode IS NULL;
-                UPDATE dbo.LuotKhamBenh SET FacilityName = N'Bệnh viện Đa khoa Thủ Dầu Một - Hospital AI' WHERE FacilityName IS NULL;
+                UPDATE dbo.LuotKhamBenh SET FacilityName = N'Bệnh viện Đa khoa D-Medical Bình Dương'
+                WHERE FacilityName IS NULL OR FacilityName LIKE N'%Thủ Dầu Một - Hospital AI%' OR FacilityName = N'Bệnh viện Đa khoa D-Medical';
                 UPDATE dbo.LuotKhamBenh SET NationalSyncStatus = 'NotSynced' WHERE NationalSyncStatus IS NULL;
                 UPDATE dbo.ChiTietDonThuoc SET DurationDays = 7 WHERE DurationDays IS NULL;
 
@@ -787,11 +934,24 @@ public static class DataSeeder
                 SET PracticeLicenseNumber = '004568/BD-GPHN',
                     PracticeLicenseDate = '15/04/2018',
                     PracticeLicenseIssuer = N'Sở Y tế Tỉnh Bình Dương',
-                    ScopeOfPractice = N'Khám bệnh, chữa bệnh chuyên khoa Tim mạch (theo TT 32/2023/TT-BYT)',
+                    ScopeOfPractice = N'Khám bệnh, chữa bệnh chuyên khoa Nội Tổng Hợp (theo TT 32/2023/TT-BYT)',
                     NationalPractitionerId = 'BYT-CCHN-74001-001',
                     DegreeLevel = 'BS.CKII',
                     PracticeStatus = 'Active'
-                WHERE PracticeLicenseNumber IS NULL AND HoTen LIKE N'%Duy%';
+                WHERE (PracticeLicenseNumber IS NULL OR ScopeOfPractice LIKE N'%Tim mạch%') AND HoTen LIKE N'%Duy%';
+
+                -- Đồng bộ giá khám chuyên khoa (2.000 - 3.000 đ) trên CSDL đã tồn tại để quét VietQR SePay tiền thật
+                UPDATE dbo.DanhMucDichVuYTe
+                SET UnitPrice = 2000, BhytPrice = 2000, UpdatedAt = GETUTCDATE()
+                WHERE ServiceCode IN ('KB-NOI-01', 'KB-NHI-01', 'KB-MAT-01', 'KB-RHM-01', 'KB-DL-01') AND UnitPrice > 3000;
+
+                UPDATE dbo.DanhMucDichVuYTe
+                SET UnitPrice = 2500, BhytPrice = 2500, UpdatedAt = GETUTCDATE()
+                WHERE ServiceCode IN ('KB-TMH-01', 'KB-TH-01', 'KB-NGOAI-01', 'KB-SAN-01') AND UnitPrice > 3000;
+
+                UPDATE dbo.DanhMucDichVuYTe
+                SET UnitPrice = 3000, BhytPrice = 3000, UpdatedAt = GETUTCDATE()
+                WHERE ServiceCode IN ('KB-TIM-01', 'KB-CC-01') AND UnitPrice > 3000;
             ";
             await context.Database.ExecuteSqlRawAsync(updateDefaultLicense);
         }

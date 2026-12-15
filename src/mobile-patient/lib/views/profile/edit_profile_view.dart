@@ -72,16 +72,26 @@ class _EditProfileViewState extends State<EditProfileView> {
         gioiTinh: _selectedGender,
       );
 
-      await authProvider.updateProfile(updatedUser);
+      try {
+        await authProvider.updateProfile(updatedUser);
 
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Cập nhật hồ sơ thành công!'),
-          backgroundColor: Colors.green,
-        ),
-      );
-      Navigator.pop(context);
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Cập nhật hồ sơ thành công!'),
+            backgroundColor: Colors.green,
+          ),
+        );
+        Navigator.pop(context);
+      } catch (e) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.toString().replaceAll('Exception: ', '')),
+            backgroundColor: const Color(0xFFE11D48),
+          ),
+        );
+      }
     }
 
     setState(() => _isLoading = false);

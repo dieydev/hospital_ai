@@ -320,7 +320,7 @@ class QueueProvider extends ChangeNotifier {
             'identityCardNumber': patient.soCCCD.trim(),
             'healthInsuranceNumber': patient.maTheBHYT,
             'phoneNumber': patient.soDienThoai ?? '',
-            'address': patient.diaChi ?? 'TP.HCM',
+            'address': patient.diaChi ?? 'Bình Dương',
           };
           final newPatient = await _apiService.post('/patients', createData);
           if (newPatient != null && newPatient['id'] != null) {

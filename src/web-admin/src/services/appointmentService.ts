@@ -189,7 +189,10 @@ export const appointmentService = {
     try {
       const response = await api.put(`/appointments/${id}/status`, { status });
       return response.data;
-    } catch {
+    } catch (err: any) {
+      if (err?.response) {
+        throw new Error(err.response?.data?.message || 'Không thể cập nhật trạng thái lịch hẹn.');
+      }
       const item = localAppointments.find((a) => a.id === id);
       if (item) {
         item.status = status;
@@ -259,7 +262,10 @@ export const appointmentService = {
     try {
       const response = await api.put(`/appointments/slots/${id}`, data);
       return response.data;
-    } catch {
+    } catch (err: any) {
+      if (err?.response) {
+        throw new Error(err.response?.data?.message || 'Không thể cập nhật cấu hình khung giờ.');
+      }
       const slot = localSlots.find((s) => s.id === id);
       if (slot) {
         if (data.maxCapacity !== undefined) slot.maxCapacity = data.maxCapacity;
@@ -277,7 +283,10 @@ export const appointmentService = {
     try {
       const response = await api.put(`/appointments/slots/${id}/toggle-lock`);
       return response.data;
-    } catch {
+    } catch (err: any) {
+      if (err?.response) {
+        throw new Error(err.response?.data?.message || 'Không thể thay đổi trạng thái khóa khung giờ.');
+      }
       const slot = localSlots.find((s) => s.id === id);
       if (slot) {
         slot.isLocked = !slot.isLocked;
@@ -292,7 +301,10 @@ export const appointmentService = {
     try {
       const response = await api.post('/appointments/checkin-qr', { qrCodeOrId });
       return response.data;
-    } catch {
+    } catch (err: any) {
+      if (err?.response) {
+        throw new Error(err.response?.data?.message || 'Không thể xác nhận Check-in bằng mã QR.');
+      }
       const input = qrCodeOrId.trim();
       let targetId = input;
       if (input.startsWith('{') && input.endsWith('}')) {
@@ -321,7 +333,10 @@ export const appointmentService = {
     try {
       const response = await api.put(`/appointments/${id}/cancel`, { reason });
       return response.data;
-    } catch {
+    } catch (err: any) {
+      if (err?.response) {
+        throw new Error(err.response?.data?.message || 'Không thể hủy lịch hẹn.');
+      }
       const item = localAppointments.find((a) => a.id === id);
       if (item) {
         item.status = 'Cancelled';
@@ -345,7 +360,10 @@ export const appointmentService = {
         reason,
       });
       return response.data;
-    } catch {
+    } catch (err: any) {
+      if (err?.response) {
+        throw new Error(err.response?.data?.message || 'Không thể đổi lịch hẹn.');
+      }
       const item = localAppointments.find((a) => a.id === id);
       if (item) {
         const oldDate = item.appointmentDate;
@@ -382,5 +400,45 @@ export const appointmentService = {
           (a.appointmentType === 'FollowUp' || a.symptomsReason.toLowerCase().includes('tái khám'))
       );
     }
+  },
+
+  async verifyFollowUp(code: string): Promise<{
+    found: boolean;
+    eligible: boolean;
+    requiresConfirmation?: boolean;
+    message: string;
+    patient?: {
+      id: string;
+      maBenhNhan: string;
+      hoTen: string;
+      gioiTinh: string;
+      tuoi: number;
+      soCCCD: string;
+      maTheBHYT?: string;
+      soDienThoai?: string;
+      diaChi?: string;
+    };
+    previousExam?: {
+      examinationId: string;
+      examinationCode: string;
+      date: string;
+      departmentId?: string;
+      departmentName: string;
+      doctorName: string;
+      icd10Code: string;
+      icd10Name: string;
+      subjective: string;
+      assessment: string;
+      plan: string;
+      followUpAppointment?: string;
+      followUpAppointmentCode?: string;
+      vitals?: string;
+      medicines?: Array<{ name: string; quantity: number; unit: string; dosage: string }>;
+    };
+  }> {
+    const response = await api.get('/appointments/verify-followup', {
+      params: { code: code.trim() },
+    });
+    return response.data;
   },
 };

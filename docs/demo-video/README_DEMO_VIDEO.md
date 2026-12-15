@@ -1,18 +1,23 @@
-# Hướng Dẫn & Mục Lục Video Demo Hệ Thống Hospital AI
+# Video Demo Tập Trung (~5 Phút) Có Thuyết Minh Tiếng Việt — Hospital AI
 
-- **Video tổng hợp đầy đủ (MP4 Full HD 1440x810):** Hospital_AI_Full_Demo.mp4 (**04:54** — 24.33 MB)
-- **Các clip tách riêng từng phân hệ/vai trò:** thư mục clips/ (9 file .mp4 rời theo từng vai trò/bước).
+- **File video chính (`1440x810`, thuyết minh giọng nam tiếng Việt):** `Hospital_AI_Full_Demo.mp4` (**05:09** — 7.46 MB)
+- **File phụ đề tiếng Việt kèm theo:** `Hospital_AI_Full_Demo.srt`
+- **Nội dung trọng tâm:** Đặt lịch khám mới → Check-in QR tại Kiosk → Đặt lịch tái khám → Sàng lọc đo sinh hiệu → Khám bệnh SOAP / ICD-10 / CLS / Kê đơn → Hồ sơ Bệnh án Điện tử (EMR) → Trợ lý AI hỗ trợ đội ngũ y tế (Hỏi đáp lâm sàng, AI Vision, Ma trận tương tác thuốc).
 
-## Mục lục phân cảnh (Timestamps)
+## Mốc thời gian trong video
 
-| STT | Thời gian | Thời lượng | Nội dung & Vai trò Demo | Tài khoản | File clip rời |
-| :---: | :---: | :---: | :--- | :--- | :--- |
-| 01 | 00:03 - 00:44 | 40.8s | **Bệnh Nhân Đặt Lịch Khám Trực Tuyến** | patient01 | clips/01_CongYTe_DatLich_BenhNhan.mp4 |
-| 02 | 00:44 - 01:13 | 29.6s | **Quét QR Check-in & Walk-in Cấp Số Thứ Tự Tự Động** | Smart Kiosk (/kiosk) | clips/02_Tram_Kiosk_TuPhucVu.mp4 |
-| 03 | 01:13 - 01:35 | 21.2s | **Tiếp Nhận Bệnh Nhân & Quản Lý Hàng Chờ** | receptionist | clips/03_Quay_TiepNhan_LichHen.mp4 |
-| 04 | 01:35 - 02:04 | 29.3s | **Đo Sinh Hiệu Tiền Lâm Sàng & Phân Khoa** | triage01 | clips/04_Ban_SangLoc_SinhHieu.mp4 |
-| 05 | 02:04 - 02:29 | 25.1s | **Phân Quyền Chặt Chẽ Theo Vai Trò Điều Dưỡng** | nurse01 | clips/05_DieuDuong_PhanQuyen_RBAC.mp4 |
-| 06 | 02:29 - 03:18 | 48.7s | **Khám Bệnh SOAP, Trợ Lý AI CDSS & Ký Số SmartCA** | dr.duy | clips/06_BacSi_KhamSOAP_AI_KySoSmartCA.mp4 |
-| 07 | 03:18 - 03:49 | 30.9s | **Thanh Toán Viện Phí, Đối Soát VietQR SePay & BHYT 79a** | cashier01 | clips/07_ThuNgan_VietQR_SePay_BHYT.mp4 |
-| 08 | 03:49 - 04:16 | 27.1s | **Cấp Phát Đơn Thuốc & Quản Lý Tồn Kho** | pharmacy01 | clips/08_NhaThuoc_CapPhatThuoc.mp4 |
-| 09 | 04:16 - 04:52 | 36.1s | **Quản Lý Hệ Thống, Audit Log AI MongoDB & Báo Cáo BI** | admin | clips/09_QuanTri_Admin_AuditAI_BaoCao.mp4 |
+| Thời gian | Nội dung demo |
+| :---: | :--- |
+| 00:00 | Trang chủ Cổng thông tin Bệnh nhân (D-Medical Bình Dương) |
+| 00:29 | Đăng nhập tài khoản người bệnh (`patient01`) |
+| 00:48 | Đặt lịch khám mới & cấp mã QR lịch hẹn |
+| 01:14 | Trạm Kiosk tự phục vụ: Check-in QR & bảng hàng chờ |
+| 01:37 | Đặt lịch tái khám theo hồ sơ cũ |
+| 02:00 | Bàn Sàng lọc Y tế: Đo sinh hiệu & BMI (`triage01`) |
+| 02:28 | Phòng khám Bác sĩ: Gọi số & mở phiếu khám (`dr.duy`) |
+| 02:48 | Khám bệnh chuẩn SOAP & AI gợi ý mã ICD-10 |
+| 03:11 | Chỉ định CLS (29 dịch vụ) & Kê đơn thuốc (45 thuốc SQL) |
+| 03:35 | Hồ sơ Bệnh án Điện tử (EMR) & mẫu in chuẩn Bộ Y tế |
+| 04:01 | Trợ lý AI – Tab 1: Hỏi đáp lâm sàng & phác đồ |
+| 04:26 | Trợ lý AI – Tab 2: Chẩn đoán hình ảnh AI Vision |
+| 04:43 | Trợ lý AI – Tab 3: Ma trận tương tác thuốc đa đơn |

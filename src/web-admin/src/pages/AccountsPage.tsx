@@ -40,6 +40,7 @@ import {
 import { accountService, UserAccountItem, CreateAccountPayload } from '../services/accountService';
 import { showSuccessAlert, showErrorAlert, showConfirmAlert } from '../utils/sweetAlert';
 import { useThemeStore } from '../store/useThemeStore';
+import { useAuthStore } from '../store/useAuthStore';
 import dayjs from 'dayjs';
 
 const { Title, Text } = Typography;
@@ -65,6 +66,8 @@ const PATIENT_AVATARS = [
 
 export const AccountsPage: React.FC = () => {
   const { isDarkMode } = useThemeStore();
+  const currentAuthUser = useAuthStore((s) => s.user);
+  const updateAuthUser = useAuthStore((s) => s.updateUser);
   const [loading, setLoading] = useState(false);
   const [accounts, setAccounts] = useState<UserAccountItem[]>([]);
   const [searchKeyword, setSearchKeyword] = useState('');
@@ -87,7 +90,21 @@ export const AccountsPage: React.FC = () => {
   const [avatarPreview, setAvatarPreview] = useState<string>('');
   const [avatarSaving, setAvatarSaving] = useState(false);
 
+  const isOwnAccount = (record?: UserAccountItem | null) =>
+    Boolean(
+      record &&
+        currentAuthUser &&
+        (record.id === currentAuthUser.id || record.username === currentAuthUser.tenDangNhap)
+    );
+
   const handleOpenAvatarModal = (record: UserAccountItem) => {
+    if (!isOwnAccount(record)) {
+      showErrorAlert(
+        'Phân quyền Ảnh đại diện',
+        `Mỗi người dùng tự cập nhật ảnh đại diện trong trang Hồ sơ Cá nhân (/profile). Quản trị viên không ghi đè ảnh của tài khoản "${record.fullName}".`
+      );
+      return;
+    }
     setSelectedUserForAvatar(record);
     setAvatarPreview(record.avatarUrl || '');
     setIsAvatarModalOpen(true);
@@ -111,11 +128,23 @@ export const AccountsPage: React.FC = () => {
   };
 
   const handleSaveAvatar = async () => {
-    if (!selectedUserForAvatar) return;
+    if (!selectedUserForAvatar || !isOwnAccount(selectedUserForAvatar)) return;
+    const targetUrl = avatarPreview.trim();
+    if (!targetUrl) {
+      showErrorAlert('Thiếu ảnh đại diện', 'Vui lòng chọn ảnh mẫu hoặc nhập đường dẫn ảnh.');
+      return;
+    }
+    if (targetUrl.length > 2000) {
+      showErrorAlert(
+        'Đường dẫn ảnh quá dài',
+        'Máy chủ giới hạn URL ảnh tối đa 2000 ký tự. Vui lòng chọn ảnh mẫu hoặc dán URL ảnh trực tuyến thay vì tải ảnh base64 dung lượng lớn.'
+      );
+      return;
+    }
     setAvatarSaving(true);
     try {
-      const targetUrl = avatarPreview.trim();
       await accountService.updateAccount(selectedUserForAvatar.id, { avatarUrl: targetUrl });
+      updateAuthUser({ avatarUrl: targetUrl });
       showSuccessAlert(
         'Cập nhật thành công!',
         `Đã đổi ảnh đại diện cho tài khoản "${selectedUserForAvatar.fullName}".`
@@ -123,8 +152,8 @@ export const AccountsPage: React.FC = () => {
       setIsAvatarModalOpen(false);
       setSelectedUserForAvatar(null);
       loadData();
-    } catch {
-      showErrorAlert('Thất bại', 'Không thể cập nhật ảnh đại diện.');
+    } catch (err: any) {
+      showErrorAlert('Thất bại', err?.response?.data?.message || err?.message || 'Không thể cập nhật ảnh đại diện.');
     } finally {
       setAvatarSaving(false);
     }
@@ -203,8 +232,8 @@ export const AccountsPage: React.FC = () => {
       setIsResetPassModalOpen(false);
       resetPassForm.resetFields();
       setSelectedUser(null);
-    } catch {
-      showErrorAlert('Lỗi', 'Không thể đặt lại mật khẩu.');
+    } catch (err: any) {
+      showErrorAlert('Lỗi', err?.message || 'Không thể đặt lại mật khẩu.');
     }
   };
 
@@ -324,10 +353,10 @@ export const AccountsPage: React.FC = () => {
 
         return (
           <Space size={12}>
-            <Tooltip title="Nhấp để đổi ảnh đại diện">
+            <Tooltip title={isOwnAccount(record) ? 'Nhấp để đổi ảnh đại diện của bạn' : 'Người dùng tự cập nhật ảnh tại /profile'}>
               <div
-                style={{ position: 'relative', cursor: 'pointer' }}
-                onClick={() => handleOpenAvatarModal(record)}
+                style={{ position: 'relative', cursor: isOwnAccount(record) ? 'pointer' : 'default' }}
+                onClick={() => isOwnAccount(record) && handleOpenAvatarModal(record)}
               >
                 <Avatar
                   size={44}
@@ -434,10 +463,11 @@ export const AccountsPage: React.FC = () => {
       align: 'center' as const,
       render: (_: any, record: UserAccountItem) => (
         <Space size={6}>
-          <Tooltip title="Cập nhật ảnh đại diện">
+          <Tooltip title={isOwnAccount(record) ? 'Đổi ảnh đại diện của bạn' : 'Chỉ tài khoản tự đổi ảnh trong /profile'}>
             <Button
               size="small"
               icon={<CameraOutlined />}
+              disabled={!isOwnAccount(record)}
               onClick={() => handleOpenAvatarModal(record)}
             />
           </Tooltip>
@@ -714,7 +744,12 @@ export const AccountsPage: React.FC = () => {
               <Form.Item
                 name="password"
                 label="Mật khẩu khởi tạo"
-                rules={[{ min: 6, message: 'Tối thiểu 6 ký tự' }]}
+                rules={[
+                  {
+                    pattern: /^(?=.*[A-Z])(?=.*[^A-Za-z0-9]).{6,}$/,
+                    message: 'Tối thiểu 6 ký tự, gồm 1 chữ in hoa và 1 ký tự đặc biệt',
+                  },
+                ]}
               >
                 <Input.Password placeholder="Mặc định: DMedical@2026" />
               </Form.Item>
@@ -849,7 +884,10 @@ export const AccountsPage: React.FC = () => {
             label="Mật khẩu mới"
             rules={[
               { required: true, message: 'Vui lòng nhập mật khẩu mới' },
-              { min: 6, message: 'Tối thiểu 6 ký tự' },
+              {
+                pattern: /^(?=.*[A-Z])(?=.*[^A-Za-z0-9]).{6,}$/,
+                message: 'Tối thiểu 6 ký tự, gồm 1 chữ in hoa và 1 ký tự đặc biệt',
+              },
             ]}
           >
             <Input.Password placeholder="Nhập mật khẩu mới..." />

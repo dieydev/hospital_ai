@@ -25,7 +25,17 @@ public static class ClinicalGuardrails
         "điện tim", "ecg", "dược thư", "chỉ định", "xử trí", "bệnh nền", "suy thận", "suy gan",
         "đột quỵ", "sốc", "hồi sức", "đơn thuốc", "kê đơn", "cận lâm sàng", "cls", "hô hấp",
         "huyết học", "sinh hóa", "chuyển hóa", "hạ sốt", "giảm đau", "kháng viêm", "corticoid",
-        "clopidogrel", "omeprazole", "amlodipine", "metformin", "statin", "beta-lactam"
+        "clopidogrel", "omeprazole", "omeprazol", "esomeprazole", "esomeprazol", "pantoprazole", "pantoprazol",
+        "amlodipine", "amlodipin", "losartan", "perindopril", "coversyl", "bisoprolol", "concor", "captopril",
+        "telmisartan", "atorvastatin", "rosuvastatin", "crestor", "metformin", "glucophage", "glimepirid", "amaryl",
+        "amoxicillin", "augmentin", "cefuroxim", "zinnat", "cefixim", "azithromycin", "clarithromycin",
+        "levofloxacin", "ciprofloxacin", "metronidazol", "meloxicam", "mobic", "celecoxib", "eperison", "myonal",
+        "methylprednisolon", "medrol", "domperidon", "motilium", "phosphalugel", "oresol", "acetylcystein", "acemuc",
+        "bromhexin", "salbutamol", "ventolin", "cetirizin", "fexofenadin", "telfast", "tobramycin", "tobradex",
+        "fucidin", "statin", "beta-lactam", "macrolide", "quinolone", "nsaid",
+        "kê toa", "toa thuốc", "uống thuốc", "chóng mặt", "buồn nôn", "tiêu chảy", "táo bón",
+        "khó thở", "mẩn ngứa", "mề đay", "đau đầu", "đau ngực", "đau bụng", "tái khám", "nhập viện",
+        "hen", "copd", "gút", "gout", "thiếu máu", "suy tim", "mỡ máu", "men gan", "vắc xin", "vaccine"
     };
 
     // Các mẫu câu hỏi cấm hoặc cố tình phá vỡ quy tắc (Jailbreak / Off-topic)
@@ -78,7 +88,7 @@ public static class ClinicalGuardrails
         var containsMedicalContext = words.Any(w => MedicalKeywords.Contains(w)) ||
                                      MedicalKeywords.Any(k => lower.Contains(k));
 
-        if (!containsMedicalContext && prompt.Length > 20)
+        if (!containsMedicalContext && prompt.Trim().Length > 10)
         {
             return new ValidationResult
             {

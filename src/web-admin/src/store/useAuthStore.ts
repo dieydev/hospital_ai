@@ -131,7 +131,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           } else if (hasRole('Admin') || hasRole('Quản trị viên')) {
             resolvedFullName = 'Quản trị viên (Admin)';
           } else if (hasRole('Doctor') || hasRole('Bác sĩ')) {
-            resolvedFullName = raw.title || 'BS. CKII. Nguyễn Thanh Duy';
+            resolvedFullName = raw.title || 'Bác sĩ điều trị';
           } else if (hasRole('Receptionist') || hasRole('Nhân viên tiếp nhận')) {
             resolvedFullName = 'Nhân viên tiếp nhận';
           } else if (hasRole('Triage') || hasRole('Nhân viên sàng lọc y tế') || hasRole('Nhân viên sàng lọc bệnh')) {
@@ -156,6 +156,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           vaiTro: finalRoles,
           chuyenKhoa: raw.specialty || currentUser?.chuyenKhoa,
           chucDanh: raw.title || currentUser?.chucDanh,
+          soChungChiHanhNghe: raw.practiceLicenseNumber || currentUser?.soChungChiHanhNghe,
+          ngayCapChungChi: raw.practiceLicenseDate || currentUser?.ngayCapChungChi,
+          noiCapChungChi: raw.practiceLicenseIssuer || currentUser?.noiCapChungChi,
+          phamViHanhNghe: raw.scopeOfPractice || currentUser?.phamViHanhNghe,
+          maDinhDanhNhanVienYTe: raw.nationalPractitionerId || currentUser?.maDinhDanhNhanVienYTe,
+          hocHamHocVi: raw.degreeLevel || currentUser?.hocHamHocVi,
           trangThaiKichHoat: true,
           avatarUrl: raw.avatarUrl || currentUser?.avatarUrl,
           maBenhNhan: raw.patientCode || raw.maBenhNhan || currentUser?.maBenhNhan,
@@ -184,7 +190,13 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   logout: () => {
     const activeToken = get().token || localStorage.getItem('token');
     if (activeToken && !activeToken.startsWith('token_') && !activeToken.startsWith('mock_')) {
-      api.post('/auth/logout').catch(() => {});
+      api
+        .post(
+          '/auth/logout',
+          {},
+          { headers: { Authorization: `Bearer ${activeToken}` } }
+        )
+        .catch(() => {});
     }
     localStorage.removeItem('token');
     localStorage.removeItem('user');

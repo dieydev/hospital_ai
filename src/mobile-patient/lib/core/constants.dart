@@ -1,8 +1,13 @@
 import 'dart:io' show Platform;
 
 class AppConstants {
-  static const String appName = 'D-Medical';
-  static const String hospitalFullName = 'Bệnh viện Đa khoa D-Medical';
+  static const String appName = 'D-Medical Bình Dương';
+  static const String hospitalFullName = 'Bệnh viện Đa khoa D-Medical Bình Dương';
+  static const String hospitalAddress = 'Số 01 Đường Lê Lợi, Phường Phú Cường, TP. Thủ Dầu Một, Tỉnh Bình Dương';
+  static const String emergencyHotline = '1900 8888';
+  static const String cskhHotline = '1900 6868';
+  static const String deskPhone = '(0274) 3822 999';
+  static const String supportEmail = 'cskh@dmedical.site';
   static const String slogan = 'Healthcare Connected';
 
   // Có thể truyền domain lúc build bằng:

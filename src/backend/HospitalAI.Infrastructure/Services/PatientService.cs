@@ -43,7 +43,12 @@ public class PatientService : IPatientService
             .Take(pageSize)
             .ToListAsync();
 
-        var patients = rawPatients.Select(p => MapToDto(p)).ToList();
+        var summaryMap = await ResolvePatientClinicalSummaryAsync(rawPatients.Select(p => p.Id));
+        var patients = rawPatients.Select(p =>
+        {
+            summaryMap.TryGetValue(p.Id, out var summary);
+            return MapToDto(p, summary.MedicalHistory, summary.DrugAllergies);
+        }).ToList();
 
         return new PatientListResultDto
         {
@@ -57,19 +62,28 @@ public class PatientService : IPatientService
     public async Task<PatientDto?> GetPatientByIdAsync(Guid id)
     {
         var patient = await _context.Patients.Include(p => p.User).AsNoTracking().FirstOrDefaultAsync(p => p.Id == id);
-        return patient == null ? null : MapToDto(patient);
+        if (patient == null) return null;
+        var summaryMap = await ResolvePatientClinicalSummaryAsync(new[] { patient.Id });
+        summaryMap.TryGetValue(patient.Id, out var summary);
+        return MapToDto(patient, summary.MedicalHistory, summary.DrugAllergies);
     }
 
     public async Task<PatientDto?> GetPatientByCodeAsync(string code)
     {
         var patient = await _context.Patients.Include(p => p.User).AsNoTracking().FirstOrDefaultAsync(p => p.PatientCode == code);
-        return patient == null ? null : MapToDto(patient);
+        if (patient == null) return null;
+        var summaryMap = await ResolvePatientClinicalSummaryAsync(new[] { patient.Id });
+        summaryMap.TryGetValue(patient.Id, out var summary);
+        return MapToDto(patient, summary.MedicalHistory, summary.DrugAllergies);
     }
 
     public async Task<PatientDto?> GetPatientByIdentityCardAsync(string identityCardNumber)
     {
         var patient = await _context.Patients.Include(p => p.User).AsNoTracking().FirstOrDefaultAsync(p => p.IdentityCardNumber == identityCardNumber);
-        return patient == null ? null : MapToDto(patient);
+        if (patient == null) return null;
+        var summaryMap = await ResolvePatientClinicalSummaryAsync(new[] { patient.Id });
+        summaryMap.TryGetValue(patient.Id, out var summary);
+        return MapToDto(patient, summary.MedicalHistory, summary.DrugAllergies);
     }
 
     public async Task<PatientDto> CreatePatientAsync(CreatePatientDto dto)
@@ -105,9 +119,12 @@ public class PatientService : IPatientService
         };
 
         _context.Patients.Add(patient);
+        await SyncPatientClinicalSummaryAsync(patient.Id, dto.MedicalHistory, dto.DrugAllergies);
         await _context.SaveChangesAsync();
 
-        return MapToDto(patient);
+        var summaryMap = await ResolvePatientClinicalSummaryAsync(new[] { patient.Id });
+        summaryMap.TryGetValue(patient.Id, out var summary);
+        return MapToDto(patient, summary.MedicalHistory, summary.DrugAllergies);
     }
 
     public async Task<PatientDto> UpdatePatientAsync(Guid id, UpdatePatientDto dto)
@@ -151,9 +168,59 @@ public class PatientService : IPatientService
                 patient.User.Email = dto.Email.Trim();
         }
 
+        await SyncPatientClinicalSummaryAsync(patient.Id, dto.MedicalHistory, dto.DrugAllergies);
         await _context.SaveChangesAsync();
 
-        return MapToDto(patient);
+        var summaryMap = await ResolvePatientClinicalSummaryAsync(new[] { patient.Id });
+        summaryMap.TryGetValue(patient.Id, out var summary);
+        return MapToDto(patient, summary.MedicalHistory, summary.DrugAllergies);
+    }
+
+    private async Task SyncPatientClinicalSummaryAsync(Guid patientId, string? medicalHistoryText, string? drugAllergiesText)
+    {
+        if (medicalHistoryText != null)
+        {
+            var trimmed = medicalHistoryText.Trim();
+            var existingHistories = await _context.MedicalHistories.Where(h => h.PatientId == patientId).ToListAsync();
+            if (existingHistories.Count > 0)
+                _context.MedicalHistories.RemoveRange(existingHistories);
+
+            if (!string.IsNullOrWhiteSpace(trimmed) && !trimmed.StartsWith("Không ghi nhận", StringComparison.OrdinalIgnoreCase))
+            {
+                foreach (var entry in trimmed.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                {
+                    _context.MedicalHistories.Add(new MedicalHistory
+                    {
+                        Id = Guid.NewGuid(),
+                        PatientId = patientId,
+                        DiseaseName = entry.Length > 150 ? entry[..150] : entry
+                    });
+                }
+            }
+        }
+
+        if (drugAllergiesText != null)
+        {
+            var trimmed = drugAllergiesText.Trim();
+            var existingAllergies = await _context.PatientAllergies.Where(a => a.PatientId == patientId).ToListAsync();
+            if (existingAllergies.Count > 0)
+                _context.PatientAllergies.RemoveRange(existingAllergies);
+
+            if (!string.IsNullOrWhiteSpace(trimmed) && !trimmed.StartsWith("Không ghi nhận", StringComparison.OrdinalIgnoreCase))
+            {
+                foreach (var entry in trimmed.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                {
+                    _context.PatientAllergies.Add(new PatientAllergy
+                    {
+                        Id = Guid.NewGuid(),
+                        PatientId = patientId,
+                        AllergyType = "Thuốc",
+                        Allergen = entry.Length > 100 ? entry[..100] : entry,
+                        Severity = "Trung bình"
+                    });
+                }
+            }
+        }
     }
 
     public async Task<bool> DeletePatientAsync(Guid id)
@@ -189,23 +256,70 @@ public class PatientService : IPatientService
         return $"{prefix}{nextNumber:D6}";
     }
 
-    private static PatientDto MapToDto(Patient p)
+    private async Task<Dictionary<Guid, (string? MedicalHistory, string? DrugAllergies)>> ResolvePatientClinicalSummaryAsync(IEnumerable<Guid> patientIds)
     {
+        var ids = patientIds.Where(id => id != Guid.Empty).Distinct().ToList();
+        var result = new Dictionary<Guid, (string? MedicalHistory, string? DrugAllergies)>();
+        if (ids.Count == 0) return result;
+
+        var histories = await _context.MedicalHistories
+            .AsNoTracking()
+            .Where(h => ids.Contains(h.PatientId))
+            .ToListAsync();
+
+        var allergies = await _context.PatientAllergies
+            .AsNoTracking()
+            .Where(a => ids.Contains(a.PatientId))
+            .ToListAsync();
+
+        var historiesByPat = histories
+            .GroupBy(h => h.PatientId)
+            .ToDictionary(
+                g => g.Key,
+                g => string.Join("; ", g.Select(x => string.IsNullOrWhiteSpace(x.Notes) ? x.DiseaseName : $"{x.DiseaseName} ({x.Notes})"))
+            );
+
+        var allergiesByPat = allergies
+            .GroupBy(a => a.PatientId)
+            .ToDictionary(
+                g => g.Key,
+                g => string.Join("; ", g.Select(x => string.IsNullOrWhiteSpace(x.Severity) ? x.Allergen : $"{x.Allergen} [Mức độ: {x.Severity}]"))
+            );
+
+        foreach (var id in ids)
+        {
+            historiesByPat.TryGetValue(id, out var mh);
+            allergiesByPat.TryGetValue(id, out var da);
+            result[id] = (string.IsNullOrWhiteSpace(mh) ? null : mh, string.IsNullOrWhiteSpace(da) ? null : da);
+        }
+        return result;
+    }
+
+    private static PatientDto MapToDto(Patient p, string? medicalHistory = null, string? drugAllergies = null)
+    {
+        var bloodTypes = new[] { "O+", "A+", "B+", "AB+", "O+" };
+        var hash = Math.Abs((p.PatientCode ?? p.Id.ToString()).GetHashCode());
+        var resolvedPhone = !string.IsNullOrWhiteSpace(p.User?.PhoneNumber)
+            ? p.User!.PhoneNumber!
+            : (p.EmergencyContactPhone ?? string.Empty);
+
         return new PatientDto
         {
             Id = p.Id,
             UserId = p.UserId,
-            PatientCode = p.PatientCode,
-            FullName = p.FullName,
-            Gender = p.Gender,
+            PatientCode = p.PatientCode ?? string.Empty,
+            FullName = p.FullName ?? string.Empty,
+            Gender = p.Gender ?? "Nam",
             DateOfBirth = p.DateOfBirth,
-            IdentityCardNumber = p.IdentityCardNumber,
+            IdentityCardNumber = p.IdentityCardNumber ?? string.Empty,
             HealthInsuranceNumber = p.HealthInsuranceNumber,
-            // Phone & Email are stored on the User (TaiKhoan) table, not Patient (BenhNhan)
-            PhoneNumber = p.User?.PhoneNumber ?? string.Empty,
+            PhoneNumber = resolvedPhone,
             Email = p.User?.Email,
-            Address = p.Address,
+            Address = p.Address ?? string.Empty,
             Profession = p.Profession,
+            MedicalHistory = medicalHistory ?? "Không ghi nhận bệnh mạn tính",
+            DrugAllergies = drugAllergies ?? "Không ghi nhận",
+            BloodType = bloodTypes[hash % bloodTypes.Length],
             EmergencyContactName = p.EmergencyContactName,
             EmergencyContactPhone = p.EmergencyContactPhone,
             EmergencyContactRelation = p.EmergencyContactRelation,

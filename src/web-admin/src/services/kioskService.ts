@@ -335,7 +335,7 @@ export const kioskService = {
               billingId: foundTicket.unpaidBillingId || foundTicket.id,
               billingCode: `HAI${String(foundTicket.sequenceNumber).padStart(8, '0')}`,
               billingType: 'Registration',
-              amount: foundTicket.unpaidAmount || 150000,
+              amount: foundTicket.unpaidAmount || 2000,
               status: 'Unpaid',
               patientName: foundTicket.patientName,
               patientCode: foundTicket.patientCode,

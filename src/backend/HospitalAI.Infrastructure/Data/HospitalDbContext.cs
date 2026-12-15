@@ -37,6 +37,8 @@ public class HospitalDbContext : DbContext
     public DbSet<Billing> Billings => Set<Billing>();
     public DbSet<BillingItem> BillingItems => Set<BillingItem>();
     public DbSet<SepayWebhookTransaction> SepayWebhookTransactions => Set<SepayWebhookTransaction>();
+    public DbSet<DrugCatalogItem> DrugCatalogs => Set<DrugCatalogItem>();
+    public DbSet<MedicalServiceCatalogItem> MedicalServiceCatalogs => Set<MedicalServiceCatalogItem>();
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -465,6 +467,47 @@ public class HospitalDbContext : DbContext
             entity.HasOne(e => e.Billing)
                   .WithMany()
                   .HasForeignKey(e => e.BillingId);
+        });
+
+        modelBuilder.Entity<DrugCatalogItem>(entity =>
+        {
+            entity.ToTable("DanhMucThuoc", "dbo");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.DrugCode).HasMaxLength(50).IsRequired();
+            entity.Property(e => e.NationalDrugCode).HasMaxLength(50).IsRequired();
+            entity.Property(e => e.RegistrationNumber).HasMaxLength(50);
+            entity.Property(e => e.Name).HasMaxLength(200).IsRequired();
+            entity.Property(e => e.ActiveIngredient).HasMaxLength(200).IsRequired();
+            entity.Property(e => e.Concentration).HasMaxLength(100);
+            entity.Property(e => e.Unit).HasMaxLength(30).IsRequired();
+            entity.Property(e => e.DosageForm).HasMaxLength(100);
+            entity.Property(e => e.AdministrationRoute).HasMaxLength(100);
+            entity.Property(e => e.Category).HasMaxLength(100);
+            entity.Property(e => e.UnitPrice).HasColumnType("decimal(18,2)");
+            entity.Property(e => e.Manufacturer).HasMaxLength(150);
+            entity.Property(e => e.OriginCountry).HasMaxLength(100);
+            entity.Property(e => e.LotNumber).HasMaxLength(50);
+            entity.Property(e => e.ExpiryDate).HasMaxLength(20);
+            entity.Property(e => e.Packaging).HasMaxLength(100);
+            entity.Property(e => e.BhytCoveredRate).HasColumnType("decimal(5,2)");
+            entity.Property(e => e.StandardDosage).HasMaxLength(300);
+            entity.HasIndex(e => e.DrugCode).IsUnique();
+        });
+
+        modelBuilder.Entity<MedicalServiceCatalogItem>(entity =>
+        {
+            entity.ToTable("DanhMucDichVuYTe", "dbo");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.ServiceCode).HasMaxLength(30).IsRequired();
+            entity.Property(e => e.ServiceName).HasMaxLength(200).IsRequired();
+            entity.Property(e => e.Category).HasMaxLength(100);
+            entity.Property(e => e.DepartmentName).HasMaxLength(150);
+            entity.Property(e => e.UnitPrice).HasColumnType("decimal(18,2)");
+            entity.Property(e => e.BhytPrice).HasColumnType("decimal(18,2)");
+            entity.Property(e => e.Unit).HasMaxLength(30);
+            entity.Property(e => e.ExecutionRoom).HasMaxLength(150);
+            entity.Property(e => e.PreparationNotes).HasMaxLength(300);
+            entity.HasIndex(e => e.ServiceCode).IsUnique();
         });
 
         foreach (var relationship in modelBuilder.Model.GetEntityTypes().SelectMany(e => e.GetForeignKeys()))

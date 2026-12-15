@@ -63,6 +63,33 @@ public class ExaminationDto
     public string? SignatureCertificateSerial { get; set; }
     public string? SignatureHash { get; set; }
 
+    // Chẩn đoán ICD-10 mở rộng (TT 06/2026/TT-BYT)
+    public string? ICD10ChapterCode { get; set; }
+    public string? ICD10ChapterName { get; set; }
+    public string? DiseaseStage { get; set; }
+    public string? DiagnosisType { get; set; }
+    public bool IsEpidemicAlert { get; set; }
+
+    // Liên thông Đơn thuốc điện tử quốc gia (TT 26/2025/TT-BYT)
+    public string? NationalPrescriptionCode { get; set; }
+    public string? FacilityCode { get; set; }
+    public string? FacilityName { get; set; }
+    public string? NationalSyncStatus { get; set; }
+    public string? NationalTransactionId { get; set; }
+    public DateTime? NationalSyncTimestamp { get; set; }
+    public string? NationalLookupQR { get; set; }
+
+    // Chứng chỉ & Phạm vi hành nghề Bác sĩ (TT 32/2023/TT-BYT)
+    public string? DoctorScopeOfPractice { get; set; }
+    public string? DoctorDegreeLevel { get; set; }
+    public string? DoctorIssuer { get; set; }
+    public bool IsPracticeScopeCompliant { get; set; } = true;
+
+    // Trạng thái cấp phát đơn thuốc tại Nhà thuốc
+    public string? PrescriptionDispenseStatus { get; set; }
+    public DateTime? PrescriptionDispensedAt { get; set; }
+    public string? PrescriptionDispensedBy { get; set; }
+
     public List<PrescriptionDetailDto> PrescriptionDetails { get; set; } = new();
     public List<ServiceOrderDetailDto> ServiceOrderDetails { get; set; } = new();
 }
@@ -130,6 +157,33 @@ public class CreateExaminationDto
     public string? SignatureCertificateSerial { get; set; }
     public string? SignatureHash { get; set; }
 
+    // Chẩn đoán ICD-10 mở rộng (TT 06/2026/TT-BYT)
+    public string? ICD10ChapterCode { get; set; }
+    public string? ICD10ChapterName { get; set; }
+    public string? DiseaseStage { get; set; }
+    public string? DiagnosisType { get; set; }
+    public bool IsEpidemicAlert { get; set; }
+
+    // Liên thông Đơn thuốc điện tử quốc gia (TT 26/2025/TT-BYT)
+    public string? NationalPrescriptionCode { get; set; }
+    public string? FacilityCode { get; set; }
+    public string? FacilityName { get; set; }
+    public string? NationalSyncStatus { get; set; }
+    public string? NationalTransactionId { get; set; }
+    public DateTime? NationalSyncTimestamp { get; set; }
+    public string? NationalLookupQR { get; set; }
+
+    // Chứng chỉ & Phạm vi hành nghề Bác sĩ (TT 32/2023/TT-BYT)
+    public string? DoctorScopeOfPractice { get; set; }
+    public string? DoctorDegreeLevel { get; set; }
+    public string? DoctorIssuer { get; set; }
+    public bool IsPracticeScopeCompliant { get; set; } = true;
+
+    // Trạng thái cấp phát đơn thuốc tại Nhà thuốc
+    public string? PrescriptionDispenseStatus { get; set; }
+    public DateTime? PrescriptionDispensedAt { get; set; }
+    public string? PrescriptionDispensedBy { get; set; }
+
     public List<PrescriptionDetailDto> PrescriptionDetails { get; set; } = new();
     public List<ServiceOrderDetailDto> ServiceOrderDetails { get; set; } = new();
 }
@@ -142,6 +196,17 @@ public class PrescriptionDetailDto
     public int Quantity { get; set; }
     public string DosageInstruction { get; set; } = string.Empty;
     public decimal UnitPrice { get; set; }
+    public string? NationalDrugCode { get; set; }
+    public string? BrandName { get; set; }
+    public string? ActiveIngredient { get; set; }
+    public string? Concentration { get; set; }
+    public string? DosageForm { get; set; }
+    public string? AdministrationRoute { get; set; }
+    public int? DurationDays { get; set; }
+    public string? MorningDose { get; set; }
+    public string? NoonDose { get; set; }
+    public string? AfternoonDose { get; set; }
+    public string? EveningDose { get; set; }
 }
 
 public class ServiceOrderDetailDto
@@ -219,4 +284,19 @@ public class RecordVitalSignsDto
     public decimal? Height { get; set; }
     public int? SpO2 { get; set; }
     public string? TriageNotes { get; set; }
+}
+
+public class SyncNationalPrescriptionResultDto
+{
+    public bool Success { get; set; }
+    public Guid ExaminationId { get; set; }
+    public string ExaminationCode { get; set; } = string.Empty;
+    public string NationalPrescriptionCode { get; set; } = string.Empty;
+    public string FacilityCode { get; set; } = "74001";
+    public string FacilityName { get; set; } = string.Empty;
+    public string NationalSyncStatus { get; set; } = "Synced";
+    public string NationalTransactionId { get; set; } = string.Empty;
+    public DateTime NationalSyncTimestamp { get; set; }
+    public string NationalLookupQR { get; set; } = string.Empty;
+    public string Message { get; set; } = string.Empty;
 }

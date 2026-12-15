@@ -153,7 +153,7 @@ export interface ExaminationItem {
   surgicalConsentNote?: string; // Giấy cam kết phẫu thuật / thủ thuật
   nationalPrescriptionCode?: string; // Mã đơn thuốc điện tử quốc gia (74001_YYYYMMDD_STT)
   facilityCode?: string; // 74001
-  facilityName?: string; // Bệnh viện Đa khoa Thủ Dầu Một - Hospital AI
+  facilityName?: string; // Bệnh viện Đa khoa D-Medical Bình Dương
   nationalSyncStatus?: 'NotSynced' | 'Pending' | 'Synced' | 'Failed';
   nationalTransactionId?: string; // Mã giao dịch ERX
   nationalSyncTimestamp?: string;
@@ -172,6 +172,7 @@ export interface ExaminationItem {
   // VII. Tổng kết sau điều trị & Ra viện
   dischargeStatus?: string; // Tình trạng người bệnh lúc ra viện
   nextTreatmentPlan?: string; // Hướng điều trị tiếp theo
+  dietaryAdvice?: string; // Chế độ ăn uống (trả từ DB CheDoDinhDuong)
   dietaryAndLivingAdvice?: string; // Chế độ ăn uống và sinh hoạt
   followUpAppointment?: string; // Lịch hẹn tái khám và lời dặn
 
@@ -182,6 +183,10 @@ export interface ExaminationItem {
   signatureCertificateSerial?: string;
   signatureHash?: string;
   digitalSignature?: string;
+}
+
+export interface UpdateClsResultResponse {
+  message: string;
 }
 
 export interface CreateExaminationParams {
@@ -195,6 +200,7 @@ export interface CreateExaminationParams {
   respiratoryRate: number;
   weight: number;
   height: number;
+  spO2?: number;
   assessment: string;
   icd10Code: string;
   icd10Name: string;
@@ -205,6 +211,13 @@ export interface CreateExaminationParams {
   diagnosisType?: string;
   plan: string;
   status?: string;
+  dischargeStatus?: string;
+  nextTreatmentPlan?: string;
+  followUpAppointment?: string;
+  followUpAppointmentCode?: string;
+  previousRecordCode?: string;
+  treatmentResponse?: string;
+  symptomProgress?: string;
   prescriptionDetails: PrescriptionDetailItem[];
   serviceOrderDetails: ServiceOrderItem[];
   
@@ -216,13 +229,28 @@ export interface CreateExaminationParams {
   nationalSyncStatus?: 'NotSynced' | 'Pending' | 'Synced' | 'Failed';
 }
 
+const normalizeExamination = (raw: any): ExaminationItem => {
+  if (!raw || typeof raw !== 'object') return raw;
+  return {
+    ...raw,
+    icd10Code: raw.icd10Code || raw.icD10Code || '',
+    icd10Name: raw.icd10Name || raw.icD10Name || '',
+    icd10ChapterCode: raw.icd10ChapterCode || raw.icD10ChapterCode,
+    icd10ChapterName: raw.icd10ChapterName || raw.icD10ChapterName,
+    doctorName: (raw.doctorName && String(raw.doctorName).trim()) || raw.doctor?.fullName || 'Bác sĩ điều trị',
+    prescriptionDetails: Array.isArray(raw.prescriptionDetails) ? raw.prescriptionDetails : [],
+    serviceOrderDetails: Array.isArray(raw.serviceOrderDetails) ? raw.serviceOrderDetails : [],
+  };
+};
+
 export const examinationService = {
   async getExaminations(search?: string, patientId?: string): Promise<ExaminationItem[]> {
     try {
       const response = await api.get('/examinations', {
         params: { search, patientId },
       });
-      return response.data || [];
+      const items = Array.isArray(response.data) ? response.data : [];
+      return items.map(normalizeExamination);
     } catch {
       return [];
     }
@@ -231,7 +259,7 @@ export const examinationService = {
   async getExaminationById(id: string): Promise<ExaminationItem | null> {
     try {
       const response = await api.get(`/examinations/${id}`);
-      return response.data;
+      return response.data ? normalizeExamination(response.data) : null;
     } catch {
       return null;
     }
@@ -239,6 +267,25 @@ export const examinationService = {
 
   async createExamination(params: CreateExaminationParams): Promise<ExaminationItem> {
     const response = await api.post('/examinations', params);
+    return normalizeExamination(response.data);
+  },
+
+  async updateExamination(id: string, params: CreateExaminationParams): Promise<ExaminationItem> {
+    const response = await api.put(`/examinations/${id}`, params);
+    return normalizeExamination(response.data);
+  },
+
+  async updateClsResult(
+    examinationId: string,
+    serviceOrderDetailId: string,
+    result: string,
+    status = 'Đã có kết quả'
+  ): Promise<UpdateClsResultResponse> {
+    const response = await api.put(`/examinations/${examinationId}/cls-result`, {
+      serviceOrderDetailId,
+      result,
+      status,
+    });
     return response.data;
   },
 
@@ -292,7 +339,15 @@ export const examinationService = {
     lookupUrl: string;
   }> {
     const response = await api.post(`/examinations/${examId}/sync-national-erx`);
-    return response.data;
+    const data = response.data || {};
+    return {
+      success: Boolean(data.success),
+      nationalPrescriptionCode: data.nationalPrescriptionCode || '',
+      nationalTransactionId: data.nationalTransactionId || '',
+      syncTimestamp: data.nationalSyncTimestamp || data.syncTimestamp || new Date().toISOString(),
+      message: data.message || 'Liên thông Đơn thuốc điện tử quốc gia thành công.',
+      lookupUrl: data.nationalLookupQR || data.lookupUrl || '',
+    };
   },
 };
 

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
+import '../styles/prescriptionPrint.css';
 import {
   Card,
   Table,
@@ -74,7 +75,6 @@ export const AppointmentsPage: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [selectedDept, setSelectedDept] = useState<string>('ALL');
   const [typeFilter, setTypeFilter] = useState<string>('ALL');
-  const [prevLength, setPrevLength] = useState<number>(0);
 
   // Time Slots Management State
   const [slotDate, setSlotDate] = useState<string>(dayjs().format('YYYY-MM-DD'));
@@ -91,20 +91,22 @@ export const AppointmentsPage: React.FC = () => {
   const [scanInputCode, setScanInputCode] = useState('');
   const [scanProcessing, setScanProcessing] = useState(false);
 
+  const prevLengthRef = useRef(0);
+
   // Fetch Appointments
   const fetchAppointments = useCallback(async () => {
     try {
       const data = await appointmentService.getAppointments();
       setAppointments(data);
-      if (prevLength > 0 && data.length > prevLength) {
+      if (prevLengthRef.current > 0 && data.length > prevLengthRef.current) {
         const latest = data[0];
         showToast(`🔥 Có lượt đặt lịch mới: ${latest.patientName} (${latest.departmentName || latest.doctorName || 'D-Medical'})`, 'success');
       }
-      setPrevLength(data.length);
+      prevLengthRef.current = data.length;
     } catch {
       // Fallback silent
     }
-  }, [prevLength]);
+  }, []);
 
   // Fetch Time Slots
   const fetchTimeSlots = useCallback(async () => {
@@ -951,10 +953,13 @@ export const AppointmentsPage: React.FC = () => {
           <Button key="print" icon={<PrinterOutlined />} onClick={() => window.print()}>
             In Phiếu Khám QR
           </Button>,
-          <Button
+          <RbacButton
             key="checkin"
+            allowed={permissions.canCheckInAppointmentQr}
+            lockTooltip={permissions.getLockTooltip('canCheckInAppointmentQr')}
+            allowedTooltip="Xác nhận check-in QR tại quầy tiếp nhận"
             type="primary"
-            style={{ backgroundColor: '#0284c7', borderColor: '#0284c7' }}
+            allowedStyle={{ backgroundColor: '#0284c7', borderColor: '#0284c7' }}
             icon={<CheckCircleOutlined />}
             onClick={() => {
               if (selectedAptForQr) {
@@ -964,11 +969,11 @@ export const AppointmentsPage: React.FC = () => {
             }}
           >
             Xác Nhận Tiếp Nhận Bằng QR
-          </Button>,
+          </RbacButton>,
         ]}
       >
         {selectedAptForQr && (
-          <div style={{ textAlign: 'center', padding: '16px 8px' }}>
+          <div id="printable-appointment-qr" style={{ textAlign: 'center', padding: '16px 8px' }}>
             <div style={{ marginBottom: 12 }}>
               <Tag color="cyan" style={{ fontSize: 13, padding: '4px 12px', borderRadius: 20, fontWeight: 700 }}>
                 PHIẾU KHÁM ĐIỆN TỬ CHUẨN QR

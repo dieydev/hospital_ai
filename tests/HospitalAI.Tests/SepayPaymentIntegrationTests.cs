@@ -583,7 +583,7 @@ public class SepayPaymentIntegrationTests
         }));
         var routeDto = Assert.IsType<TriageRouteResultDto>(routeRes.Value);
         Assert.NotNull(routeDto.BillingId);
-        Assert.Equal(150000m, routeDto.BillingAmount);
+        Assert.Equal(2000m, routeDto.BillingAmount);
         Assert.Matches("^HAI[A-F0-9]{8}$", routeDto.PaymentCode!);
         Assert.Equal("Unpaid", routeDto.PaymentStatus);
         Assert.Equal(1, await db.Billings.CountAsync());
@@ -600,7 +600,7 @@ public class SepayPaymentIntegrationTests
         }));
         var vnpJson = JsonSerializer.Serialize(vnpRes.Value);
         Assert.Contains(routeDto.BillingId.Value.ToString(), vnpJson);
-        Assert.Contains("150000", vnpJson);
+        Assert.Contains("2000", vnpJson);
         Assert.Equal(1, await db.Billings.CountAsync());
 
         // 5. Thu ngân xem trạng thái hóa đơn thấy đúng mã thanh toán HAI... đó
@@ -612,7 +612,7 @@ public class SepayPaymentIntegrationTests
         var summary = Assert.IsType<BillingStatusSummaryDto>(statusRes.Value);
         Assert.Equal(routeDto.PaymentCode, summary.PaymentCode);
         Assert.Equal("Unpaid", summary.Status);
-        Assert.Equal(150000m, summary.TotalAmount);
+        Assert.Equal(2000m, summary.TotalAmount);
     }
 
     [Fact]
@@ -776,12 +776,12 @@ public class SepayPaymentIntegrationTests
         }));
         var route1Dto = Assert.IsType<TriageRouteResultDto>(route1Res.Value);
         Assert.Equal("Created", route1Dto.BillingAction);
-        Assert.Equal(200000m, route1Dto.BillingAmount);
+        Assert.Equal(3000m, route1Dto.BillingAmount);
         Assert.Equal("Unpaid", route1Dto.PaymentStatus);
         Assert.Matches("^HAI[A-F0-9]{8}$", route1Dto.PaymentCode!);
         Assert.Equal(1, await db.Billings.CountAsync());
 
-        // 4. Sàng lọc điều chỉnh sang Khoa Tiêu Hóa (180.000đ) khi chưa thanh toán -> Cập nhật cùng hóa đơn đó, giữ nguyên mã thanh toán
+        // 4. Sàng lọc điều chỉnh sang Khoa Tiêu Hóa (2.500đ) khi chưa thanh toán -> Cập nhật cùng hóa đơn đó, giữ nguyên mã thanh toán
         var route2Res = Assert.IsType<OkObjectResult>(await queueCtrl.TriageRoute(checkInPayload.Ticket.Id, new TriageRouteTicketDto
         {
             TargetDepartmentId = gastroDept.Id,
@@ -790,21 +790,21 @@ public class SepayPaymentIntegrationTests
         }));
         var route2Dto = Assert.IsType<TriageRouteResultDto>(route2Res.Value);
         Assert.Equal("UpdatedUnpaid", route2Dto.BillingAction);
-        Assert.Equal(180000m, route2Dto.BillingAmount);
+        Assert.Equal(2500m, route2Dto.BillingAmount);
         Assert.Equal(route1Dto.PaymentCode, route2Dto.PaymentCode);
         Assert.Equal(route1Dto.BillingId, route2Dto.BillingId);
         Assert.Equal(1, await db.Billings.CountAsync());
 
-        // 5. Gửi SePay webhook 200.000đ (lệch so với giá khoa đã chốt 180.000đ) -> Ghi nhận thừa tiền, giữ Unpaid
+        // 5. Gửi SePay webhook 3.000đ (lệch so với giá khoa đã chốt 2.500đ) -> Ghi nhận thừa tiền, giữ Unpaid
         var fixedNow = new DateTimeOffset(2026, 11, 27, 13, 0, 0, TimeSpan.Zero);
         var payCtrl = new PaymentController(new VNPayService(config), db, config, utcNowProvider: () => fixedNow);
-        AttachSignedWebhookRequest(payCtrl, BuildSepayJson(9101, 200000m, route2Dto.PaymentCode!), fixedNow.ToUnixTimeSeconds());
+        AttachSignedWebhookRequest(payCtrl, BuildSepayJson(9101, 3000m, route2Dto.PaymentCode!), fixedNow.ToUnixTimeSeconds());
         var overRes = Assert.IsType<OkObjectResult>(await payCtrl.ReceiveSepayWebhook());
         Assert.Contains("Discrepancy_Overpaid", JsonSerializer.Serialize(overRes.Value));
         Assert.Equal("Unpaid", (await db.Billings.FindAsync(route2Dto.BillingId))!.Status);
 
-        // 6. Gửi đúng 180.000đ -> Chốt Paid tự động
-        AttachSignedWebhookRequest(payCtrl, BuildSepayJson(9102, 180000m, route2Dto.PaymentCode!), fixedNow.ToUnixTimeSeconds());
+        // 6. Gửi đúng 2.500đ -> Chốt Paid tự động
+        AttachSignedWebhookRequest(payCtrl, BuildSepayJson(9102, 2500m, route2Dto.PaymentCode!), fixedNow.ToUnixTimeSeconds());
         var exactRes = Assert.IsType<OkObjectResult>(await payCtrl.ReceiveSepayWebhook());
         Assert.Contains("Processed", JsonSerializer.Serialize(exactRes.Value));
         Assert.Equal("Paid", (await db.Billings.FindAsync(route2Dto.BillingId))!.Status);
@@ -855,7 +855,7 @@ public class SepayPaymentIntegrationTests
         }));
         var routeDto = Assert.IsType<TriageRouteResultDto>(routeRes.Value);
         Assert.Equal("Created", routeDto.BillingAction);
-        Assert.Equal(170000m, routeDto.BillingAmount);
+        Assert.Equal(2500m, routeDto.BillingAmount);
         Assert.Equal("Unpaid", routeDto.PaymentStatus);
         Assert.Equal(1, await db.Billings.CountAsync());
     }

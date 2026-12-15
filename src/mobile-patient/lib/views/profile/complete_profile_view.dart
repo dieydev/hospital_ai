@@ -125,10 +125,13 @@ class _CompleteProfileViewState extends State<CompleteProfileView> {
     setState(() => _isLoading = true);
     try {
       final authProvider = context.read<AuthProvider>();
+      final isoDob = _selectedDate != null
+          ? DateFormat('yyyy-MM-dd').format(_selectedDate!)
+          : _dobController.text.trim();
       await authProvider.completeProfile(
         fullName: _fullNameController.text.trim(),
         cccd: _cccdController.text.trim(),
-        dateOfBirth: _dobController.text.trim(),
+        dateOfBirth: isoDob,
         gender: _selectedGender,
         address: _addressController.text.trim(),
         healthInsuranceNumber: _bhytController.text.trim().isEmpty ? null : _bhytController.text.trim().toUpperCase(),

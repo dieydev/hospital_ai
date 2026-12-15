@@ -48,7 +48,10 @@ class AppointmentProvider extends ChangeNotifier {
 
   Future<void> fetchTimeSlotsWithCapacity(String date, {String? department}) async {
     try {
-      final res = await _apiService.get('/appointments/slots?date=$date');
+      final deptQuery = (department != null && department.trim().isNotEmpty)
+          ? '&departmentName=${Uri.encodeQueryComponent(department.trim())}'
+          : '';
+      final res = await _apiService.get('/appointments/slots?date=$date$deptQuery');
       if (res is List) {
         _slotQuotas = List<Map<String, dynamic>>.from(res);
         notifyListeners();
@@ -58,7 +61,7 @@ class AppointmentProvider extends ChangeNotifier {
     }
   }
 
-  // Danh mục Bác sĩ chuyên khoa chuẩn của từng Khoa phòng tại Bệnh viện D-Medical
+  // Danh mục Bác sĩ chuyên khoa chuẩn của từng Khoa phòng tại Bệnh viện D-Medical Bình Dương
   static final Map<String, List<Map<String, dynamic>>> _specialistDoctorsCatalog = {
     'Khoa Nội Tổng Hợp': [
       {
@@ -102,7 +105,7 @@ class AppointmentProvider extends ChangeNotifier {
         'avatar': 'https://images.unsplash.com/photo-1612349317150-e413f6a5b16d?w=400&auto=format&fit=crop&q=80',
       },
     ],
-    'Khoa Tiêu Hóa & Gan Mật': [
+    'Khoa Tiêu Hóa': [
       {
         'id': 'doc-06',
         'name': 'BS. CKII. Đinh Khắc Vương',
@@ -144,7 +147,7 @@ class AppointmentProvider extends ChangeNotifier {
         'avatar': 'https://images.unsplash.com/photo-1579684385127-1ef15d508118?w=400&auto=format&fit=crop&q=80',
       },
     ],
-    'Khoa Tim Mạch Can Thiệp': [
+    'Khoa Tim Mạch': [
       {
         'id': 'doc-11',
         'name': 'TS. BS. Huỳnh Quốc Dũng',
@@ -186,7 +189,7 @@ class AppointmentProvider extends ChangeNotifier {
         'avatar': 'https://images.unsplash.com/photo-1580489944761-15a19d654956?w=400&auto=format&fit=crop&q=80',
       },
     ],
-    'Khoa Nhi & Tiêm Chủng': [
+    'Khoa Nhi': [
       {
         'id': 'doc-16',
         'name': 'BS. CKI. Phạm Minh Đức',
@@ -228,7 +231,7 @@ class AppointmentProvider extends ChangeNotifier {
         'avatar': 'https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?w=400&auto=format&fit=crop&q=80',
       },
     ],
-    'Khoa Ngoại Tổng Quát & Chấn Thương': [
+    'Khoa Ngoại Tổng Quát': [
       {
         'id': 'doc-21',
         'name': 'BS. CKII. Nguyễn Văn Toàn',
@@ -312,7 +315,7 @@ class AppointmentProvider extends ChangeNotifier {
         'avatar': 'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?w=400&auto=format&fit=crop&q=80',
       },
     ],
-    'Khoa Mắt Kỹ Thuật Cao': [
+    'Khoa Mắt': [
       {
         'id': 'doc-31',
         'name': 'BS. CKI. Trần Ngọc Mai',
@@ -354,7 +357,7 @@ class AppointmentProvider extends ChangeNotifier {
         'avatar': 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=400&auto=format&fit=crop&q=80',
       },
     ],
-    'Khoa Da Liễu & Thẩm Mỹ Da': [
+    'Khoa Da Liễu': [
       {
         'id': 'doc-36',
         'name': 'BS. CKII. Đặng Thu Thủy',

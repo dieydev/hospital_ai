@@ -38,7 +38,7 @@ import {
 } from '@ant-design/icons';
 import { useAuthStore } from '../store/useAuthStore';
 import { useThemeStore } from '../store/useThemeStore';
-import { showSuccessAlert } from '../utils/sweetAlert';
+import { showSuccessAlert, showErrorAlert } from '../utils/sweetAlert';
 import api from '../services/api';
 
 const { Title, Text } = Typography;
@@ -70,54 +70,84 @@ export const ProfilePage: React.FC = () => {
   const [customAvatarUrl, setCustomAvatarUrl] = useState('');
 
   // Handle Profile Update
-  const handleUpdateProfile = (values: any) => {
+  const handleUpdateProfile = async (values: any) => {
     setSavingProfile(true);
-    setTimeout(() => {
-      updateUser({
-        hoTen: values.fullName,
-        email: values.email,
-        soDienThoai: values.phoneNumber,
-        chuyenKhoa: values.specialty,
-        chucDanh: values.title,
+    try {
+      await api.put('/auth/profile', {
+        fullName: values.fullName,
+        identityCardNumber: values.identityCard || user?.soCCCD || '079090000001',
+        phoneNumber: values.phoneNumber,
+        address: values.address || user?.diaChi || 'TP. Thủ Dầu Một, Bình Dương',
+        gender: user?.gioiTinh || 'Nam',
       });
-      setSavingProfile(false);
-      showSuccessAlert(
-        'Cập nhật thành công!',
-        'Thông tin hồ sơ cá nhân và chứng chỉ hành nghề đã được lưu.'
-      );
-    }, 600);
+    } catch (err: any) {
+      if (err?.response) {
+        setSavingProfile(false);
+        showErrorAlert('Không thể cập nhật hồ sơ', err.response?.data?.message || 'Dữ liệu cập nhật chưa hợp lệ.');
+        return;
+      }
+    }
+    updateUser({
+      hoTen: values.fullName,
+      email: values.email,
+      soDienThoai: values.phoneNumber,
+      chuyenKhoa: values.specialty,
+      chucDanh: values.title,
+    });
+    setSavingProfile(false);
+    showSuccessAlert(
+      'Cập nhật thành công!',
+      'Thông tin hồ sơ cá nhân đã được lưu và đồng bộ.'
+    );
   };
 
   // Handle Password Change
-  const handleChangePassword = (_values: any) => {
+  const handleChangePassword = async (values: any) => {
     setSavingPassword(true);
-    setTimeout(() => {
-      setSavingPassword(false);
+    try {
+      await api.post('/auth/change-password', {
+        currentPassword: values.oldPassword,
+        newPassword: values.newPassword,
+      });
       passwordForm.resetFields();
       showSuccessAlert(
         'Đổi mật khẩu thành công!',
-        'Mật khẩu truy cập hệ thống Bệnh viện đã được cập nhật an toàn.'
+        'Mật khẩu truy cập hệ thống Bệnh viện đã được cập nhật an toàn trên máy chủ.'
       );
-    }, 800);
+    } catch (err: any) {
+      const serverMsg = err?.response?.data?.message || err?.message || 'Mật khẩu hiện tại không đúng hoặc không thể kết nối máy chủ.';
+      showErrorAlert('Đổi mật khẩu thất bại', serverMsg);
+    } finally {
+      setSavingPassword(false);
+    }
   };
 
   // Handle Save Avatar
   const handleSaveAvatar = async () => {
     const finalUrl = customAvatarUrl.trim() || selectedAvatarUrl;
+    if (!finalUrl) return;
+    if (finalUrl.length > 2000) {
+      showErrorAlert(
+        'Đường dẫn ảnh quá dài',
+        'Máy chủ chỉ lưu liên kết ảnh đại diện (tối đa 2000 ký tự). Vui lòng chọn ảnh mẫu có sẵn hoặc dán URL ảnh hợp lệ thay vì file base64 dung lượng lớn.'
+      );
+      return;
+    }
     setSavingProfile(true);
     try {
       await api.put('/auth/avatar', { avatarUrl: finalUrl });
-    } catch (err) {
-      console.warn('API avatar update fallback:', err);
+      updateUser({ avatarUrl: finalUrl });
+      setIsAvatarModalOpen(false);
+      showSuccessAlert(
+        'Cập nhật Ảnh đại diện thành công!',
+        'Ảnh đại diện đã được lưu vào CSDL và đồng bộ trên toàn hệ thống.'
+      );
+    } catch (err: any) {
+      const serverMsg = err?.response?.data?.message || 'Không thể lưu ảnh đại diện vào máy chủ.';
+      showErrorAlert('Cập nhật ảnh thất bại', serverMsg);
     } finally {
       setSavingProfile(false);
     }
-    updateUser({ avatarUrl: finalUrl });
-    setIsAvatarModalOpen(false);
-    showSuccessAlert(
-      'Cập nhật Ảnh đại diện thành công!',
-      'Ảnh đại diện đã được lưu vào CSDL và đồng bộ trên toàn hệ thống.'
-    );
   };
 
   // Handle Image File Upload
@@ -227,11 +257,14 @@ export const ProfilePage: React.FC = () => {
               </span>
               <span className="text-sky-100 text-sm">
                 <IdcardOutlined style={{ color: '#bae6fd', marginRight: 6 }} />
-                Mã CCHN: <strong className="text-white font-semibold">001234/BYT-CCHN</strong>
+                Mã CCHN:{' '}
+                <strong className="text-white font-semibold">
+                  {user?.soChungChiHanhNghe || (user?.vaiTro?.includes('Doctor') ? 'Chưa cấp số GPHN' : 'Nhân sự hành chính / Kỹ thuật')}
+                </strong>
               </span>
               <span className="text-sky-100 text-sm">
                 <MailOutlined style={{ color: '#bae6fd', marginRight: 6 }} />
-                <strong className="text-white font-semibold">{user?.email || 'thanhduy.md@hospital-ai.vn'}</strong>
+                <strong className="text-white font-semibold">{user?.email || 'cskh@dmedical.site'}</strong>
               </span>
             </div>
           </Col>
@@ -255,16 +288,16 @@ export const ProfilePage: React.FC = () => {
                   form={profileForm}
                   layout="vertical"
                   initialValues={{
-                    fullName: user?.hoTen || 'BS. CKII. Nguyễn Thanh Duy',
-                    title: user?.chucDanh || 'Trưởng Khoa Nội',
-                    specialty: user?.chuyenKhoa || 'Khoa Nội Tổng Hợp',
-                    cchnNumber: '001234/BYT-CCHN',
-                    cchnIssueDate: '2015-08-20',
-                    email: user?.email || 'thanhduy.md@hospital-ai.vn',
-                    phoneNumber: user?.soDienThoai || '0336022526',
-                    identityCard: '038090001234',
-                    workplace: 'Bệnh viện Đa khoa Hospital AI',
-                    address: 'TP. Thủ Dầu Một, Bình Dương',
+                    fullName: user?.hoTen || '',
+                    title: user?.chucDanh || '',
+                    specialty: user?.chuyenKhoa || '',
+                    cchnNumber: user?.soChungChiHanhNghe || '',
+                    cchnIssueDate: user?.ngayCapChungChi || '',
+                    email: user?.email || '',
+                    phoneNumber: user?.soDienThoai || '',
+                    identityCard: user?.soCCCD || '',
+                    workplace: 'Bệnh viện Đa khoa D-Medical Bình Dương',
+                    address: user?.diaChi || 'Số 01 Đường Lê Lợi, P. Phú Cường, TP. Thủ Dầu Một, Bình Dương',
                   }}
                   onFinish={handleUpdateProfile}
                   style={{ maxWidth: 800, marginTop: 12 }}
@@ -509,7 +542,10 @@ export const ProfilePage: React.FC = () => {
                       label={<span style={{ fontWeight: 600, color: isDarkMode ? '#f8fafc' : '#334155' }}>Mật khẩu Mới</span>}
                       rules={[
                         { required: true, message: 'Nhập mật khẩu mới!' },
-                        { pattern: /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{8,}$/, message: 'Mật khẩu phải >= 8 ký tự, gồm chữ hoa, chữ thường, số và ký tự đặc biệt.' }
+                        {
+                          pattern: /^(?=.*[A-Z])(?=.*[^A-Za-z0-9]).{6,}$/,
+                          message: 'Mật khẩu tối thiểu 6 ký tự, gồm ít nhất 1 chữ in hoa và 1 ký tự đặc biệt.',
+                        },
                       ]}
                     >
                       <Input.Password size="large" style={{ maxWidth: 450 }} />

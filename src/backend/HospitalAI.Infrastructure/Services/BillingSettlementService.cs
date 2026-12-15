@@ -210,6 +210,10 @@ public static class BillingSettlementService
     {
         var resolvedOptions = options ?? PaymentQrHelper.ResolveOptions(null);
         var cleanFee = Math.Max(0m, decimal.Round(departmentFee, 2, MidpointRounding.AwayFromZero));
+        if (resolvedOptions.DemoAmountVnd > 0m && cleanFee > 0m)
+        {
+            cleanFee = resolvedOptions.DemoAmountVnd;
+        }
         var itemTitle = $"Phí khám chuyên khoa - {departmentName}";
 
         Billing? existing;
@@ -318,6 +322,124 @@ public static class BillingSettlementService
         return new TriageBillingAssignmentResult(latestBilling, action, warning);
     }
 
+    public static async Task<Billing?> CreateOrUpdateExaminationBillingAsync(
+        HospitalDbContext dbContext,
+        Examination exam,
+        Patient patient,
+        string billingType,
+        IReadOnlyCollection<BillingItem> sourceItems,
+        SepayPaymentOptions? options = null,
+        CancellationToken ct = default,
+        IReadOnlyDictionary<Guid, decimal>? bhytItemRateMap = null)
+    {
+        if (exam == null || patient == null || sourceItems == null || sourceItems.Count == 0)
+            return null;
+
+        var itemTuples = sourceItems.Select(i =>
+        {
+            var eligibleRate = 1.00m;
+            if (bhytItemRateMap != null &&
+                i.ReferenceId.HasValue &&
+                bhytItemRateMap.TryGetValue(i.ReferenceId.Value, out var explicitRate))
+            {
+                eligibleRate = explicitRate;
+            }
+            return (Math.Max(0m, i.TotalPrice), eligibleRate);
+        }).ToList();
+
+        var split = BhytPolicyHelper.CalculateBillSplit(patient.HealthInsuranceNumber, itemTuples);
+        var grossTotal = split.GrossTotal;
+        if (grossTotal <= 0m) return null;
+
+        var bhytRate = split.EffectiveRate;
+        var bhytCover = split.BhytCoveredAmount;
+        var payableTotal = split.PatientPayableAmount;
+        var bhytSummaryNote = string.IsNullOrWhiteSpace(split.SummaryNote) ? null : Truncate(split.SummaryNote, 500);
+        var resolvedOptions = options ?? PaymentQrHelper.ResolveOptions(null);
+        if (resolvedOptions.DemoAmountVnd > 0m && payableTotal > 0m)
+        {
+            payableTotal = resolvedOptions.DemoAmountVnd;
+        }
+
+        var existing = await dbContext.Billings
+            .Include(b => b.Items)
+            .Where(b => b.ExaminationId == exam.Id && b.BillingType == billingType && b.Status != "Cancelled")
+            .OrderByDescending(b => b.CreatedAt)
+            .FirstOrDefaultAsync(ct);
+
+        if (existing != null)
+        {
+            if (string.Equals(existing.Status, "Paid", StringComparison.OrdinalIgnoreCase))
+            {
+                return existing;
+            }
+
+            dbContext.BillingItems.RemoveRange(existing.Items);
+            existing.Items.Clear();
+            foreach (var item in sourceItems)
+            {
+                var copy = new BillingItem
+                {
+                    Id = Guid.NewGuid(),
+                    BillingId = existing.Id,
+                    ItemName = Truncate(item.ItemName, 255) ?? "Dịch vụ y tế",
+                    UnitPrice = item.UnitPrice,
+                    Quantity = Math.Max(1, item.Quantity),
+                    TotalPrice = item.TotalPrice,
+                    ReferenceId = item.ReferenceId
+                };
+                existing.Items.Add(copy);
+                dbContext.BillingItems.Add(copy);
+            }
+
+            existing.TotalAmount = payableTotal;
+            existing.DiscrepancyNote = bhytSummaryNote ?? existing.DiscrepancyNote;
+
+            if (payableTotal == 0m)
+            {
+                existing.Status = "Paid";
+                existing.PaidAt = DateTime.UtcNow;
+                existing.PaymentMethod = "BHYT chi trả 100%";
+            }
+
+            await dbContext.SaveChangesAsync(ct);
+            return existing;
+        }
+
+        var bill = new Billing
+        {
+            Id = Guid.NewGuid(),
+            PatientId = patient.Id,
+            ExaminationId = exam.Id,
+            BillingType = billingType,
+            TotalAmount = payableTotal,
+            Status = payableTotal == 0m ? "Paid" : "Unpaid",
+            PaidAt = payableTotal == 0m ? DateTime.UtcNow : null,
+            PaymentMethod = payableTotal == 0m ? "BHYT chi trả 100%" : null,
+            DiscrepancyNote = bhytSummaryNote,
+            CreatedAt = DateTime.UtcNow
+        };
+
+        foreach (var item in sourceItems)
+        {
+            bill.Items.Add(new BillingItem
+            {
+                Id = Guid.NewGuid(),
+                BillingId = bill.Id,
+                ItemName = Truncate(item.ItemName, 255) ?? "Dịch vụ y tế",
+                UnitPrice = item.UnitPrice,
+                Quantity = Math.Max(1, item.Quantity),
+                TotalPrice = item.TotalPrice,
+                ReferenceId = item.ReferenceId
+            });
+        }
+
+        await PaymentQrHelper.EnsureUniquePaymentCodeAsync(dbContext, bill, resolvedOptions.PaymentPrefix, ct);
+        dbContext.Billings.Add(bill);
+        await dbContext.SaveChangesAsync(ct);
+        return bill;
+    }
+
     private static async Task<Billing?> FindActiveRegistrationBillingAsync(
         HospitalDbContext dbContext,
         Guid patientId,
@@ -389,6 +511,10 @@ public static class BillingSettlementService
         CancellationToken ct)
     {
         var cleanAmount = Math.Max(0m, decimal.Round(amount, 2, MidpointRounding.AwayFromZero));
+        if (resolvedOptions.DemoAmountVnd > 0m && cleanAmount > 0m)
+        {
+            cleanAmount = resolvedOptions.DemoAmountVnd;
+        }
         var initialStatus = cleanAmount == 0m ? "Paid" : "Unpaid";
 
         for (var attempt = 0; attempt < 5; attempt++)

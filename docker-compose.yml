@@ -129,6 +129,8 @@ services:
       - Sepay__PaymentPrefix=${SEPAY_PAYMENT_PREFIX:-HAI}
       - Sepay__WebhookSecret=${SEPAY_WEBHOOK_SECRET:-}
       - Sepay__TimestampToleranceSeconds=${SEPAY_TIMESTAMP_TOLERANCE_SECONDS:-3600}
+      - Sepay__DemoAmountVnd=${SEPAY_DEMO_AMOUNT_VND:-0}
+      - PaymentQr__DemoAmountVnd=${SEPAY_DEMO_AMOUNT_VND:-0}
       - DigitalSignature__SecretKey=${DIGITAL_SIGNATURE_SECRET:?Configure DIGITAL_SIGNATURE_SECRET in .env}
       - InternalService__Key=${INTERNAL_SERVICE_KEY:-}
       - Cors__AllowedOriginsCsv=${CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://localhost:5000}
@@ -185,6 +187,8 @@ services:
       - Sepay__WebhookSecret=${SEPAY_WEBHOOK_SECRET:-}
       - Sepay__ApiToken=${SEPAY_API_TOKEN:-}
       - Sepay__TimestampToleranceSeconds=${SEPAY_TIMESTAMP_TOLERANCE_SECONDS:-3600}
+      - Sepay__DemoAmountVnd=${SEPAY_DEMO_AMOUNT_VND:-0}
+      - PaymentQr__DemoAmountVnd=${SEPAY_DEMO_AMOUNT_VND:-0}
       - PaymentQr__Environment=${SEPAY_ENVIRONMENT:-Sandbox}
       - PaymentQr__BankCode=${SEPAY_BANK_CODE:-MB}
       - PaymentQr__BankBin=${SEPAY_BANK_BIN:-970422}

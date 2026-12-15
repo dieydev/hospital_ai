@@ -1,5 +1,7 @@
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import api from '../services/api';
+import { geminiService } from '../services/geminiService';
+import '../styles/prescriptionPrint.css';
 import {
   Card,
   Table,
@@ -40,12 +42,13 @@ import { formatCurrency } from '../utils/formatters';
 import { usePermissions } from '../hooks/usePermissions';
 import { RbacButton } from '../components/RbacButton';
 import { showSuccessAlert, showToast } from '../utils/sweetAlert';
+import { resolveBhytCoverageRate } from '../utils/bhytHelper';
+import { HOSPITAL_CONFIG } from '../config/hospitalConfig';
 import {
   HospitalDrugItem,
   PrescriptionDispenseItem,
   HOSPITAL_DRUG_CATALOG,
   SAMPLE_DISPENSING_PRESCRIPTIONS,
-  DRUG_CATEGORIES,
 } from '../data/drugCatalogData';
 
 const { Title, Text, Paragraph } = Typography;
@@ -74,19 +77,31 @@ export const PharmacyPage: React.FC = () => {
       const rawRx = Array.isArray(rxRes.data) ? rxRes.data : [];
       const mappedRx: PrescriptionDispenseItem[] = rawRx.map((r: any) => {
         const meds = (r.items || []).map((m: any) => ({
-          drugCode: m.nationalDrugCode || m.NationalDrugCode || 'RX',
+          drugCode: m.drugCode || m.nationalDrugCode || m.NationalDrugCode || 'RX',
           drugName: m.medicineName || m.MedicineName || '',
           unit: m.unit || m.Unit || 'Viên',
           quantity: Number(m.quantity ?? m.Quantity ?? 1),
           unitPrice: Number(m.unitPrice ?? m.UnitPrice ?? 0),
           dosage: m.dosageInstruction || m.DosageInstruction || 'Theo chỉ định bác sĩ',
         }));
-        const total = meds.reduce((s: number, it: any) => s + it.unitPrice * it.quantity, 0);
+        const total = Number(r.totalAmount ?? meds.reduce((s: number, it: any) => s + it.unitPrice * it.quantity, 0));
         const bhytNum = String(r.healthInsuranceNumber || '');
-        const rate = bhytNum.startsWith('TE') || bhytNum.startsWith('HT') ? 1.0 : bhytNum ? 0.8 : 0;
-        const bhytSupport = Math.round(total * rate);
+        const rate = resolveBhytCoverageRate(bhytNum);
+        const bhytSupport =
+          typeof r.bhytCoveredAmount === 'number' ? Number(r.bhytCoveredAmount) : Math.round(total * rate);
+        const copayAmount =
+          typeof r.patientPayableAmount === 'number' ? Number(r.patientPayableAmount) : Math.max(0, total - bhytSupport);
+
+        const rawBillingStatus = String(r.billingStatus || r.paymentStatus || r.PaymentStatus || '').trim();
+        const paymentStatus =
+          rawBillingStatus === 'Paid'
+            ? 'Paid'
+            : rawBillingStatus === 'Unpaid' || rawBillingStatus === 'Pending'
+              ? 'Unpaid'
+              : 'FreeOrWaived';
+
         return {
-          id: r.prescriptionId || r.PrescriptionId || r.examinationCode,
+          id: String(r.prescriptionId || r.PrescriptionId || r.id || r.examinationCode),
           prescriptionCode: r.examinationCode || r.ExaminationCode || r.nationalPrescriptionCode || 'DT',
           patientId: r.patientId || '',
           patientCode: r.patientCode || '',
@@ -94,42 +109,57 @@ export const PharmacyPage: React.FC = () => {
           patientGender: r.patientGender || 'Nam',
           patientAge: Number(r.patientAge || 35),
           doctorName: r.doctorName || 'Bác sĩ điều trị',
-          department: r.departmentName || 'Khoa Khám Bệnh',
-          diagnosis: r.diagnosis || r.Assessment || 'Khám điều trị ngoại trú',
-          icd10: r.icd10Code || r.ICD10Code || 'J02.9',
-          createdAt: r.prescribedDate || '',
-          status: (r.status || 'Chờ cấp phát') as PrescriptionDispenseItem['status'],
-          dispensedAt: r.dispensedAt || undefined,
+          department: r.departmentName || 'Khoa Nội Tổng Hợp',
+          diagnosis: r.icd10Name || r.diagnosis || r.Assessment || 'Khám điều trị ngoại trú',
+          icd10: r.icd10Code || r.icD10Code || r.ICD10Code || 'N/A',
+          createdAt: r.prescribedDate || (r.examinationDate ? new Date(r.examinationDate).toLocaleString('vi-VN') : ''),
+          status: (r.dispenseStatus || r.status || 'Chờ cấp phát') as PrescriptionDispenseItem['status'],
+          paymentStatus,
+          billingId: r.billingId || r.BillingId || undefined,
+          billingCode: r.paymentCode || r.billingCode || r.BillingCode || undefined,
+          dispensedAt: r.dispensedAt ? new Date(r.dispensedAt).toLocaleString('vi-VN') : undefined,
           dispensedBy: r.dispensedBy || undefined,
           medicines: meds,
           totalAmount: total,
           bhytSupport,
-          copayAmount: Math.max(0, total - bhytSupport),
+          copayAmount,
           note: r.doctorAdvice || (bhytNum ? `BHYT chi trả ${Math.round(rate * 100)}% (${bhytNum})` : 'Thu viện phí tự túc 100%'),
         };
       });
 
-      setPrescriptions(mappedRx.length > 0 ? mappedRx : SAMPLE_DISPENSING_PRESCRIPTIONS);
+      setPrescriptions(mappedRx);
 
       const invList = Array.isArray(invRes.data) ? invRes.data : [];
       if (invList.length > 0) {
-        setDrugCatalog((prev) =>
-          prev.map((d) => {
-            const match = invList.find(
-              (inv: any) =>
-                (inv.drugCode || '').toUpperCase() === d.code.toUpperCase() ||
-                (inv.drugName || '').toLowerCase() === d.name.toLowerCase()
-            );
-            if (!match) return d;
-            const qty = Number(match.stockQuantity ?? d.stockQuantity);
-            return {
-              ...d,
-              stockQuantity: qty,
-              batchNumber: match.batchNumber || d.batchNumber,
-              status: qty === 0 ? 'OutOfStock' : qty <= d.minStock ? 'LowStock' : 'InStock',
-            };
-          })
-        );
+        const mappedInv: HospitalDrugItem[] = invList.map((inv: any, idx: number) => {
+          const qty = Number(inv.stockQuantity ?? 0);
+          const minSt = Number(inv.minThreshold ?? inv.minStock ?? 100);
+          const isCovered = inv.isBhytCovered !== false;
+          const bhytPct = isCovered ? Math.round(Number(inv.bhytCoveredRate ?? 1) * 100) : 0;
+          const price = Number(inv.unitPrice ?? 0);
+          return {
+            id: String(inv.drugCode || idx),
+            code: String(inv.drugCode || `TH-${idx}`).toUpperCase(),
+            name: String(inv.name || inv.drugName || inv.drugCode || ''),
+            activeIngredient: String(inv.activeIngredient || ''),
+            category: String(inv.category || 'Khác'),
+            unit: String(inv.unit || 'Viên'),
+            unitPrice: price,
+            bhytPrice: Math.round((price * bhytPct) / 100),
+            bhytCoveredRate: bhytPct,
+            stockQuantity: qty,
+            minStock: minSt,
+            batchNumber: String(inv.lotNumber || inv.batchNumber || 'LOT-2026'),
+            expiryDate: String(inv.expiryDate || '12/2027'),
+            manufacturer: String(inv.manufacturer || 'Dược Việt Nam'),
+            country: String(inv.originCountry || 'Việt Nam'),
+            dosageForm: String(inv.dosageForm || 'Viên nén'),
+            status: qty === 0 ? ('OutOfStock' as const) : qty <= minSt ? ('LowStock' as const) : ('InStock' as const),
+            defaultDosage: String(inv.standardDosage || 'Theo chỉ định của bác sĩ'),
+            requiresPrescription: inv.prescriptionRequired !== false,
+          };
+        });
+        setDrugCatalog(mappedInv);
       }
     } catch {
       setPrescriptions(SAMPLE_DISPENSING_PRESCRIPTIONS);
@@ -163,6 +193,28 @@ export const PharmacyPage: React.FC = () => {
   // Công cụ kiểm tra tương tác thuốc
   const [selectedDrug1, setSelectedDrug1] = useState<string>('AUG-1G');
   const [selectedDrug2, setSelectedDrug2] = useState<string>('CONCOR-2.5');
+  const [interactionChecking, setInteractionChecking] = useState(false);
+  const [interactionWarnings, setInteractionWarnings] = useState<string[]>([]);
+
+  const handleCheckDrugInteraction = useCallback(async (code1: string, code2: string) => {
+    const d1 = drugCatalog.find((d) => d.code === code1);
+    const d2 = drugCatalog.find((d) => d.code === code2);
+    if (!d1 || !d2) return;
+    setInteractionChecking(true);
+    try {
+      const warnings = await geminiService.checkDrugSafety({
+        prescriptions: [
+          { medicineName: `${d1.name} (${d1.activeIngredient})`, unit: d1.unit, quantity: 1, dosageInstruction: d1.defaultDosage },
+          { medicineName: `${d2.name} (${d2.activeIngredient})`, unit: d2.unit, quantity: 1, dosageInstruction: d2.defaultDosage },
+        ],
+      });
+      setInteractionWarnings(warnings || []);
+    } catch {
+      setInteractionWarnings([]);
+    } finally {
+      setInteractionChecking(false);
+    }
+  }, [drugCatalog]);
 
   // Thống kê đơn thuốc
   const stats = useMemo(() => {
@@ -211,6 +263,15 @@ export const PharmacyPage: React.FC = () => {
     // 2. Kiểm tra đơn đã bị hủy hoặc thay thế
     if (record.status === 'Đã hủy') {
       showToast(`Toa thuốc [${record.prescriptionCode}] đã bị hủy bởi Bác sĩ lâm sàng, không được phép cấp phát!`, 'error');
+      return;
+    }
+
+    // 2b. Kiểm tra thanh toán viện phí đơn thuốc (khi có hóa đơn chưa thanh toán)
+    if (record.paymentStatus === 'Unpaid') {
+      showToast(
+        `Toa thuốc [${record.prescriptionCode}] chưa thanh toán hóa đơn viện phí ${record.billingCode || ''}. Vui lòng hướng dẫn người bệnh qua Quầy Thu Ngân trước khi cấp phát!`,
+        'warning'
+      );
       return;
     }
 
@@ -294,16 +355,45 @@ export const PharmacyPage: React.FC = () => {
     }
   };
 
-  // Thao tác: Thêm thuốc mới vào kho
-  const handleAddNewDrug = (values: any) => {
+  // Thao tác: Thêm thuốc mới vào kho (lưu qua API /pharmacy/inventory)
+  const handleAddNewDrug = async (values: any) => {
     if (!permissions.canManagePharmacyInventory) {
       showToast(permissions.getLockTooltip('canManagePharmacyInventory'), 'warning');
       return;
     }
 
+    const normalizedCode = values.code.toUpperCase().trim();
+    const batchNumber = values.batchNumber || `LOT-${Date.now().toString().slice(-6)}`;
+    const expiryDate = values.expiryDate ? values.expiryDate.format('MM/YYYY') : '12/2027';
+
+    try {
+      await api.post('/pharmacy/inventory', {
+        drugCode: normalizedCode,
+        name: values.name.trim(),
+        activeIngredient: values.activeIngredient?.trim() || '',
+        category: values.category || 'Khác',
+        unit: values.unit || 'Viên',
+        unitPrice: Number(values.unitPrice),
+        stockQuantity: Number(values.stockQuantity || 100),
+        minThreshold: Number(values.minStock || 100),
+        lotNumber: batchNumber,
+        expiryDate,
+        manufacturer: values.manufacturer || 'Dược phẩm Việt Nam',
+        isBhytCovered: values.category ? !String(values.category).includes('Ngoài DM BHYT') : true,
+        bhytCoveredRate: values.category && String(values.category).includes('Ngoài DM BHYT') ? 0.0 : 1.0,
+        standardDosage: values.defaultDosage || 'Theo chỉ định của bác sĩ',
+      });
+      await fetchPharmacyData();
+    } catch (err: any) {
+      if (err?.response) {
+        showToast(err.response?.data?.message || 'Không thể lưu thuốc mới vào kho máy chủ.', 'error');
+        return;
+      }
+    }
+
     const newDrug: HospitalDrugItem = {
       id: `D-${Date.now()}`,
-      code: values.code.toUpperCase(),
+      code: normalizedCode,
       name: values.name,
       activeIngredient: values.activeIngredient,
       category: values.category,
@@ -313,8 +403,8 @@ export const PharmacyPage: React.FC = () => {
       bhytCoveredRate: Number(values.bhytCoveredRate || 80),
       stockQuantity: Number(values.stockQuantity || 100),
       minStock: Number(values.minStock || 50),
-      batchNumber: values.batchNumber || `LOT-${Date.now().toString().slice(-6)}`,
-      expiryDate: values.expiryDate ? values.expiryDate.format('YYYY-MM-DD') : '2028-12-31',
+      batchNumber,
+      expiryDate,
       manufacturer: values.manufacturer || 'Dược phẩm Việt Nam',
       country: values.country || 'Việt Nam',
       dosageForm: values.dosageForm || 'Viên nén',
@@ -331,18 +421,40 @@ export const PharmacyPage: React.FC = () => {
     showSuccessAlert('Thêm thuốc thành công!', `Thuốc ${newDrug.name} (${newDrug.code}) đã được nhập vào danh mục Dược viện.`);
   };
 
-  // Thao tác: Cập nhật tồn kho
-  const handleUpdateStock = (values: any) => {
+  // Thao tác: Cập nhật tồn kho (đồng bộ qua API /pharmacy/inventory/{drugCode})
+  const handleUpdateStock = async (values: any) => {
     if (!permissions.canManagePharmacyInventory || !editingDrug) return;
 
     const nextQty = Number(values.stockQuantity);
+    const nextMin = Number(values.minStock);
+
+    try {
+      await api.put(`/pharmacy/inventory/${encodeURIComponent(editingDrug.code)}`, {
+        drugCode: editingDrug.code,
+        name: editingDrug.name,
+        stockQuantity: nextQty,
+        minThreshold: nextMin,
+        unitPrice: editingDrug.unitPrice,
+        lotNumber: editingDrug.batchNumber,
+        expiryDate: editingDrug.expiryDate,
+        isBhytCovered: editingDrug.bhytCoveredRate > 0,
+        bhytCoveredRate: editingDrug.bhytCoveredRate > 0 ? editingDrug.bhytCoveredRate / 100 : 0,
+      });
+      await fetchPharmacyData();
+    } catch (err: any) {
+      if (err?.response) {
+        showToast(err.response?.data?.message || 'Không thể cập nhật tồn kho trên máy chủ.', 'error');
+        return;
+      }
+    }
+
     const updated = drugCatalog.map((d) => {
       if (d.id === editingDrug.id) {
         return {
           ...d,
           stockQuantity: nextQty,
-          minStock: Number(values.minStock),
-          status: (nextQty === 0 ? 'OutOfStock' : nextQty <= values.minStock ? 'LowStock' : 'InStock') as any,
+          minStock: nextMin,
+          status: (nextQty === 0 ? 'OutOfStock' : nextQty <= nextMin ? 'LowStock' : 'InStock') as any,
         };
       }
       return d;
@@ -354,9 +466,15 @@ export const PharmacyPage: React.FC = () => {
     showToast(`Đã cập nhật tồn kho cho thuốc ${editingDrug.name}: ${nextQty} ${editingDrug.unit}`, 'success');
   };
 
-  // In đơn thuốc
-  const handlePrintPrescription = (_record: PrescriptionDispenseItem) => {
-    window.print();
+  // In đơn thuốc (mở bản xem trước #printable-prescription trước khi gọi window.print để tránh in trang trắng)
+  const handlePrintPrescription = (record: PrescriptionDispenseItem) => {
+    setSelectedPrescription(record);
+    if (!isDetailModalOpen) {
+      setIsDetailModalOpen(true);
+      setTimeout(() => window.print(), 260);
+    } else {
+      window.print();
+    }
   };
 
   return (
@@ -381,7 +499,7 @@ export const PharmacyPage: React.FC = () => {
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 6 }}>
             <MedicineBoxOutlined style={{ fontSize: 28 }} />
             <Title level={3} style={{ color: '#ffffff', margin: 0, fontWeight: 700 }}>
-              Dược & Nhà Thuốc Bệnh Viện D-Medical
+              Dược &amp; Nhà Thuốc {HOSPITAL_CONFIG.shortName}
             </Title>
             <Tag color="cyan" style={{ fontSize: 13, padding: '2px 10px', borderRadius: 12, fontWeight: 600 }}>
               Kho Dược GPP Chuẩn
@@ -637,17 +755,28 @@ export const PharmacyPage: React.FC = () => {
                         title: 'Trạng Thái',
                         dataIndex: 'status',
                         key: 'status',
-                        width: 140,
+                        width: 170,
                         align: 'center',
-                        render: (status: string) => {
-                          if (status === 'Đã cấp phát') {
-                            return <Tag color="success" style={{ fontWeight: 600, borderRadius: 10 }}>Đã Cấp Phát</Tag>;
-                          }
-                          if (status === 'Chờ cấp phát') {
-                            return <Tag color="warning" style={{ fontWeight: 600, borderRadius: 10 }}>Chờ Cấp Thuốc</Tag>;
-                          }
-                          return <Tag color="default">{status}</Tag>;
-                        },
+                        render: (status: string, record: PrescriptionDispenseItem) => (
+                          <Space direction="vertical" size={4} align="center">
+                            {status === 'Đã cấp phát' ? (
+                              <Tag color="success" style={{ fontWeight: 600, borderRadius: 10, margin: 0 }}>Đã Cấp Phát</Tag>
+                            ) : status === 'Chờ cấp phát' ? (
+                              <Tag color="warning" style={{ fontWeight: 600, borderRadius: 10, margin: 0 }}>Chờ Cấp Thuốc</Tag>
+                            ) : (
+                              <Tag color="default" style={{ margin: 0 }}>{status}</Tag>
+                            )}
+                            {record.paymentStatus === 'Unpaid' ? (
+                              <Tag color="error" style={{ fontSize: 11, margin: 0 }}>
+                                Chưa nộp tiền {record.billingCode ? `(${record.billingCode})` : ''}
+                              </Tag>
+                            ) : status === 'Chờ cấp phát' ? (
+                              <Tag color="cyan" style={{ fontSize: 11, margin: 0 }}>
+                                Đã thu phí / BHYT miễn
+                              </Tag>
+                            ) : null}
+                          </Space>
+                        ),
                       },
                       {
                         title: 'Thao Tác Nghiệp Vụ',
@@ -669,19 +798,24 @@ export const PharmacyPage: React.FC = () => {
                               </Button>
                             </Tooltip>
 
-                            {/* Nút Cấp phát thuốc - Được khóa bằng RBAC nếu không phải Dược sĩ / Admin */}
+                            {/* Nút Cấp phát thuốc - Khóa nếu không phải Dược sĩ hoặc đơn chưa thanh toán */}
                             {record.status === 'Chờ cấp phát' ? (
                               <RbacButton
                                 allowed={permissions.canDispenseMedicine}
+                                extraDisabled={record.paymentStatus === 'Unpaid'}
                                 lockTooltip={permissions.getLockTooltip('canDispenseMedicine')}
-                                allowedTooltip="Xác nhận cấp phát thuốc cho người bệnh"
+                                allowedTooltip={
+                                  record.paymentStatus === 'Unpaid'
+                                    ? `Chưa thể cấp phát: Chờ thanh toán hóa đơn ${record.billingCode || 'thuốc'} tại Quầy Thu Ngân`
+                                    : 'Xác nhận cấp phát thuốc cho người bệnh'
+                                }
                                 size="small"
                                 type="primary"
                                 icon={<CheckCircleOutlined />}
                                 onClick={() => handleDispense(record)}
                                 allowedStyle={{
-                                  backgroundColor: '#0284c7',
-                                  borderColor: '#0284c7',
+                                  backgroundColor: record.paymentStatus === 'Unpaid' ? '#94a3b8' : '#0284c7',
+                                  borderColor: record.paymentStatus === 'Unpaid' ? '#94a3b8' : '#0284c7',
                                 }}
                               >
                                 Cấp Phát
@@ -729,7 +863,7 @@ export const PharmacyPage: React.FC = () => {
                         style={{ width: '100%' }}
                         size="middle"
                       >
-                        {DRUG_CATEGORIES.map((cat) => (
+                        {['Tất cả nhóm thuốc', ...Array.from(new Set(drugCatalog.map((d) => d.category)))].map((cat) => (
                           <Option key={cat} value={cat}>
                             {cat}
                           </Option>
@@ -921,12 +1055,15 @@ export const PharmacyPage: React.FC = () => {
                         <Form.Item label="Chọn Thuốc thứ nhất:">
                           <Select
                             value={selectedDrug1}
-                            onChange={setSelectedDrug1}
+                            onChange={(val) => {
+                              setSelectedDrug1(val);
+                              void handleCheckDrugInteraction(val, selectedDrug2);
+                            }}
                             style={{ width: '100%' }}
                             showSearch
                             optionFilterProp="children"
                           >
-                            {drugCatalog.slice(0, 30).map((d) => (
+                            {drugCatalog.map((d) => (
                               <Option key={d.code} value={d.code}>
                                 {d.name} ({d.activeIngredient})
                               </Option>
@@ -938,12 +1075,15 @@ export const PharmacyPage: React.FC = () => {
                         <Form.Item label="Chọn Thuốc thứ hai:">
                           <Select
                             value={selectedDrug2}
-                            onChange={setSelectedDrug2}
+                            onChange={(val) => {
+                              setSelectedDrug2(val);
+                              void handleCheckDrugInteraction(selectedDrug1, val);
+                            }}
                             style={{ width: '100%' }}
                             showSearch
                             optionFilterProp="children"
                           >
-                            {drugCatalog.slice(0, 30).map((d) => (
+                            {drugCatalog.map((d) => (
                               <Option key={d.code} value={d.code}>
                                 {d.name} ({d.activeIngredient})
                               </Option>
@@ -953,6 +1093,18 @@ export const PharmacyPage: React.FC = () => {
                       </Col>
                     </Row>
 
+                    <div style={{ marginBottom: 12 }}>
+                      <Button
+                        type="primary"
+                        icon={<ThunderboltOutlined />}
+                        loading={interactionChecking}
+                        onClick={() => void handleCheckDrugInteraction(selectedDrug1, selectedDrug2)}
+                        style={{ backgroundColor: '#0284c7', borderColor: '#0284c7' }}
+                      >
+                        Phân Tích Tương Tác Dược Lâm Sàng (AI)
+                      </Button>
+                    </div>
+
                     <Divider />
 
                     {/* Kết quả phân tích tương tác */}
@@ -960,18 +1112,27 @@ export const PharmacyPage: React.FC = () => {
                       <Title level={5} style={{ color: '#0f172a', marginBottom: 8 }}>
                         Kết Quả Phân Tích Dược Lâm Sàng:
                       </Title>
-                      {selectedDrug1 === 'AUG-1G' && selectedDrug2.includes('CONCOR') ? (
+                      {interactionWarnings.length > 0 ? (
                         <div>
-                          <Tag color="green">Mức độ: An toàn - Không có tương tác đối kháng nghiêm trọng</Tag>
-                          <p style={{ marginTop: 8, color: '#334155' }}>
-                            Augmentin 1g (kháng sinh) và Bisoprolol (hạ áp chẹn beta) có thể dùng chung theo phác đồ điều trị nhiễm khuẩn hô hấp trên bệnh nhân tăng huyết áp.
+                          <Tag color="error">Mức độ: Phát hiện {interactionWarnings.length} cảnh báo tương tác / thận trọng</Tag>
+                          <ul style={{ marginTop: 10, paddingLeft: 18, color: '#991b1b', fontWeight: 500 }}>
+                            {interactionWarnings.map((w, idx) => (
+                              <li key={idx} style={{ marginBottom: 4 }}>{w}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      ) : selectedDrug1 === selectedDrug2 ? (
+                        <div>
+                          <Tag color="warning">Cảnh báo: Trùng hoạt chất / Hai lựa chọn giống nhau</Tag>
+                          <p style={{ marginTop: 8, color: '#92400e' }}>
+                            Hai thuốc đang chọn có cùng mã thuốc. Tránh kê trùng gây quá liều hoạt chất cho người bệnh.
                           </p>
                         </div>
                       ) : (
                         <div>
-                          <Tag color="blue">Mức độ: Tương thích bình thường</Tag>
+                          <Tag color="green">Mức độ: Chưa ghi nhận tương tác đối kháng nghiêm trọng</Tag>
                           <p style={{ marginTop: 8, color: '#334155' }}>
-                            Không ghi nhận tương tác bất lợi nguy hiểm trong cơ sở dữ liệu Dược lâm sàng quốc gia giữa 2 loại thuốc này. Lưu ý uống cách nhau tối thiểu 1-2 giờ nếu có thuốc bảo vệ niêm mạc dạ dày (antacid).
+                            Hệ thống Dược lâm sàng AI chưa ghi nhận tương tác chống chỉ định giữa cặp thuốc đã chọn. Luôn đối chiếu thêm tiền sử dị ứng và chức năng gan/thận trên hồ sơ EMR trước khi cấp phát.
                           </p>
                         </div>
                       )}
@@ -1009,12 +1170,20 @@ export const PharmacyPage: React.FC = () => {
             <RbacButton
               key="dispense"
               allowed={permissions.canDispenseMedicine}
+              extraDisabled={selectedPrescription?.paymentStatus === 'Unpaid'}
               lockTooltip={permissions.getLockTooltip('canDispenseMedicine')}
-              allowedTooltip="Xác nhận cấp phát toa thuốc"
+              allowedTooltip={
+                selectedPrescription?.paymentStatus === 'Unpaid'
+                  ? `Chưa thể cấp phát: Chờ thanh toán hóa đơn ${selectedPrescription?.billingCode || 'thuốc'}`
+                  : 'Xác nhận cấp phát toa thuốc'
+              }
               type="primary"
               icon={<CheckCircleOutlined />}
               onClick={() => selectedPrescription && handleDispense(selectedPrescription)}
-              allowedStyle={{ backgroundColor: '#0284c7' }}
+              allowedStyle={{
+                backgroundColor: selectedPrescription?.paymentStatus === 'Unpaid' ? '#94a3b8' : '#0284c7',
+                borderColor: selectedPrescription?.paymentStatus === 'Unpaid' ? '#94a3b8' : '#0284c7',
+              }}
             >
               Xác Nhận Cấp Phát
             </RbacButton>
@@ -1024,7 +1193,21 @@ export const PharmacyPage: React.FC = () => {
         centered
       >
         {selectedPrescription && (
-          <div>
+          <div id="printable-prescription" style={{ background: '#ffffff', color: '#0f172a', padding: 12, borderRadius: 8 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '2px solid #0284c7', paddingBottom: 8, marginBottom: 12 }}>
+              <div>
+                <div style={{ fontSize: 12.5, fontWeight: 800, color: '#0369a1' }}>
+                  {HOSPITAL_CONFIG.upperName} - KHOA DƯỢC
+                </div>
+                <div style={{ fontSize: 11, color: '#64748b' }}>
+                  {HOSPITAL_CONFIG.address} • Hotline: {HOSPITAL_CONFIG.deskPhone}
+                </div>
+              </div>
+              <div style={{ textAlign: 'right', fontSize: 11 }}>
+                <div>Mã toa: <strong style={{ fontFamily: 'monospace', color: '#0284c7' }}>{selectedPrescription.prescriptionCode}</strong></div>
+                <div>Ngày kê: <strong>{selectedPrescription.createdAt}</strong></div>
+              </div>
+            </div>
             <Descriptions bordered size="small" column={2} style={{ marginBottom: 16 }}>
               <Descriptions.Item label="Bệnh nhân">
                 <strong>{selectedPrescription.patientName}</strong> ({selectedPrescription.patientCode})
@@ -1056,7 +1239,7 @@ export const PharmacyPage: React.FC = () => {
             </Title>
             <Table
               dataSource={selectedPrescription.medicines}
-              rowKey="drugCode"
+              rowKey={(r, idx) => `${r.drugCode}-${r.drugName}-${idx ?? 0}`}
               pagination={false}
               scroll={{ x: 'max-content' }}
               size="small"
@@ -1118,6 +1301,19 @@ export const PharmacyPage: React.FC = () => {
                 <strong style={{ fontSize: 16, color: '#0284c7' }}>{formatCurrency(selectedPrescription.totalAmount)}</strong>
               </div>
             </div>
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 18, fontSize: 12, textAlign: 'center' }}>
+              <div style={{ width: '44%' }}>
+                <strong>DƯỢC SĨ CẤP PHÁT</strong>
+                <div style={{ marginTop: 22, color: '#0369a1' }}>
+                  {selectedPrescription.dispensedBy || `Quầy Dược ${HOSPITAL_CONFIG.shortName}`}
+                </div>
+              </div>
+              <div style={{ width: '44%' }}>
+                <strong>BÁC SĨ KÊ ĐƠN</strong>
+                <div style={{ marginTop: 22, color: '#0369a1' }}>{selectedPrescription.doctorName}</div>
+              </div>
+            </div>
           </div>
         )}
       </Modal>
@@ -1155,7 +1351,7 @@ export const PharmacyPage: React.FC = () => {
             <Col span={10}>
               <Form.Item name="category" label="Nhóm Thuốc Lâm Sàng" initialValue="Kháng sinh & Kháng khuẩn">
                 <Select>
-                  {DRUG_CATEGORIES.filter((c) => c !== 'Tất cả nhóm thuốc').map((cat) => (
+                  {['Kháng sinh Beta-lactam', 'Kháng sinh Cephalosporin', 'Kháng sinh Macrolide', 'Kháng sinh Quinolon', 'Giảm đau - Hạ sốt', 'Cơ xương khớp - NSAID', 'Tim mạch - Huyết áp', 'Nội tiết - Đái tháo đường', 'Tiêu hóa - Giảm acid PPI', 'Hô hấp - Long đờm', 'Chống dị ứng', 'Nhãn khoa', 'Da liễu - Kháng sinh tại chỗ', 'Vitamin & Hỗ trợ (Ngoài DM BHYT)'].map((cat) => (
                     <Option key={cat} value={cat}>
                       {cat}
                     </Option>

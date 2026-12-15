@@ -39,7 +39,7 @@ export const AuditLogPage: React.FC = () => {
           hanhDong: ex.isDigitallySigned ? 'KÝ SỐ BỆNH ÁN EMR & ĐƠN THUỐC' : 'LẬP PHIẾU KHÁM SOAP',
           module: 'Khám bệnh & EMR',
           chiTiet: `Hồ sơ ${ex.examinationCode} — BN ${ex.patientName} (${ex.patientCode}). Chẩn đoán ICD-10: ${ex.icd10Code} (${ex.icd10Name}).`,
-          ipAddress: '10.0.12.24',
+          ipAddress: 'SQL-LuotKham',
           isAiAction: false,
         });
       });
@@ -48,12 +48,12 @@ export const AuditLogPage: React.FC = () => {
         liveLogs.push({
           id: `sql-bl-${b.id || i}`,
           thoiGian: `${b.ngayLap}:00`,
-          nguoiThucHien: b.status === 'Paid' ? 'Đặng Thu Trang (Thu ngân)' : 'Hệ thống Viện phí',
+          nguoiThucHien: b.nguoiThuTien || (b.status === 'Paid' ? 'Quầy Thu ngân (SePay/Cashier)' : 'Hệ thống Viện phí'),
           vaiTro: 'Cashier',
           hanhDong: b.status === 'Paid' ? `XÁC NHẬN THU VIỆN PHÍ (${b.phuongThucThanhToan || 'VietQR'})` : 'TẠO HÓA ĐƠN VIỆN PHÍ',
           module: 'Tài chính & SePay',
           chiTiet: `Mã TT ${b.maThanhToan || b.maHoaDon} — BN ${b.tenBenhNhan}: ${Number(b.tongTien || 0).toLocaleString('vi-VN')} VNĐ.${b.transactionRef ? ` Ref: ${b.transactionRef}` : ''}`,
-          ipAddress: '10.0.12.31',
+          ipAddress: 'SQL-HoaDon',
           isAiAction: false,
         });
       });
@@ -62,12 +62,12 @@ export const AuditLogPage: React.FC = () => {
         liveLogs.push({
           id: `sql-qt-${q.id || i}`,
           thoiGian: dayjs(q.createdAt).format('YYYY-MM-DD HH:mm:ss'),
-          nguoiThucHien: q.priority === 'Normal' ? 'Trần Thị Hương (Tiếp nhận)' : 'Lê Hoàng Nam (Sàng lọc)',
+          nguoiThucHien: q.priority === 'Normal' ? 'Bộ phận Tiếp nhận / Kiosk' : 'Nhân viên Sàng lọc (Triage)',
           vaiTro: q.priority === 'Normal' ? 'Receptionist' : 'Triage',
           hanhDong: q.priority === 'Emergency' ? 'XÁC NHẬN CẤP CỨU ƯU TIÊN' : 'CẤP SỐ THỨ TỰ HÀNG CHỜ',
           module: 'Tiếp nhận & Sàng lọc',
           chiTiet: `Cấp STT #${q.sequenceNumber} cho BN ${q.patientName} (${q.patientCode}) tại ${q.departmentName}.`,
-          ipAddress: '10.0.12.15',
+          ipAddress: 'SQL-HangCho',
           isAiAction: false,
         });
       });
@@ -77,11 +77,11 @@ export const AuditLogPage: React.FC = () => {
           id: `sql-ap-${a.id || i}`,
           thoiGian: dayjs(a.createdAt).isValid() ? dayjs(a.createdAt).format('YYYY-MM-DD HH:mm:ss') : `${a.appointmentDate} 08:00:00`,
           nguoiThucHien: `BN ${a.patientName}`,
-          vaiTro: a.sourceApp || 'Mobile App',
+          vaiTro: a.sourceApp || 'Web / Mobile',
           hanhDong: a.status === 'CheckedIn' ? 'CHECK-IN QR TẠI SẢNH' : 'ĐẶT LỊCH KHÁM TRỰC TUYẾN',
           module: 'Cổng Đặt lịch & Kiosk',
           chiTiet: `Lịch hẹn ${a.departmentName} (${a.appointmentDate} ${a.appointmentTime}) — Trạng thái: ${a.status}.`,
-          ipAddress: '14.226.12.89',
+          ipAddress: 'SQL-LichHen',
           isAiAction: false,
         });
       });
@@ -107,11 +107,11 @@ export const AuditLogPage: React.FC = () => {
     if (!searchKeyword) return true;
     const q = searchKeyword.toLowerCase();
     return (
-      doc._id.toLowerCase().includes(q) ||
-      doc.doctorName.toLowerCase().includes(q) ||
-      doc.promptText.toLowerCase().includes(q) ||
-      doc.responseText.toLowerCase().includes(q) ||
-      doc.actionType.toLowerCase().includes(q)
+      String(doc._id || doc.id || '').toLowerCase().includes(q) ||
+      (doc.doctorName || '').toLowerCase().includes(q) ||
+      (doc.promptText || '').toLowerCase().includes(q) ||
+      (doc.responseText || '').toLowerCase().includes(q) ||
+      (doc.actionType || '').toLowerCase().includes(q)
     );
   });
 
@@ -261,7 +261,7 @@ export const AuditLogPage: React.FC = () => {
                   <Badge count={mongoLogs.length} offset={[8, -2]} color="#10b981" />
                 </span>
               ),
-              children: <Table dataSource={filteredMongoLogs} columns={mongoColumns} rowKey="_id" scroll={{ x: 'max-content' }} />,
+              children: <Table dataSource={filteredMongoLogs} columns={mongoColumns} rowKey={(r) => r._id || r.id || ''} scroll={{ x: 'max-content' }} />,
             },
           ]}
         />

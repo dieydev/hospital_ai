@@ -1,4 +1,6 @@
 import api from './api';
+import { isStrictMode } from '../utils/modeHelper';
+import type { KioskClsReturnResponse } from './kioskService';
 
 export interface DepartmentItem {
   id: string;
@@ -232,7 +234,11 @@ export const queueService = {
         return apiTicket;
       }
       return response.data;
-    } catch (err) {
+    } catch (err: any) {
+      if (err?.response || isStrictMode()) {
+        const msg = err?.response?.data?.message || err?.message || 'Không thể cấp số thứ tự hàng chờ.';
+        throw new Error(msg);
+      }
       console.warn('⚡ [queueService] issueQueueTicket API failed, generating local fallback ticket:', err);
       const newSeq = localQueueTickets.length + 101;
       const dept = localDepartments.find((d) => d.id === params.departmentId) || localDepartments[0];
@@ -280,7 +286,11 @@ export const queueService = {
         persistLocalTickets();
       }
       return response.data;
-    } catch (err) {
+    } catch (err: any) {
+      if (err?.response || isStrictMode()) {
+        const msg = err?.response?.data?.message || err?.message || 'Không thể cập nhật trạng thái hàng chờ.';
+        throw new Error(msg);
+      }
       console.warn('⚡ [queueService] updateQueueTicketStatus fallback:', err);
       const ticket = localQueueTickets.find((t) => t.id === ticketId);
       if (ticket) {
@@ -304,7 +314,14 @@ export const queueService = {
     try {
       const response = await api.post(`/queue/departments/${departmentId}/call-next`);
       return response.data;
-    } catch (err) {
+    } catch (err: any) {
+      if (err?.response?.status === 404) {
+        return null;
+      }
+      if (err?.response || isStrictMode()) {
+        const msg = err?.response?.data?.message || err?.message || 'Không thể gọi bệnh nhân tiếp theo.';
+        throw new Error(msg);
+      }
       console.warn('⚡ [queueService] callNextPatient fallback:', err);
       const nextTicket = localQueueTickets.find(
         (t) => (t.departmentId === departmentId || !departmentId) && t.status === 'Waiting'
@@ -314,6 +331,28 @@ export const queueService = {
         return nextTicket;
       }
       return null;
+    }
+  },
+
+  async markClsReturn(qrCodeOrCode: string): Promise<KioskClsReturnResponse> {
+    try {
+      const response = await api.post<KioskClsReturnResponse>('/queue/cls-return', { qrCodeOrCode });
+      return { ...response.data, isOfflineFallback: false };
+    } catch (err: any) {
+      if (err?.response) {
+        const data = err.response.data || {};
+        return {
+          outcome: data.outcome || 'NOT_FOUND',
+          message: data.message || 'Không thể xác nhận bệnh nhân quay lại đọc kết quả CLS.',
+          examinationCode: data.examinationCode,
+          unpaidBilling: data.unpaidBilling,
+          completedCount: data.completedCount || 0,
+          pendingCount: data.pendingCount || 0,
+          serviceItems: data.serviceItems || [],
+          isOfflineFallback: false,
+        };
+      }
+      throw new Error('Không thể kết nối Máy chủ Bệnh viện để xác nhận quay lại phòng khám.');
     }
   },
 };

@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:provider/provider.dart';
+import '../../providers/auth_provider.dart';
+import '../../providers/patient_provider.dart';
 import '../appointment/book_appointment_view.dart';
 import '../appointment/my_appointments_view.dart';
 
@@ -12,74 +15,82 @@ class MedicationReminderView extends StatefulWidget {
 
 class _MedicationReminderViewState extends State<MedicationReminderView> {
   int _selectedDayIndex = 2; // Hôm nay
+  late final List<Map<String, dynamic>> _days;
+  final List<Map<String, dynamic>> _medications = [];
+  ExaminationRecord? _latestPrescriptionExam;
 
-  final List<Map<String, dynamic>> _days = [
-    {'day': 'T.Hai', 'date': '24/09'},
-    {'day': 'T.Ba', 'date': '25/09'},
-    {'day': 'Hôm nay', 'date': '26/09'},
-    {'day': 'T.Năm', 'date': '27/09'},
-    {'day': 'T.Sáu', 'date': '28/09'},
-    {'day': 'T.Bảy', 'date': '29/09'},
-    {'day': 'C.Nhật', 'date': '30/09'},
-  ];
+  @override
+  void initState() {
+    super.initState();
+    final now = DateTime.now();
+    const weekdayLabels = ['T.Hai', 'T.Ba', 'T.Tư', 'T.Năm', 'T.Sáu', 'T.Bảy', 'C.Nhật'];
+    _days = List.generate(7, (idx) {
+      final dt = now.add(Duration(days: idx - 2));
+      final label = idx == 2 ? 'Hôm nay' : weekdayLabels[dt.weekday - 1];
+      return {
+        'day': label,
+        'date': '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}',
+      };
+    });
 
-  final List<Map<String, dynamic>> _medications = [
-    {
-      'id': 'med_1',
-      'name': 'Augmentin (Amoxicillin/Clavulanate)',
-      'dosage': '625mg • 1 viên',
-      'instruction': 'Uống sau bữa ăn no 15 phút',
-      'session': 'Sáng',
-      'time': '07:30',
-      'isTaken': true,
-      'takenAt': '07:35',
-      'doctor': 'BS. CKII Lê Văn C',
-    },
-    {
-      'id': 'med_2',
-      'name': 'Paracetamol Panadol Extra',
-      'dosage': '500mg • 1 viên',
-      'instruction': 'Uống khi còn sốt hoặc đau đầu',
-      'session': 'Sáng',
-      'time': '07:30',
-      'isTaken': true,
-      'takenAt': '07:35',
-      'doctor': 'BS. CKII Lê Văn C',
-    },
-    {
-      'id': 'med_3',
-      'name': 'Enervon-C (Bổ sung Vitamin C & B)',
-      'dosage': '500mg • 1 viên',
-      'instruction': 'Uống ngay sau bữa ăn trưa',
-      'session': 'Trưa',
-      'time': '12:30',
-      'isTaken': true,
-      'takenAt': '12:45',
-      'doctor': 'BS. CKII Lê Văn C',
-    },
-    {
-      'id': 'med_4',
-      'name': 'Augmentin (Amoxicillin/Clavulanate)',
-      'dosage': '625mg • 1 viên',
-      'instruction': 'Uống sau bữa ăn tối',
-      'session': 'Tối',
-      'time': '19:30',
-      'isTaken': false,
-      'takenAt': null,
-      'doctor': 'BS. CKII Lê Văn C',
-    },
-    {
-      'id': 'med_5',
-      'name': 'Omeprazole',
-      'dosage': '20mg • 1 viên',
-      'instruction': 'Uống trước khi đi ngủ 30 phút với nước ấm',
-      'session': 'Tối',
-      'time': '21:30',
-      'isTaken': false,
-      'takenAt': null,
-      'doctor': 'BS. CKII Lê Văn C',
-    },
-  ];
+    WidgetsBinding.instance.addPostFrameCallback((_) => _loadRealPrescriptions());
+  }
+
+  Future<void> _loadRealPrescriptions() async {
+    final user = context.read<AuthProvider>().user;
+    if (user == null) return;
+    final patProv = context.read<PatientProvider>();
+    await patProv.fetchMedicalHistory(user.id);
+    if (!mounted) return;
+
+    final examsWithRx = patProv.examinations.where((e) => e.prescriptionDetails.isNotEmpty).toList();
+    if (examsWithRx.isEmpty) return;
+
+    final latest = examsWithRx.first;
+    final parsed = <Map<String, dynamic>>[];
+    int seq = 0;
+
+    for (final p in latest.prescriptionDetails) {
+      final medName = (p['medicineName'] ?? '').toString().trim();
+      if (medName.isEmpty) continue;
+      final dosage = (p['dosageInstruction'] ?? 'Theo chỉ định của bác sĩ').toString();
+      final lower = dosage.toLowerCase();
+      final qty = p['quantity']?.toString() ?? '1';
+      final unit = (p['unit'] ?? 'Viên').toString();
+
+      final sessions = <Map<String, String>>[];
+      if (lower.contains('sáng')) sessions.add({'session': 'Sáng', 'time': '07:30'});
+      if (lower.contains('trưa')) sessions.add({'session': 'Trưa', 'time': '12:30'});
+      if (lower.contains('chiều') || lower.contains('tối') || lower.contains('ngủ')) {
+        sessions.add({'session': 'Tối', 'time': '19:30'});
+      }
+      if (sessions.isEmpty) {
+        sessions.add({'session': 'Sáng', 'time': '07:30'});
+      }
+
+      for (final s in sessions) {
+        seq++;
+        parsed.add({
+          'id': 'rx_${latest.id}_$seq',
+          'name': medName,
+          'dosage': 'Tổng đơn $qty $unit',
+          'instruction': dosage,
+          'session': s['session']!,
+          'time': s['time']!,
+          'isTaken': false,
+          'takenAt': null,
+          'doctor': latest.doctorName.isNotEmpty ? latest.doctorName : 'Bác sĩ điều trị',
+        });
+      }
+    }
+
+    setState(() {
+      _latestPrescriptionExam = latest;
+      if (_medications.isEmpty) {
+        _medications.addAll(parsed);
+      }
+    });
+  }
 
   void _toggleMedication(String id) {
     setState(() {
@@ -587,14 +598,43 @@ class _MedicationReminderViewState extends State<MedicationReminderView> {
                       const SizedBox(height: 22),
 
                       // 3. Danh sách các buổi uống thuốc
-                      _buildSessionSection('Buổi Sáng', '07:00 - 08:30', Icons.wb_sunny_rounded, const Color(0xFFF59E0B)),
-                      const SizedBox(height: 16),
-                      _buildSessionSection('Buổi Trưa', '12:00 - 13:00', Icons.wb_twilight_rounded, const Color(0xFF0284C7)),
-                      const SizedBox(height: 16),
-                      _buildSessionSection('Buổi Tối & Trước ngủ', '19:00 - 21:30', Icons.nightlight_round, const Color(0xFF6366F1)),
+                      if (_medications.isEmpty)
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(20),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(18),
+                            border: Border.all(color: const Color(0xFFBAE6FD)),
+                          ),
+                          child: Column(
+                            children: [
+                              const Icon(Icons.medication_outlined, size: 42, color: Color(0xFF0284C7)),
+                              const SizedBox(height: 10),
+                              Text(
+                                'Chưa có đơn thuốc điện tử đang điều trị',
+                                style: GoogleFonts.sora(fontSize: 14.5, fontWeight: FontWeight.bold, color: const Color(0xFF0F172A)),
+                                textAlign: TextAlign.center,
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                'Sau khi bác sĩ kê đơn tại Bệnh viện Đa khoa D-Medical Bình Dương, lịch nhắc uống thuốc sẽ tự động đồng bộ tại đây. Bạn cũng có thể bấm nút (+) bên trên để tự tạo lịch nhắc.',
+                                style: GoogleFonts.inter(fontSize: 12.5, color: const Color(0xFF64748B), height: 1.45),
+                                textAlign: TextAlign.center,
+                              ),
+                            ],
+                          ),
+                        )
+                      else ...[
+                        _buildSessionSection('Buổi Sáng', '07:00 - 08:30', Icons.wb_sunny_rounded, const Color(0xFFF59E0B)),
+                        const SizedBox(height: 16),
+                        _buildSessionSection('Buổi Trưa', '12:00 - 13:00', Icons.wb_twilight_rounded, const Color(0xFF0284C7)),
+                        const SizedBox(height: 16),
+                        _buildSessionSection('Buổi Tối & Trước ngủ', '19:00 - 21:30', Icons.nightlight_round, const Color(0xFF6366F1)),
+                      ],
                       const SizedBox(height: 24),
 
-                      // 4. Lịch hẹn tái khám gắn liền với đơn thuốc
+                      // 4. Lịch hẹn tái khám gắn liền với đơn thuốc thực tế (nếu có)
                       Container(
                         padding: const EdgeInsets.all(16),
                         decoration: BoxDecoration(
@@ -653,7 +693,9 @@ class _MedicationReminderViewState extends State<MedicationReminderView> {
                                       ),
                                       const SizedBox(height: 2),
                                       Text(
-                                        '08:30 • Thứ Hai, 05/10/2026\nKhoa Nội Tổng Hợp - BS. Lê Văn C',
+                                        _latestPrescriptionExam != null
+                                            ? '${_latestPrescriptionExam!.departmentName} - ${_latestPrescriptionExam!.doctorName}\n${_latestPrescriptionExam!.followUpAppointment.isNotEmpty ? _latestPrescriptionExam!.followUpAppointment : "Theo dõi theo chỉ định bác sĩ"}'
+                                            : 'Bệnh viện Đa khoa D-Medical Bình Dương\nChủ động đặt lịch khám / tái khám trực tuyến qua ứng dụng',
                                         style: GoogleFonts.inter(
                                           fontSize: 12,
                                           color: const Color(0xFF15803D),
@@ -694,7 +736,7 @@ class _MedicationReminderViewState extends State<MedicationReminderView> {
                                   child: OutlinedButton.icon(
                                     style: OutlinedButton.styleFrom(
                                       side: const BorderSide(color: Color(0xFF0284C7)),
-                                      backgroundColor: const Color(0xFFFAF5FF),
+                                      backgroundColor: const Color(0xFFF0F9FF),
                                       padding: const EdgeInsets.symmetric(vertical: 9),
                                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                                     ),
@@ -702,11 +744,11 @@ class _MedicationReminderViewState extends State<MedicationReminderView> {
                                       Navigator.push(
                                         context,
                                         MaterialPageRoute(
-                                          builder: (_) => const BookAppointmentView(
-                                            isFollowUp: true,
-                                            initialDepartment: 'Khoa Nội Tổng Hợp',
-                                            initialDoctor: 'BS. Lê Văn C',
-                                            previousRecordCode: 'EMR2026-0015',
+                                          builder: (_) => BookAppointmentView(
+                                            isFollowUp: _latestPrescriptionExam != null,
+                                            initialDepartment: _latestPrescriptionExam?.departmentName ?? 'Khoa Nội Tổng Hợp',
+                                            initialDoctor: _latestPrescriptionExam?.doctorName,
+                                            previousRecordCode: _latestPrescriptionExam?.examinationCode,
                                           ),
                                         ),
                                       );

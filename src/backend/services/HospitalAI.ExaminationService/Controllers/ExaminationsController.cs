@@ -375,4 +375,47 @@ public class ExaminationsController : ControllerBase
         }
     }
 
+    /// <summary>
+    /// Liên thông Đơn thuốc điện tử quốc gia (Thông tư 26/2025/TT-BYT - Cơ chế mô phỏng tại Đồ án).
+    /// </summary>
+    [HttpPost("{id:guid}/sync-national-erx")]
+    [Authorize(Roles = "Doctor,Admin")]
+    public async Task<IActionResult> SyncNationalPrescription(Guid id)
+    {
+        if (id == Guid.Empty)
+            return BadRequest(new { message = "Mã ID lượt khám không hợp lệ." });
+
+        if (!User.IsInRole("Admin"))
+        {
+            Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var doctorId);
+            if (doctorId == Guid.Empty)
+                return Unauthorized(new { message = "Không xác định được danh tính Bác sĩ đăng nhập." });
+
+            var (exists, isOwner) = await _examinationService.CheckDoctorOwnershipAsync(id, doctorId);
+            if (!exists)
+                return NotFound(new { message = $"Không tìm thấy phiếu khám bệnh với ID {id}" });
+            if (!isOwner)
+                return Forbid();
+        }
+
+        try
+        {
+            var result = await _examinationService.SyncNationalPrescriptionAsync(id);
+            return Ok(result);
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(new { message = ex.Message });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Conflict(new { message = ex.Message });
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[ExaminationsController.SyncNationalPrescription Error] {ex}");
+            return StatusCode(500, new { message = "Không thể liên thông Đơn thuốc điện tử quốc gia." });
+        }
+    }
+
 }

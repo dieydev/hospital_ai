@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Layout, Menu, Avatar, Dropdown, Typography, Badge, Button, Input, Popover, List, Tag, Tooltip, Progress } from 'antd';
+import { Layout, Menu, Avatar, Dropdown, Typography, Badge, Button, Input, Popover, List, Tag, Tooltip } from 'antd';
 import {
   DashboardOutlined,
   UserOutlined,
@@ -18,8 +18,6 @@ import {
   MenuFoldOutlined,
   ScheduleOutlined,
   CalendarOutlined,
-  SunOutlined,
-  MoonOutlined,
   InfoCircleOutlined,
   ApiOutlined,
   DisconnectOutlined,
@@ -59,7 +57,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
   const navigate = useNavigate();
   const location = useLocation();
   const { user, logout } = useAuthStore();
-  const { isDarkMode, toggleTheme } = useThemeStore();
+  const { isDarkMode } = useThemeStore();
 
   useEffect(() => {
     const syncBadges = async () => {
@@ -86,6 +84,33 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
           emrSigned: signedCnt,
           cls: clsCnt,
         });
+
+        setNotifications([
+          {
+            id: 1,
+            title: `Hàng chờ tiếp đón & khám hôm nay (${todayQueueCnt} ca)`,
+            description: `${todayQueueCnt} bệnh nhân đang xử lý trong hàng chờ các chuyên khoa tại BV D-Medical Bình Dương.`,
+            time: 'Trực tiếp',
+            type: 'queue',
+            read: false,
+          },
+          {
+            id: 2,
+            title: `Lịch hẹn chờ xác nhận (${pendingAptCnt} phiếu)`,
+            description: `Có ${pendingAptCnt} lịch hẹn đặt trực tuyến qua Web/Mobile cần tiếp nhận và điều phối.`,
+            time: 'Cập nhật mới',
+            type: 'appointment',
+            read: pendingAptCnt === 0,
+          },
+          {
+            id: 3,
+            title: `Hồ sơ bệnh án EMR (${signedCnt}/${examCnt} đã ký số)`,
+            description: `${clsCnt} chỉ định cận lâm sàng đã được ghi nhận trong hệ thống khám bệnh ngoại trú.`,
+            time: 'Cập nhật mới',
+            type: 'emr',
+            read: false,
+          },
+        ]);
       } catch {
         // Ignore silent badge refresh error
       }
@@ -140,32 +165,9 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
     }
   };
 
-  const [notifications, setNotifications] = useState([
-    {
-      id: 1,
-      title: 'Lịch hẹn đặt mới từ Mobile App',
-      description: 'Bệnh nhân Nguyễn Văn An (BN2026000002) vừa xác nhận tái khám Khoa Nội lúc 08:00 hôm nay',
-      time: '5 phút trước',
-      type: 'appointment',
-      read: false,
-    },
-    {
-      id: 2,
-      title: 'Đã có kết quả Xét nghiệm Acid Uric & HbA1c',
-      description: 'Bệnh nhân BN2026000023 & BN2026000011 đã hoàn tất CLS và đồng bộ vào EMR',
-      time: '12 phút trước',
-      type: 'lab',
-      read: false,
-    },
-    {
-      id: 3,
-      title: 'Bệnh nhân Cấp cứu Ưu tiên ESI 1-2',
-      description: 'Tiếp nhận bệnh nhân ưu tiên khẩn tại Khoa Cấp Cứu & Hồi Sức (#108, #109)',
-      time: '18 phút trước',
-      type: 'emergency',
-      read: false,
-    },
-  ]);
+  const [notifications, setNotifications] = useState<
+    Array<{ id: number; title: string; description: string; time: string; type: string; read: boolean }>
+  >([]);
 
   const markAllAsRead = () => {
     setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
@@ -583,10 +585,13 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
               {isClinicalTeam && (
                 <>
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, marginBottom: 4 }}>
-                    <span style={{ color: isDarkMode ? '#cbd5e1' : '#64748b', fontWeight: 500 }}>Công suất giường</span>
-                    <strong style={{ color: '#0284c7' }}>428/480 (89%)</strong>
+                    <span style={{ color: '#64748b', fontWeight: 500 }}>Hàng chờ hôm nay</span>
+                    <strong style={{ color: '#0284c7' }}>{badgeCounts.queue} ca</strong>
                   </div>
-                  <Progress percent={89} strokeColor="#0284c7" size="small" showInfo={false} />
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11 }}>
+                    <span style={{ color: '#64748b', fontWeight: 500 }}>EMR đã ký số</span>
+                    <strong style={{ color: '#0369a1' }}>{badgeCounts.emrSigned}/{badgeCounts.exams}</strong>
+                  </div>
                 </>
               )}
             </div>
@@ -706,7 +711,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
                   <div><b>Trạng thái Backend Microservices:</b></div>
                   <div>Cổng Gateway Port 5000: {isGatewayOnline ? '🟢 Hoạt động (Online)' : '🔴 Mất kết nối'}</div>
                   {isAdmin ? (
-                    <div style={{ marginTop: 6, fontSize: 11, color: '#94a3b8' }}>Bấm để bật/tắt Chế độ Kiểm thử (Strict / Mock).</div>
+                    <div style={{ marginTop: 6, fontSize: 11, color: '#94a3b8' }}>Bấm để chuyển giữa Chế độ Kết nối Live và Strict API.</div>
                   ) : (
                     <div style={{ marginTop: 6, fontSize: 11, color: '#94a3b8' }}>Chỉ Quản trị viên (Admin) mới được chuyển chế độ API.</div>
                   )}
@@ -736,8 +741,8 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
                   ? 'Gateway Off'
                   : 'Gateway...'}
                 {isAdmin && (
-                  <Tag color={strictMode ? 'orange' : 'default'} style={{ margin: '0 0 0 3px', fontSize: 9.5, padding: '0 3px', borderRadius: 4 }}>
-                    {strictMode ? 'Strict' : 'Mock'}
+                  <Tag color={strictMode ? 'orange' : 'cyan'} style={{ margin: '0 0 0 3px', fontSize: 9.5, padding: '0 4px', borderRadius: 4 }}>
+                    {strictMode ? 'Strict API' : 'Live'}
                   </Tag>
                 )}
               </Tag>
@@ -792,24 +797,6 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
                 </Button>
               </Tooltip>
             )}
-
-            {/* Theme Toggle Button */}
-            <Button
-              type="text"
-              shape="circle"
-              icon={isDarkMode ? <SunOutlined style={{ fontSize: 16, color: '#f59e0b' }} /> : <MoonOutlined style={{ fontSize: 16, color: '#0284c7' }} />}
-              onClick={toggleTheme}
-              style={{
-                background: isDarkMode ? '#0f172a' : '#f8fafc',
-                border: isDarkMode ? '1px solid #334155' : '1px solid #e2e8f0',
-                width: 32,
-                height: 32,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-              title={isDarkMode ? 'Chuyển sang Chế độ Sáng' : 'Chuyển sang Chế độ Tối'}
-            />
 
             <Popover content={notificationContent} title="Thông báo Y tế" trigger="click" placement="bottomRight">
               <Badge count={notifications.filter((n) => !n.read).length} offset={[-2, 4]} color="#0284c7">

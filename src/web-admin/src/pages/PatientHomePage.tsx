@@ -871,7 +871,7 @@ export const PatientHomePage: React.FC = () => {
                 },
                 {
                   iconId: 'personal-care',
-                  title: 'Gói khám sức khỏe',
+                  title: 'Chăm sóc cá nhân & Dinh dưỡng',
                   background: 'linear-gradient(135deg, #ffe4e6 0%, #ffedd5 100%)',
                   borderColor: '#fda4af',
                   onClick: () => navigate('/booking?mode=byPackage'),
@@ -988,9 +988,9 @@ export const PatientHomePage: React.FC = () => {
 
         {/* Floating Orange Phone Button */}
         <a
-          href="tel:19001150"
+          href="tel:19008888"
           className="medpro-floating-hotline-btn"
-          title="Gọi ngay tổng đài cấp cứu & đặt lịch: 1900 1150"
+          title="Gọi ngay tổng đài cấp cứu 24/7: 1900 8888 • CSKH: 1900 6868"
         >
           <PhoneFilled style={{ fontSize: 24 }} />
         </a>
@@ -2237,10 +2237,10 @@ export const PatientHomePage: React.FC = () => {
               </div>
               <div>
                 <div style={{ fontWeight: 800, color: '#0369a1', fontSize: 14 }}>
-                  Vị Trí & Bản Đồ Bệnh Viện Đa Khoa D-Medical
+                  Vị Trí & Bản Đồ Bệnh Viện Đa Khoa D-Medical Bình Dương
                 </div>
                 <div style={{ fontSize: 12.5, color: '#475569' }}>
-                  215 Hồng Bàng, Phường 11, Quận 5, TP. Hồ Chí Minh • Mở cửa: 06:30 - 17:00 (Cấp cứu 24/7)
+                  Số 01 Đường Lê Lợi, Phường Phú Cường, TP. Thủ Dầu Một, Tỉnh Bình Dương • Mở cửa: 06:30 - 17:00 (Cấp cứu 24/7)
                 </div>
               </div>
             </div>
@@ -2258,10 +2258,10 @@ export const PatientHomePage: React.FC = () => {
                   height: 32,
                 }}
                 onClick={() => {
-                  window.location.href = 'tel:19001150';
+                  window.location.href = 'tel:19008888';
                 }}
               >
-                Cấp cứu: 1900 1150
+                Cấp cứu: 1900 8888
               </Button>
               <Button
                 type="primary"
@@ -2275,7 +2275,7 @@ export const PatientHomePage: React.FC = () => {
                   height: 32,
                 }}
                 onClick={() => {
-                  window.open('https://www.google.com/maps/dir/?api=1&destination=215+Hồng+Bàng,+Phường+11,+Quận+5,+Hồ+Chí+Minh', '_blank', 'noopener,noreferrer');
+                  window.open('https://www.google.com/maps/dir/?api=1&destination=Bệnh+viện+Đa+khoa+tỉnh+Bình+Dương,+Thủ+Dầu+Một,+Bình+Dương', '_blank', 'noopener,noreferrer');
                 }}
               >
                 Chỉ Đường Google Maps
@@ -2286,8 +2286,8 @@ export const PatientHomePage: React.FC = () => {
           {/* Map Iframe */}
           <div style={{ width: '100%', height: 260, position: 'relative' }}>
             <iframe
-              title="Bản đồ Bệnh viện Đa khoa D-Medical"
-              src="https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d3919.651036329068!2d106.6579224!3d10.7575128!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x31752eec89e13e59%3A0xb35a09c25608b47e!2zMjE1IEjhu5NuZyBCw6BuZywgUGjGsOG7nW5nIDExLCBRdeG6rW4gNSwgSOG7kyBDaMOtIE1pbmg!5e0!3m2!1svi!2s!4v1700000000000!5m2!1svi!2s"
+              title="Bản đồ Bệnh viện Đa khoa D-Medical Bình Dương"
+              src="https://www.google.com/maps?q=Thủ+Dầu+Một,+Bình+Dương&output=embed"
               width="100%"
               height="100%"
               style={{ border: 0, display: 'block' }}
@@ -2539,7 +2539,7 @@ export const PatientHomePage: React.FC = () => {
         destroyOnClose
       >
         {viewingTicketAppointment && (
-          <div style={{ textAlign: 'center', padding: '10px 0' }}>
+          <div id="printable-appointment-qr" style={{ textAlign: 'center', padding: '10px 0' }}>
             <div style={{ display: 'inline-block', padding: 14, background: '#fff', borderRadius: 16, border: '2px solid #bae6fd', marginBottom: 12 }}>
               <QRCodeSVG
                 value={appointmentService.getScannableQrValue(viewingTicketAppointment)}
@@ -2923,6 +2923,7 @@ export const PatientHomePage: React.FC = () => {
       />
       <CompleteProfileModal
         open={completeProfileModalOpen}
+        allowClose={true}
         onCancel={() => setCompleteProfileModalOpen(false)}
         onSuccess={() => setCompleteProfileModalOpen(false)}
       />

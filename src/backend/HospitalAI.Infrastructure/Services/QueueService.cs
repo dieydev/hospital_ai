@@ -75,6 +75,14 @@ public class QueueService : IQueueService
         string? VisitType = null,
         TriageVitalSignsDto? Vitals = null);
 
+    private static (DateTime StartUtc, DateTime EndUtc, DateTime VnToday) ResolveVietnamTodayWindowUtc()
+    {
+        var vnToday = DateTime.UtcNow.AddHours(7).Date;
+        var startUtc = vnToday.AddHours(-7);
+        var endUtc = startUtc.AddDays(1);
+        return (startUtc, endUtc, vnToday);
+    }
+
     public QueueService(HospitalDbContext context, IFcmNotificationService? fcmService = null)
     {
         _context = context;
@@ -98,12 +106,12 @@ public class QueueService : IQueueService
 
     public async Task<List<QueueTicketDto>> GetTodayQueueTicketsAsync(Guid? departmentId, string? status)
     {
-        var today = DateTime.UtcNow.Date;
+        var (startUtc, endUtc, _) = ResolveVietnamTodayWindowUtc();
         var query = _context.QueueTickets
             .Include(q => q.Patient)
             .Include(q => q.Department)
             .AsNoTracking()
-            .Where(q => q.CreatedAt.Date == today);
+            .Where(q => q.CreatedAt >= startUtc && q.CreatedAt < endUtc);
 
         if (departmentId.HasValue && departmentId.Value != Guid.Empty)
         {
@@ -139,7 +147,7 @@ public class QueueService : IQueueService
         await _ticketLock.WaitAsync();
         try
         {
-            var today = DateTime.UtcNow.Date;
+            var (startUtc, endUtc, today) = ResolveVietnamTodayWindowUtc();
 
             // NGUYÊN TẮC BẢO MẬT & ĐÚNG LUẬT: Không tin trực tiếp dto.Priority hay dto.PriorityReason từ client
             var priority = "Normal";
@@ -218,7 +226,7 @@ public class QueueService : IQueueService
                     .Include(q => q.Patient)
                     .Include(q => q.Department)
                     .FirstOrDefaultAsync(q => q.AppointmentId == dto.AppointmentId.Value 
-                        && q.CreatedAt.Date == today 
+                        && q.CreatedAt >= startUtc && q.CreatedAt < endUtc 
                         && (q.Status == "Waiting" || q.Status == "Calling" || q.Status == "Processing" || q.Status == "WaitingCLS"));
 
                 if (existingAptTicket != null)
@@ -236,7 +244,7 @@ public class QueueService : IQueueService
                 .Include(q => q.Department)
                 .FirstOrDefaultAsync(q => q.PatientId == dto.PatientId 
                     && q.DepartmentId == dto.DepartmentId 
-                    && q.CreatedAt.Date == today 
+                    && q.CreatedAt >= startUtc && q.CreatedAt < endUtc 
                     && (q.Status == "Waiting" || q.Status == "Calling" || q.Status == "Processing" || q.Status == "WaitingCLS"));
 
             if (existingActiveTicket != null)
@@ -259,7 +267,7 @@ public class QueueService : IQueueService
                 try
                 {
                     var lastSequence = await _context.QueueTickets
-                        .Where(q => q.DepartmentId == dto.DepartmentId && q.CreatedAt.Date == today)
+                        .Where(q => q.DepartmentId == dto.DepartmentId && q.CreatedAt >= startUtc && q.CreatedAt < endUtc)
                         .MaxAsync(q => (int?)q.SequenceNumber) ?? 100;
 
                     var ticket = new QueueTicket
@@ -388,7 +396,7 @@ public class QueueService : IQueueService
         if (targetDept == null)
             throw new KeyNotFoundException($"Không tìm thấy chuyên khoa chỉ định với ID {dto.TargetDepartmentId}");
 
-        var today = DateTime.UtcNow.Date;
+        var (startUtc, endUtc, _) = ResolveVietnamTodayWindowUtc();
         var priority = ticket.Priority;
         string? priorityReason = null;
         string? confirmedBy = null;
@@ -439,7 +447,7 @@ public class QueueService : IQueueService
                 if (ticket.DepartmentId != targetDept.Id)
                 {
                     var lastSeq = await _context.QueueTickets
-                        .Where(q => q.DepartmentId == targetDept.Id && q.CreatedAt.Date == today)
+                        .Where(q => q.DepartmentId == targetDept.Id && q.CreatedAt >= startUtc && q.CreatedAt < endUtc)
                         .MaxAsync(q => (int?)q.SequenceNumber) ?? 100;
 
                     ticket.DepartmentId = targetDept.Id;
@@ -531,11 +539,11 @@ public class QueueService : IQueueService
 
     public async Task<QueueTicketDto?> CallNextPatientAsync(Guid departmentId)
     {
-        var today = DateTime.UtcNow.Date;
+        var (startUtc, endUtc, _) = ResolveVietnamTodayWindowUtc();
         var nextTicket = await _context.QueueTickets
             .Include(q => q.Patient)
             .Include(q => q.Department)
-            .Where(q => q.DepartmentId == departmentId && q.CreatedAt.Date == today && q.Status == "Waiting")
+            .Where(q => q.DepartmentId == departmentId && q.CreatedAt >= startUtc && q.CreatedAt < endUtc && q.Status == "Waiting")
             .OrderBy(q => q.Priority == "Emergency" ? 0 : q.Priority == "Priority" ? 1 : 2)
             .ThenBy(q => q.SequenceNumber)
             .FirstOrDefaultAsync();
@@ -569,7 +577,7 @@ public class QueueService : IQueueService
 
                 var upcomingTickets = await _context.QueueTickets
                     .Include(q => q.Patient)
-                    .Where(q => q.DepartmentId == departmentId && q.CreatedAt.Date == today && q.Status == "Waiting")
+                    .Where(q => q.DepartmentId == departmentId && q.CreatedAt >= startUtc && q.CreatedAt < endUtc && q.Status == "Waiting")
                     .OrderBy(q => q.Priority == "Emergency" ? 0 : q.Priority == "Priority" ? 1 : 2)
                     .ThenBy(q => q.SequenceNumber)
                     .Take(2)

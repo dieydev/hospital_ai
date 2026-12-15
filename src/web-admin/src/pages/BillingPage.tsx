@@ -35,6 +35,7 @@ import {
   LockOutlined,
 } from '@ant-design/icons';
 import { Invoice } from '../types';
+import '../styles/prescriptionPrint.css';
 import { formatCurrency, getStatusTagColor } from '../utils/formatters';
 import { useThemeStore } from '../store/useThemeStore';
 import { usePermissions } from '../hooks/usePermissions';
@@ -101,16 +102,15 @@ export const BillingPage: React.FC = () => {
 
   useEffect(() => {
     fetchBillings();
+    fetchSepayLogs();
     const unsubscribe = signalrService.subscribeQueueUpdates((event: any) => {
       if (event?.type === 'BillingUpdated' || event?.billingId) {
         fetchBillings();
-        if (activeTab === 'sepay') {
-          fetchSepayLogs();
-        }
+        fetchSepayLogs();
       }
     });
     return () => unsubscribe();
-  }, [fetchBillings, fetchSepayLogs, activeTab]);
+  }, [fetchBillings, fetchSepayLogs]);
 
   useEffect(() => {
     if (activeTab === 'sepay') {
@@ -530,7 +530,7 @@ export const BillingPage: React.FC = () => {
         <Col xs={24} md={8}>
           <Card bordered={false} className="rounded-xl bg-white dark:bg-slate-800 hover-lift">
             <Statistic
-              title={<span className="text-xs font-semibold uppercase text-slate-500 dark:text-slate-400">QUỸ BHYT CHI TRẢ TẠM TÍNH (~70%)</span>}
+              title={<span className="text-xs font-semibold uppercase text-slate-500 dark:text-slate-400">QUỸ BHYT CHI TRẢ (QĐ 1351/QĐ-BHXH)</span>}
               value={bhytEstimated}
               formatter={(val) => formatCurrency(Number(val))}
               valueStyle={{ color: '#10b981', fontWeight: 800 }}
@@ -858,6 +858,7 @@ export const BillingPage: React.FC = () => {
         title={<span style={{ color: isDarkMode ? '#38bdf8' : '#0369a1' }}>Xem trước Hóa đơn Thu tiền Viện phí</span>}
         open={isPrintModalOpen}
         onCancel={() => setIsPrintModalOpen(false)}
+        width={680}
         footer={[
           <Button key="close" onClick={() => setIsPrintModalOpen(false)}>Đóng</Button>,
           <Button
@@ -866,8 +867,8 @@ export const BillingPage: React.FC = () => {
             icon={<PrinterOutlined />}
             style={{ backgroundColor: '#0284c7', borderColor: '#0284c7' }}
             onClick={() => {
+              window.print();
               showToast('Đã gửi lệnh tới máy in hóa đơn y tế!', 'success');
-              setIsPrintModalOpen(false);
             }}
           >
             In Hóa Đơn (A5/A4)
@@ -875,36 +876,103 @@ export const BillingPage: React.FC = () => {
         ]}
       >
         {selectedInvoice && (
-          <div style={{ padding: 16, border: '1px dashed #cbd5e1', borderRadius: 8, background: isDarkMode ? '#0f172a' : '#f8fafc' }}>
-            <div style={{ textAlign: 'center', marginBottom: 16 }}>
-              <Title level={4} style={{ margin: 0, color: '#0284c7' }}>BỆNH VIỆN ĐA KHOA HOSPITAL AI</Title>
-              <Text type="secondary" style={{ fontSize: 12 }}>HÓA ĐƠN THU TIỀN VIỆN PHÍ & THUỐC</Text>
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
-              <Text>Mã TT: <strong>{selectedInvoice.maThanhToan || selectedInvoice.maHoaDon}</strong></Text>
-              <Text>Ngày: {selectedInvoice.ngayLap}</Text>
-            </div>
-            {selectedInvoice.transactionRef && (
-              <div style={{ marginBottom: 8 }}>
-                <Text type="secondary" style={{ fontSize: 12 }}>Mã giao dịch: {selectedInvoice.transactionRef}</Text>
-              </div>
-            )}
-            <div style={{ borderTop: '1px solid #cbd5e1', borderBottom: '1px solid #cbd5e1', padding: '8px 0', marginBottom: 12 }}>
-              {selectedInvoice.items && selectedInvoice.items.map((item, index) => (
-                <div key={index} style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
-                  <Text>{item.tenDichVu} (x{item.soLuong}):</Text>
-                  <Text>{formatCurrency(item.thanhTien)}</Text>
+          <div
+            id="printable-invoice"
+            style={{
+              padding: '20px 24px',
+              border: '1px solid #cbd5e1',
+              borderRadius: 8,
+              background: '#ffffff',
+              color: '#0f172a',
+              fontFamily: "'Be Vietnam Pro', 'Times New Roman', serif",
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', borderBottom: '2px solid #0284c7', paddingBottom: 10, marginBottom: 14 }}>
+              <div>
+                <div style={{ fontSize: 13, fontWeight: 800, color: '#0369a1', textTransform: 'uppercase' }}>
+                  BỆNH VIỆN ĐA KHOA D-MEDICAL BÌNH DƯƠNG
                 </div>
-              ))}
+                <div style={{ fontSize: 11.5, color: '#475569' }}>
+                  Địa chỉ: Số 01 Đường Lê Lợi, P. Phú Cường, TP. Thủ Dầu Một, Bình Dương • Hotline: (0274) 3822 999
+                </div>
+              </div>
+              <div style={{ textAlign: 'right', fontSize: 11.5, color: '#475569' }}>
+                <div>Số phiếu: <strong style={{ fontFamily: 'monospace', color: '#0369a1' }}>{selectedInvoice.maThanhToan || selectedInvoice.maHoaDon}</strong></div>
+                <div>Loại: <strong>{selectedInvoice.loaiHoaDon === 'Prescription' ? 'Tiền thuốc' : selectedInvoice.loaiHoaDon === 'ServiceOrder' ? 'Cận lâm sàng' : 'Khám ban đầu'}</strong></div>
+              </div>
             </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 12 }}>
-              <Text strong>TỔNG TIỀN PHẢI THANH TOÁN:</Text>
-              <Text strong style={{ fontSize: 18, color: '#f43f5e' }}>{formatCurrency(selectedInvoice.tongTien)}</Text>
+
+            <div style={{ textAlign: 'center', marginBottom: 14 }}>
+              <div style={{ fontSize: 17, fontWeight: 800, color: '#0369a1', textTransform: 'uppercase' }}>
+                BIÊN LAI THU TIỀN VIỆN PHÍ &amp; DỊCH VỤ Y TẾ
+              </div>
+              <div style={{ fontSize: 12, color: '#64748b' }}>
+                Ngày lập: {selectedInvoice.ngayLap}
+                {selectedInvoice.ngayThanhToan ? ` • Ngày thanh toán: ${selectedInvoice.ngayThanhToan}` : ''}
+              </div>
             </div>
-            <div style={{ textAlign: 'center', marginTop: 16 }}>
-              <Text style={{ fontSize: 12, fontStyle: 'italic', color: '#64748b' }}>
-                Trạng thái: {selectedInvoice.trangThai} ({selectedInvoice.phuongThucThanhToan || '---'})
-              </Text>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px 14px', padding: '10px 12px', background: '#f0f9ff', border: '1px solid #bae6fd', borderRadius: 6, marginBottom: 14, fontSize: 12.5 }}>
+              <div>Người bệnh: <strong style={{ textTransform: 'uppercase' }}>{selectedInvoice.tenBenhNhan}</strong></div>
+              <div>Mã BN: <strong style={{ fontFamily: 'monospace', color: '#0284c7' }}>{selectedInvoice.maBenhNhan}</strong></div>
+              <div>Giới tính / Ngày sinh: <strong>{selectedInvoice.gioiTinh || '—'} • {selectedInvoice.ngaySinh || '—'}</strong></div>
+              <div>Thẻ BHYT: <strong style={{ fontFamily: 'monospace' }}>{selectedInvoice.maTheBHYT || 'Không có (Viện phí)'}</strong></div>
+              {selectedInvoice.soDienThoai && <div>Điện thoại: <strong style={{ fontFamily: 'monospace' }}>{selectedInvoice.soDienThoai}</strong></div>}
+              {selectedInvoice.maLuotKham && <div>Mã lượt khám: <strong style={{ fontFamily: 'monospace' }}>{selectedInvoice.maLuotKham}</strong></div>}
+            </div>
+
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5, marginBottom: 14 }}>
+              <thead>
+                <tr style={{ background: '#f1f5f9', borderBottom: '1.5px solid #0284c7' }}>
+                  <th style={{ padding: '6px 8px', textAlign: 'center', width: '7%' }}>STT</th>
+                  <th style={{ padding: '6px 8px', textAlign: 'left' }}>Nội dung thu / Dịch vụ kỹ thuật</th>
+                  <th style={{ padding: '6px 8px', textAlign: 'center', width: '10%' }}>SL</th>
+                  <th style={{ padding: '6px 8px', textAlign: 'right', width: '20%' }}>Đơn giá</th>
+                  <th style={{ padding: '6px 8px', textAlign: 'right', width: '22%' }}>Thành tiền</th>
+                </tr>
+              </thead>
+              <tbody>
+                {selectedInvoice.items && selectedInvoice.items.map((item, index) => (
+                  <tr key={index} style={{ borderBottom: '1px solid #e2e8f0' }}>
+                    <td style={{ padding: '6px 8px', textAlign: 'center' }}>{index + 1}</td>
+                    <td style={{ padding: '6px 8px' }}>{item.tenDichVu}</td>
+                    <td style={{ padding: '6px 8px', textAlign: 'center' }}>{item.soLuong}</td>
+                    <td style={{ padding: '6px 8px', textAlign: 'right' }}>{formatCurrency(item.donGia)}</td>
+                    <td style={{ padding: '6px 8px', textAlign: 'right', fontWeight: 600 }}>{formatCurrency(item.thanhTien)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 12px', background: '#f8fafc', borderRadius: 6, border: '1px solid #e2e8f0' }}>
+              <div>
+                <div style={{ fontSize: 12.5 }}>
+                  Trạng thái: <strong style={{ color: selectedInvoice.status === 'Paid' ? '#059669' : '#d97706' }}>{selectedInvoice.trangThai}</strong>
+                  {selectedInvoice.phuongThucThanhToan ? ` (${selectedInvoice.phuongThucThanhToan})` : ''}
+                </div>
+                {selectedInvoice.transactionRef && (
+                  <div style={{ fontSize: 11.5, color: '#64748b', fontFamily: 'monospace' }}>
+                    Mã giao dịch: {selectedInvoice.transactionRef}
+                  </div>
+                )}
+              </div>
+              <div style={{ textAlign: 'right' }}>
+                <div style={{ fontSize: 11.5, color: '#64748b' }}>TỔNG TIỀN THANH TOÁN</div>
+                <strong style={{ fontSize: 18, color: '#dc2626' }}>{formatCurrency(selectedInvoice.tongTien)}</strong>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 22, paddingTop: 10, fontSize: 12, textAlign: 'center' }}>
+              <div style={{ width: '42%' }}>
+                <strong>NGƯỜI NỘP TIỀN</strong>
+                <div style={{ color: '#64748b', marginTop: 28 }}>{selectedInvoice.tenBenhNhan}</div>
+              </div>
+              <div style={{ width: '42%' }}>
+                <strong>THU NGÂN VIỆN PHÍ</strong>
+                <div style={{ color: '#0369a1', fontWeight: 700, marginTop: 28 }}>
+                  {selectedInvoice.nguoiThuTien || 'Quầy Thu Ngân D-Medical Bình Dương'}
+                </div>
+              </div>
             </div>
           </div>
         )}

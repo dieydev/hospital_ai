@@ -98,7 +98,7 @@ export const GuidePage: React.FC = () => {
       label: 'Bệnh viện hỗ trợ những hình thức thanh toán nào?',
       children: (
         <div style={{ fontSize: 14, color: '#334155', lineHeight: 1.7 }}>
-          Bệnh viện hỗ trợ thanh toán viện phí đa dạng và tiện lợi: Quét mã VietQR chuẩn NAPAS 247, Thẻ ATM/Visa/MasterCard qua POS, Ví điện tử (Momo, ZaloPay, VNPay) và tiền mặt tại quầy viện phí hoặc Kiosk thông minh.
+          Bệnh viện hỗ trợ thanh toán viện phí đa dạng và tiện lợi: Quét mã VietQR SePay chuẩn NAPAS 247 (đối soát tự động), Cổng thanh toán trực tuyến VNPay (ATM/Visa/MasterCard/QR), và thu tiền mặt/chuyển khoản tại Quầy Thu ngân.
         </div>
       ),
     },
@@ -276,7 +276,7 @@ export const GuidePage: React.FC = () => {
         </section>
 
         {/* Câu hỏi thường gặp (FAQ) */}
-        <section style={{ marginBottom: 50 }}>
+        <section id="faq" style={{ marginBottom: 50 }}>
           <div style={{ textAlign: 'center', marginBottom: 28 }}>
             <Title level={2} style={{ color: '#0f172a', fontWeight: 900, margin: '0 0 8px' }}>
               <QuestionCircleOutlined style={{ color: '#0284c7', marginRight: 8 }} />

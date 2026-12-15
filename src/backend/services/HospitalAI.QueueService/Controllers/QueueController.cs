@@ -283,10 +283,10 @@ public class QueueController : ControllerBase
     }
 
     /// <summary>
-    /// Gọi loa mời bệnh nhân tiếp theo vào khám (Chỉ dành cho Bác sĩ và Quản trị viên)
+    /// Gọi loa mời bệnh nhân tiếp theo vào khám (Bác sĩ, Điều dưỡng Y tế và Quản trị viên theo lưu đồ)
     /// </summary>
     [HttpPost("departments/{departmentId:guid}/call-next")]
-    [Authorize(Roles = "Doctor,Admin")]
+    [Authorize(Roles = "Doctor,Nurse,Admin")]
     public async Task<IActionResult> CallNext(Guid departmentId)
     {
         if (departmentId == Guid.Empty)
@@ -527,5 +527,32 @@ public class QueueController : ControllerBase
         }
 
         return Ok(new { ok = true });
+    }
+
+    /// <summary>
+    /// Nhân viên lâm sàng (Bác sĩ, Điều dưỡng Y tế, Tiếp nhận, Sàng lọc, Admin) xác nhận BN quay lại phòng khám đọc kết quả CLS.
+    /// </summary>
+    [HttpPost("cls-return")]
+    [Authorize(Roles = "Doctor,Nurse,Receptionist,Triage,Admin")]
+    public async Task<IActionResult> MarkClsReturn([FromBody] KioskClsReturnRequestDto request)
+    {
+        if (_dbContext == null)
+        {
+            return BadRequest(new { message = "Dịch vụ hàng chờ chưa sẵn sàng kết nối CSDL." });
+        }
+
+        var (statusCode, payload) = await KioskController.ExecuteClsReturnAsync(
+            _dbContext,
+            _queueService,
+            _hubContext,
+            _configuration,
+            request);
+
+        return statusCode switch
+        {
+            400 => BadRequest(payload),
+            404 => NotFound(payload),
+            _ => Ok(payload)
+        };
     }
 }

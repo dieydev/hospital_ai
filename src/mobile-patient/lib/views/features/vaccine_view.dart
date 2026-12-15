@@ -527,7 +527,7 @@ class _VaccineViewState extends State<VaccineView> with SingleTickerProviderStat
             const SizedBox(height: 20),
             Text('Đặt lịch tiêm chủng', style: GoogleFonts.sora(fontSize: 18, fontWeight: FontWeight.bold)),
             const SizedBox(height: 6),
-            Text('Khoa Tiêm chủng - Bệnh viện D-Medical', style: GoogleFonts.inter(fontSize: 13, color: const Color(0xFF64748B))),
+            Text('Khoa Tiêm chủng - Bệnh viện Đa khoa D-Medical Bình Dương', style: GoogleFonts.inter(fontSize: 13, color: const Color(0xFF64748B))),
             const SizedBox(height: 20),
             Container(
               padding: const EdgeInsets.all(16),
@@ -538,9 +538,9 @@ class _VaccineViewState extends State<VaccineView> with SingleTickerProviderStat
               ),
               child: Column(
                 children: [
-                  _bookingInfoRow(Icons.phone_rounded, 'Tổng đài đặt lịch', '1900 7178 (Phím 3)'),
+                  _bookingInfoRow(Icons.phone_rounded, 'Tổng đài đặt lịch', '1900 6868 • (0274) 3822 999'),
                   const SizedBox(height: 8),
-                  _bookingInfoRow(Icons.location_on_rounded, 'Địa điểm', 'Tầng 1, Tòa nhà A, 215 Hồng Bàng, Q.5'),
+                  _bookingInfoRow(Icons.location_on_rounded, 'Địa điểm', 'Tầng 1, Khu A, Số 01 Lê Lợi, P. Phú Cường, Thủ Dầu Một, Bình Dương'),
                   const SizedBox(height: 8),
                   _bookingInfoRow(Icons.access_time_rounded, 'Giờ làm việc', 'T2-T7: 07:00 - 17:00 | CN: 07:00 - 12:00'),
                 ],

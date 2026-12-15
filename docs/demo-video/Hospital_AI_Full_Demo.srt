@@ -1,0 +1,51 @@
+1
+00:00:00,000 --> 00:00:28,560
+Xin chào thầy cô và các bạn. Đây là hệ thống quản lý khám chữa bệnh ngoại trú và hồ sơ bệnh án điện tử có tích hợp AI, triển khai cho Bệnh viện Đa khoa D-Medical Bình Dương tại số 01 đường Lê Lợi, thành phố Thủ Dầu Một. Trên cổng thông tin bệnh nhân, hệ thống hiển thị đầy đủ thông tin bệnh viện, danh mục chuyên khoa, đội ngũ bác sĩ và các gói khám để người bệnh tra cứu trực tuyến.
+
+2
+00:00:28,560 --> 00:00:47,784
+Bây giờ mình sẽ đăng nhập tài khoản người bệnh để thực hiện đặt lịch khám trực tuyến. Sau khi nhập tên đăng nhập và mật khẩu, hệ thống xác thực qua mã thông báo JWT, đồng bộ thông tin hồ sơ cá nhân, số thẻ bảo hiểm y tế và chuyển vào cổng đặt lịch khám bệnh.
+
+3
+00:00:47,784 --> 00:01:13,872
+Tại màn hình đặt lịch khám bệnh, mình giữ chế độ khám mới, chọn chuyên khoa Nội Tổng Hợp, chọn bác sĩ chuyên khoa hai Nguyễn Thanh Duy và chọn ngày cùng khung giờ còn trống. Tiếp theo mình nhập lý do khám và bấm xác nhận đặt lịch. Hệ thống kiểm tra hạn ngạch khung giờ bằng giao dịch SQL Server an toàn đồng thời, sau đó cấp ngay phiếu hẹn kèm mã QR check-in.
+
+4
+00:01:13,872 --> 00:01:36,480
+Bây giờ mình sẽ qua trạm Kiosk tự phục vụ tại sảnh bệnh viện. Khi người bệnh quét hoặc nhập mã QR lịch hẹn vừa đặt ở thẻ đầu tiên, hệ thống đối chiếu thông tin trên SQL Server, xác nhận check-in thành công, cấp số thứ tự tự động và đẩy trực tiếp lên bảng hàng chờ thời gian thực qua SignalR.
+
+5
+00:01:36,480 --> 00:01:59,904
+Tiếp theo là tính năng đặt lịch tái khám. Khi người bệnh chọn chế độ tái khám theo hồ sơ cũ hoặc bác sĩ hẹn tái khám, hệ thống giữ nguyên mã bệnh nhân, liên kết với lịch sử lượt khám trước đó, tuyệt đối không ghi đè lên bệnh án cũ mà tạo một lượt khám mới kèm mã QR tái khám riêng biệt để tiếp nhận nhanh tại Kiosk.
+
+6
+00:01:59,904 --> 00:02:28,080
+Bây giờ mình chuyển sang giao diện đội ngũ y tế với tài khoản nhân viên sàng lọc. Tại bàn sàng lọc và đo sinh hiệu, nhân viên mở ca bệnh nhân vừa check-in, nhập đầy đủ các chỉ số mạch, nhiệt độ, huyết áp, nồng độ oxy máu SpO2, chiều cao, cân nặng để tự động tính chỉ số BMI, chọn mức độ ưu tiên phù hợp và lưu sinh hiệu trực tiếp lên SQL Server.
+
+7
+00:02:28,080 --> 00:02:47,736
+Tiếp theo mình đăng nhập bằng tài khoản bác sĩ chuyên khoa hai Nguyễn Thanh Duy để vào phòng khám. Tại danh sách bệnh nhân chờ khám, bác sĩ theo dõi hàng chờ thời gian thực theo từng luồng khám mới và quay lại đọc kết quả, bấm gọi số bệnh nhân và mở phiếu khám bệnh điện tử chuẩn SOAP.
+
+8
+00:02:47,736 --> 00:03:10,656
+Trong phiếu khám bệnh, toàn bộ chỉ số sinh hiệu từ bàn sàng lọc đã được đồng bộ sẵn ở thẻ đầu tiên. Sang thẻ hai khám SOAP và chẩn đoán, bác sĩ ghi nhận triệu chứng cơ năng, nhận xét lâm sàng và có thể sử dụng AI gợi ý mã bệnh ICD-10 phù hợp theo hai mươi hai chương bệnh trước khi chốt chẩn đoán chính.
+
+9
+00:03:10,656 --> 00:03:35,376
+Nếu cần cận lâm sàng, bác sĩ chọn dịch vụ từ danh mục hai mươi chín dịch vụ kỹ thuật chuẩn hóa ở thẻ ba. Sang thẻ bốn kê đơn thuốc điện tử, bác sĩ chọn thuốc từ bốn mươi lăm thuốc chuẩn hóa trong SQL Server, nhập liều dùng, bấm rà soát dị ứng và tương tác thuốc, rồi bấm lưu bệnh án và ký xác nhận điện tử.
+
+10
+00:03:35,376 --> 00:04:00,960
+Bây giờ mình sẽ qua phần hồ sơ bệnh án điện tử EMR. Tại đây bác sĩ và nhân viên y tế tra cứu được toàn bộ lịch sử các lượt khám theo dòng thời gian, đối chiếu chỉ số sinh hiệu, chẩn đoán ICD-10, đơn thuốc, kết quả cận lâm sàng và mở bản in hồ sơ bệnh án điện tử chuẩn Bộ Y tế của Bệnh viện Đa khoa D-Medical Bình Dương.
+
+11
+00:04:00,960 --> 00:04:25,992
+Bây giờ mình sẽ qua phần trợ lý AI hỗ trợ đội ngũ y tế. Ở thẻ hỏi đáp lâm sàng và phác đồ, bác sĩ có thể đặt câu hỏi chuyên môn như phác đồ điều trị viêm họng cấp J02.9 theo Bộ Y tế. Hệ thống lọc bỏ thông tin định danh cá nhân trước khi gửi và trả về gợi ý tham khảo kèm mã bệnh ICD-10 cùng nguồn y khoa.
+
+12
+00:04:25,992 --> 00:04:43,080
+Ở thẻ thứ hai là chẩn đoán hình ảnh AI Vision. Bác sĩ hoặc kỹ thuật viên có thể tải ảnh X-quang hoặc phim chụp lên để AI hỗ trợ phân tích vùng tổn thương, gợi ý dấu hiệu bất thường và đối chiếu với bệnh án lâm sàng.
+
+13
+00:04:43,080 --> 00:05:10,392
+Ở thẻ thứ ba là ma trận tương tác thuốc đa đơn. Bác sĩ chọn nhanh tổ hợp thuốc cần kiểm tra, ví dụ Clopidogrel, Omeprazole và Aspirin, rồi bấm quét tương tác y khoa. Hệ thống phân tích mức độ nguy cơ, cơ chế tương tác và gợi ý hướng xử trí thay thế để hỗ trợ đội ngũ y tế kê đơn an toàn hơn. Cảm ơn thầy cô và các bạn đã theo dõi.

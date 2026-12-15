@@ -51,6 +51,9 @@ public class BillingController : ControllerBase
 
         var query = _dbContext.Billings
             .Include(b => b.Patient)
+                .ThenInclude(p => p!.User)
+            .Include(b => b.Examination)
+            .Include(b => b.Cashier)
             .Include(b => b.Items)
             .AsNoTracking()
             .AsQueryable();
@@ -100,9 +103,15 @@ public class BillingController : ControllerBase
                 MaTheBHYT = b.Patient != null ? (b.Patient.HealthInsuranceNumber ?? "") : "",
                 GioiTinh = b.Patient != null ? b.Patient.Gender : "",
                 NgaySinh = b.Patient != null ? b.Patient.DateOfBirth.ToString("yyyy-MM-dd") : "",
-                MaLuotKham = b.ExaminationId != null ? b.ExaminationId.ToString()!.Substring(0, 8).ToUpper() : "",
+                SoDienThoai = b.Patient != null ? (!string.IsNullOrWhiteSpace(b.Patient.User?.PhoneNumber) ? b.Patient.User.PhoneNumber : (b.Patient.EmergencyContactPhone ?? "")) : "",
+                DiaChi = b.Patient != null ? b.Patient.Address : "",
+                MaLuotKham = b.Examination != null
+                    ? b.Examination.ExaminationCode
+                    : (b.ExaminationId != null ? b.ExaminationId.ToString()!.Substring(0, 8).ToUpper() : ""),
                 AppointmentId = b.AppointmentId,
                 NgayLap = b.CreatedAt.ToString("yyyy-MM-dd HH:mm"),
+                NgayThanhToan = b.PaidAt?.ToString("yyyy-MM-dd HH:mm"),
+                NguoiThuTien = b.Cashier != null ? b.Cashier.FullName : "",
                 TongTien = b.TotalAmount,
                 Status = b.Status,
                 TrangThai = b.Status == "Paid" ? "Đã thanh toán" : (b.Status == "Cancelled" ? "Đã hủy" : "Chưa thanh toán"),

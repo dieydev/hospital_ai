@@ -1010,9 +1010,15 @@ public class AuthService : IAuthService
             {
                 Id = s.UserId != Guid.Empty ? s.UserId : s.Id,
                 Name = s.FullName,
-                Dept = s.Department != null ? s.Department.DepartmentName : "Khoa Khám Bệnh",
+                Dept = s.Department != null ? s.Department.DepartmentName : "Khoa Nội Tổng Hợp",
                 Title = s.Title,
-                Avatar = $"https://api.dicebear.com/7.x/avataaars/svg?seed={s.FullName.Replace(" ", "")}"
+                Avatar = $"https://api.dicebear.com/7.x/avataaars/svg?seed={Uri.EscapeDataString(s.FullName.Replace(" ", ""))}",
+                PracticeLicenseNumber = s.PracticeLicenseNumber,
+                PracticeLicenseDate = s.PracticeLicenseDate,
+                PracticeLicenseIssuer = s.PracticeLicenseIssuer,
+                ScopeOfPractice = s.ScopeOfPractice,
+                NationalPractitionerId = s.NationalPractitionerId,
+                DegreeLevel = s.DegreeLevel
             }).ToList();
         }
 
@@ -1422,13 +1428,17 @@ public class AuthService : IAuthService
             .Where(s => userIds.Contains(s.UserId))
             .AsNoTracking()
             .ToListAsync();
-        var staffMap = staffList.ToDictionary(s => s.UserId, s => s);
+        var staffMap = staffList
+            .GroupBy(s => s.UserId)
+            .ToDictionary(g => g.Key, g => g.First());
 
         var patientList = await _context.Patients
             .Where(p => p.UserId.HasValue && userIds.Contains(p.UserId.Value))
             .AsNoTracking()
             .ToListAsync();
-        var patientMap = patientList.ToDictionary(p => p.UserId!.Value, p => p);
+        var patientMap = patientList
+            .GroupBy(p => p.UserId!.Value)
+            .ToDictionary(g => g.Key, g => g.First());
 
         var result = new List<UserAccountItemDto>();
         foreach (var u in users)
@@ -1612,7 +1622,7 @@ public class AuthService : IAuthService
         }
         else if (roles.Contains("Doctor"))
         {
-            resolvedFullName = "BS. CKII. Nguyễn Thanh Duy";
+            resolvedFullName = !string.IsNullOrWhiteSpace(user.FullName) ? user.FullName : "Bác sĩ Điều trị";
             resolvedTitle ??= "Bác sĩ Điều trị";
         }
         else if (patient != null && !string.IsNullOrWhiteSpace(patient.FullName) && patient.FullName != "Bệnh nhân mới" && !patient.FullName.StartsWith("Bệnh nhân 09"))
@@ -1661,6 +1671,12 @@ public class AuthService : IAuthService
             PhoneNumber = validPhone,
             Specialty = resolvedSpecialty,
             Title = resolvedTitle,
+            PracticeLicenseNumber = staff?.PracticeLicenseNumber,
+            PracticeLicenseDate = staff?.PracticeLicenseDate,
+            PracticeLicenseIssuer = staff?.PracticeLicenseIssuer,
+            ScopeOfPractice = staff?.ScopeOfPractice,
+            NationalPractitionerId = staff?.NationalPractitionerId,
+            DegreeLevel = staff?.DegreeLevel,
             Roles = roles,
             AvatarUrl = !string.IsNullOrWhiteSpace(user.AvatarUrl) ? user.AvatarUrl : $"https://api.dicebear.com/7.x/avataaars/svg?seed={Uri.EscapeDataString(resolvedFullName)}",
             PatientCode = patient?.PatientCode,

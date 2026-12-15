@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Card, Table, Tabs, Button, Tag, Typography, Modal, Form, Input, Select, InputNumber, Progress, Tooltip, Row, Col, Statistic } from 'antd';
+import { Card, Table, Tabs, Button, Tag, Typography, Modal, Form, Input, Select, InputNumber, Progress, Tooltip, Row, Col, Statistic, Alert } from 'antd';
 import {
   PlusOutlined,
   AppstoreOutlined,
@@ -81,9 +81,9 @@ export const CatalogsPage: React.FC = () => {
   );
 
   const [servicesData, setServicesData] = useState([
-    { id: '1', maDV: 'DV001', tenDichVu: 'Khám chuyên khoa Nội tổng hợp', loai: 'Khám bệnh', donGia: 150000, donGiaBHYT: 42100, khoa: 'Khoa Nội Tổng Hợp' },
-    { id: '2', maDV: 'DV002', tenDichVu: 'Khám Tim mạch & Đánh giá nguy cơ mạch vành', loai: 'Khám bệnh', donGia: 200000, donGiaBHYT: 42100, khoa: 'Khoa Tim Mạch' },
-    { id: '3', maDV: 'DV003', tenDichVu: 'Khám Nhi khoa tổng quát & Hô hấp trẻ em', loai: 'Khám bệnh', donGia: 160000, donGiaBHYT: 42100, khoa: 'Khoa Nhi' },
+    { id: '1', maDV: 'DV001', tenDichVu: 'Khám chuyên khoa Nội tổng hợp', loai: 'Khám bệnh', donGia: 2000, donGiaBHYT: 2000, khoa: 'Khoa Nội Tổng Hợp' },
+    { id: '2', maDV: 'DV002', tenDichVu: 'Khám Tim mạch & Đánh giá nguy cơ mạch vành', loai: 'Khám bệnh', donGia: 3000, donGiaBHYT: 3000, khoa: 'Khoa Tim Mạch' },
+    { id: '3', maDV: 'DV003', tenDichVu: 'Khám Nhi khoa tổng quát & Hô hấp trẻ em', loai: 'Khám bệnh', donGia: 2000, donGiaBHYT: 2000, khoa: 'Khoa Nhi' },
     { id: '4', maDV: 'CBC-18', tenDichVu: 'Tổng phân tích tế bào máu ngoại vi (CBC 18 thông số)', loai: 'Xét nghiệm', donGia: 85000, donGiaBHYT: 45000, khoa: 'Khoa Xét Nghiệm' },
     { id: '5', maDV: 'GLU-01', tenDichVu: 'Định lượng Glucose máu (Đường huyết lúc đói)', loai: 'Xét nghiệm', donGia: 45000, donGiaBHYT: 22000, khoa: 'Khoa Xét Nghiệm' },
     { id: '6', maDV: 'HBA1C-01', tenDichVu: 'Định lượng HbA1c sắc ký lỏng HPLC', loai: 'Xét nghiệm', donGia: 160000, donGiaBHYT: 82000, khoa: 'Khoa Xét Nghiệm' },
@@ -162,6 +162,48 @@ export const CatalogsPage: React.FC = () => {
           if (apiDepts.length > 0) {
             setDepartmentsData(apiDepts);
           }
+        }
+      })
+      .catch(() => {});
+
+    // 3. Đồng bộ danh mục Thuốc chuẩn từ SQL Server (/pharmacy/inventory)
+    api
+      .get('/pharmacy/inventory')
+      .then((res) => {
+        if (Array.isArray(res.data) && res.data.length > 0) {
+          setMedicinesData(
+            res.data.map((d: any, index: number) => ({
+              id: String(d.drugCode || index + 1),
+              maThuoc: d.drugCode || `TH-${index + 1}`,
+              tenThuoc: d.name || d.drugName || '',
+              hoatChat: d.activeIngredient || '',
+              category: d.category || 'Khác',
+              donViTinh: d.unit || 'Viên',
+              donGia: Number(d.unitPrice || 0),
+              nhaSanXuat: `${d.manufacturer || 'Dược Việt Nam'}${d.originCountry ? ` (${d.originCountry})` : ''}`,
+              trangThai: Number(d.stockQuantity ?? 0) === 0 ? 'Hết hàng' : 'Đang kinh doanh',
+            }))
+          );
+        }
+      })
+      .catch(() => {});
+
+    // 4. Đồng bộ bảng giá Dịch vụ Kỹ thuật & CLS từ SQL Server (/pharmacy/services)
+    api
+      .get('/pharmacy/services')
+      .then((res) => {
+        if (Array.isArray(res.data) && res.data.length > 0) {
+          setServicesData(
+            res.data.map((s: any, index: number) => ({
+              id: String(s.id || s.serviceCode || index + 1),
+              maDV: s.serviceCode || `DV${index + 1}`,
+              tenDichVu: s.serviceName || '',
+              loai: s.category || 'Cận lâm sàng',
+              donGia: Number(s.unitPrice || 0),
+              donGiaBHYT: Number(s.bhytPrice || 0),
+              khoa: s.departmentName || 'Khoa Khám Bệnh',
+            }))
+          );
         }
       })
       .catch(() => {});
@@ -310,6 +352,14 @@ export const CatalogsPage: React.FC = () => {
           {activeTab === 'icd10' && 'Thêm Mã ICD-10'}
         </Button>
       </div>
+
+      <Alert
+        type="info"
+        showIcon
+        style={{ borderRadius: 12, border: '1px solid #bae6fd' }}
+        message="Danh mục chuẩn tham chiếu hệ thống (Master Data)"
+        description="Danh sách Khoa/Phòng đồng bộ từ API máy chủ. Thay đổi cấu hình tại trang này áp dụng xem trước trên giao diện; quản lý tồn kho & thêm thuốc thực tế sử dụng trang Dược & Nhà thuốc (/pharmacy) và khung giờ khám tại (/appointments)."
+      />
 
       <Card bordered={false} className="rounded-xl bg-white dark:bg-slate-800 hover-lift">
         <Tabs

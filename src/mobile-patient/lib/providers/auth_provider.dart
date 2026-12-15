@@ -261,6 +261,19 @@ class AuthProvider extends ChangeNotifier {
 
   // ── COMPLETE PROFILE ──────────────────────────────────────────────────────
 
+  static String? _toIsoDateString(String? raw) {
+    final trimmed = raw?.trim() ?? '';
+    if (trimmed.isEmpty) return null;
+    final slashMatch = RegExp(r'^(\d{1,2})/(\d{1,2})/(\d{4})$').firstMatch(trimmed);
+    if (slashMatch != null) {
+      final d = int.parse(slashMatch.group(1)!);
+      final m = int.parse(slashMatch.group(2)!);
+      final y = int.parse(slashMatch.group(3)!);
+      return '${y.toString().padLeft(4, '0')}-${m.toString().padLeft(2, '0')}-${d.toString().padLeft(2, '0')}';
+    }
+    return trimmed;
+  }
+
   Future<void> completeProfile({
     required String fullName,
     required String cccd,
@@ -278,7 +291,7 @@ class AuthProvider extends ChangeNotifier {
         'phoneNumber': _user?.soDienThoai,
         'fullName': fullName.trim(),
         'identityCardNumber': cccd.trim(),
-        'dateOfBirth': dateOfBirth.trim(),
+        'dateOfBirth': _toIsoDateString(dateOfBirth),
         'gender': gender,
         'address': address.trim(),
         'healthInsuranceNumber': healthInsuranceNumber?.trim(),
@@ -322,24 +335,19 @@ class AuthProvider extends ChangeNotifier {
   }
 
   Future<void> updateProfile(PatientModel updatedUser) async {
-    _user = updatedUser;
-    await _persistUser(updatedUser);
-    try {
-      if (updatedUser.id.isNotEmpty && !updatedUser.id.startsWith('pat_')) {
-        await _apiService.put('/patients/${updatedUser.id}', {
-          'fullName': updatedUser.hoTen,
-          'gender': updatedUser.gioiTinh,
-          'dateOfBirth': updatedUser.ngaySinh.isNotEmpty ? updatedUser.ngaySinh : DateTime.now().toIso8601String(),
-          'identityCardNumber': updatedUser.soCCCD,
-          'healthInsuranceNumber': updatedUser.maTheBHYT ?? '',
-          'phoneNumber': updatedUser.soDienThoai ?? '',
-          'email': updatedUser.email ?? '',
-          'address': updatedUser.diaChi ?? '',
-        });
-      }
-    } catch (_) {
-      // Giữ fallback local nếu server offline hoặc token hết hạn
-    }
+    final payload = {
+      'id': updatedUser.id,
+      'phoneNumber': updatedUser.soDienThoai ?? '',
+      'fullName': updatedUser.hoTen.trim(),
+      'identityCardNumber': updatedUser.soCCCD.trim(),
+      'dateOfBirth': _toIsoDateString(updatedUser.ngaySinh),
+      'gender': updatedUser.gioiTinh,
+      'address': updatedUser.diaChi ?? '',
+      'healthInsuranceNumber': updatedUser.maTheBHYT?.trim(),
+    };
+    final updatedJson = await _apiService.completeProfile(payload);
+    _user = PatientModel.fromJson(updatedJson);
+    await _persistUser(_user!);
     notifyListeners();
   }
 

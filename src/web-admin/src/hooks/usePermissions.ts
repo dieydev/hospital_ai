@@ -33,7 +33,7 @@ export interface HospitalPermissions {
   canManageAppointmentSlots: boolean; // Admin, Receptionist, Triage
   canConfirmAppointments: boolean; // Admin, Receptionist, Triage, Nurse, Doctor, Cashier
   canPerformTriage: boolean; // Triage, Nurse, Doctor, Admin (Receptionist khóa lâm sàng)
-  canCallNextQueue: boolean; // Doctor, Admin (CallNext API)
+  canCallNextQueue: boolean; // Doctor, Nurse, Admin (CallNext API theo lưu đồ)
 
   canCreateOrEditPatient: boolean; // Admin, Receptionist, Triage, Nurse, Doctor
   canDeletePatient: boolean; // CHỈ Admin
@@ -72,7 +72,7 @@ const LOCK_TOOLTIPS: Record<string, string> = {
   canPerformTriage:
     'Khóa theo RBAC: Chỉ Nhân viên sàng lọc (Triage), Điều dưỡng hoặc Bác sĩ mới thực hiện đo sinh hiệu & phân khoa.',
   canCallNextQueue:
-    'Khóa theo RBAC: Chỉ Bác sĩ phòng khám hoặc Quản trị viên mới được gọi số kế tiếp.',
+    'Khóa theo RBAC: Chỉ Bác sĩ, Điều dưỡng Y tế hoặc Quản trị viên mới được gọi số kế tiếp.',
   canCreateOrEditPatient:
     'Khóa theo RBAC: Thu ngân và Nhà thuốc chỉ có quyền tra cứu thông tin bệnh nhân (không thêm/sửa hồ sơ).',
   canDeletePatient:
@@ -154,7 +154,7 @@ export const usePermissions = (): HospitalPermissions => {
       canManageAppointmentSlots: isAdmin || isReceptionist || isTriage,
       canConfirmAppointments: isAdmin || isReceptionist || isTriage || isNurse || isDoctor,
       canPerformTriage: isTriage || isNurse || isDoctor || isAdmin,
-      canCallNextQueue: isDoctor || isAdmin,
+      canCallNextQueue: isDoctor || isNurse || isAdmin,
       canCreateOrEditPatient: isAdmin || isReceptionist || isTriage || isNurse || isDoctor,
       canDeletePatient: isAdmin,
       canAccessBookingPortal: isAdmin || isReceptionist || isTriage,

@@ -100,7 +100,26 @@ class BhytInfoView extends StatelessWidget {
     );
   }
 
+  static String _resolveBhytBenefitRate(String? rawCard) {
+    final clean = (rawCard ?? '').trim().toUpperCase().replaceAll(RegExp(r'[\s\-]+'), '');
+    if (clean.isEmpty) return 'Chưa có thẻ';
+    if (clean.length >= 3 && RegExp(r'^[A-Z]{2}[1-5]').hasMatch(clean)) {
+      final lvl = clean[2];
+      if (lvl == '1' || lvl == '2' || lvl == '5') return 'Mức hưởng 100%';
+      if (lvl == '3') return 'Mức hưởng 95%';
+      return 'Mức hưởng 80%';
+    }
+    if (clean.startsWith('TE') || clean.startsWith('HN') || clean.startsWith('CC')) return 'Mức hưởng 100%';
+    if (clean.startsWith('HT') || clean.startsWith('TC') || clean.startsWith('CN')) return 'Mức hưởng 95%';
+    return 'Mức hưởng 80%';
+  }
+
   Widget _buildHealthCard(BuildContext context, user) {
+    final bhytCode = (user?.maTheBHYT ?? '').toString().trim();
+    final hasBhyt = bhytCode.isNotEmpty;
+    final cccdCode = (user?.soCCCD ?? '').toString().trim();
+    final qrPayload = hasBhyt ? bhytCode : cccdCode;
+
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
@@ -128,7 +147,7 @@ class BhytInfoView extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(8)),
-                child: const Text('Mức hưởng 80%', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold)),
+                child: Text(_resolveBhytBenefitRate(user?.maTheBHYT), style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold)),
               ),
             ],
           ),
@@ -141,11 +160,22 @@ class BhytInfoView extends StatelessWidget {
                   children: [
                     const Text('Mã số thẻ BHYT', style: TextStyle(color: Colors.white70, fontSize: 12)),
                     const SizedBox(height: 4),
-                    Text(user?.maTheBHYT ?? 'DN4010123456789', style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold, letterSpacing: 2)),
+                    Text(
+                      hasBhyt ? bhytCode : 'Chưa cập nhật thẻ BHYT',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: hasBhyt ? 18 : 14,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: hasBhyt ? 2 : 0.3,
+                      ),
+                    ),
                     const SizedBox(height: 16),
                     const Text('Họ và tên', style: TextStyle(color: Colors.white70, fontSize: 12)),
                     const SizedBox(height: 4),
-                    Text((user?.hoTen ?? 'Nguyễn Văn An').toUpperCase(), style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold)),
+                    Text(
+                      ((user?.hoTen ?? '').toString().trim().isNotEmpty ? user!.hoTen : 'Chưa cập nhật').toUpperCase(),
+                      style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
+                    ),
                     const SizedBox(height: 16),
                     Row(
                       children: [
@@ -154,7 +184,10 @@ class BhytInfoView extends StatelessWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               const Text('Ngày sinh', style: TextStyle(color: Colors.white70, fontSize: 12)),
-                              Text(user?.ngaySinh ?? '01/01/1990', style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.bold)),
+                              Text(
+                                (user?.ngaySinh ?? '').toString().trim().isNotEmpty ? user!.ngaySinh : '--/--/----',
+                                style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.bold),
+                              ),
                             ],
                           ),
                         ),
@@ -175,11 +208,19 @@ class BhytInfoView extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12)),
-                child: QrImageView(
-                  data: user?.maTheBHYT ?? 'DN4010123456789',
-                  version: QrVersions.auto,
-                  size: 90,
-                ),
+                child: qrPayload.isNotEmpty
+                    ? QrImageView(
+                        data: qrPayload,
+                        version: QrVersions.auto,
+                        size: 90,
+                      )
+                    : const SizedBox(
+                        width: 90,
+                        height: 90,
+                        child: Center(
+                          child: Text('Chưa có mã QR', textAlign: TextAlign.center, style: TextStyle(fontSize: 11, color: Colors.grey)),
+                        ),
+                      ),
               ),
             ],
           ),
@@ -244,10 +285,16 @@ class BhytInfoView extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text('Số / No.:', style: TextStyle(fontSize: 10, color: Colors.grey)),
-                    Text(user?.soCCCD ?? '012345678912', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                    Text(
+                      (user?.soCCCD ?? '').toString().trim().isNotEmpty ? user!.soCCCD : 'Chưa cập nhật CCCD',
+                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                    ),
                     const SizedBox(height: 6),
                     const Text('Họ và tên / Full name:', style: TextStyle(fontSize: 10, color: Colors.grey)),
-                    Text((user?.hoTen ?? 'Nguyễn Văn An').toUpperCase(), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
+                    Text(
+                      ((user?.hoTen ?? '').toString().trim().isNotEmpty ? user!.hoTen : 'Chưa cập nhật').toUpperCase(),
+                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+                    ),
                     const SizedBox(height: 6),
                     Row(
                       children: [
@@ -256,7 +303,10 @@ class BhytInfoView extends StatelessWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               const Text('Ngày sinh:', style: TextStyle(fontSize: 10, color: Colors.grey)),
-                              Text(user?.ngaySinh ?? '01/01/1990', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                              Text(
+                                (user?.ngaySinh ?? '').toString().trim().isNotEmpty ? user!.ngaySinh : '--/--/----',
+                                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                              ),
                             ],
                           ),
                         ),

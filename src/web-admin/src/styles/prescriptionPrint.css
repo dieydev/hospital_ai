@@ -89,6 +89,46 @@
     box-sizing: border-box !important;
   }
 
+  /* 4. MẪU IN HÓA ĐƠN VIỆN PHÍ (A5/A4) */
+  #printable-invoice, #printable-invoice * {
+    visibility: visible !important;
+  }
+
+  #printable-invoice {
+    position: absolute !important;
+    left: 0 !important;
+    top: 0 !important;
+    width: 100% !important;
+    padding: 10mm 14mm !important;
+    margin: 0 !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    font-family: 'Be Vietnam Pro', 'Times New Roman', serif !important;
+    font-size: 13px !important;
+    line-height: 1.45 !important;
+    box-sizing: border-box !important;
+  }
+
+  /* 5. MẪU IN PHIẾU HẸN TÁI KHÁM & PHIẾU KHÁM QR */
+  #printable-appointment-slip, #printable-appointment-slip *,
+  #printable-appointment-qr, #printable-appointment-qr * {
+    visibility: visible !important;
+  }
+
+  #printable-appointment-slip,
+  #printable-appointment-qr {
+    position: absolute !important;
+    left: 0 !important;
+    top: 0 !important;
+    width: 100% !important;
+    padding: 12mm 16mm !important;
+    margin: 0 !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    font-family: 'Be Vietnam Pro', 'Times New Roman', serif !important;
+    box-sizing: border-box !important;
+  }
+
   /* Cấu hình trang in */
   @page {
     margin: 5mm;

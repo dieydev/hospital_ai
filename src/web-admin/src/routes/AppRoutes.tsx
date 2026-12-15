@@ -117,10 +117,6 @@ export const AppRoutes: React.FC = () => {
                         element={isAdmin || isDoctor || isReceptionist || isTriage || isNurse || isCashier ? <AppointmentsPage /> : <Navigate to="/dashboard" replace />}
                       />
                       <Route
-                        path="/booking"
-                        element={isAdmin || isReceptionist || isTriage ? <PatientBookingPage /> : <Navigate to="/dashboard" replace />}
-                      />
-                      <Route
                         path="/patients"
                         element={isAdmin || isDoctor || isReceptionist || isTriage || isPharmacy || isNurse || isCashier ? <PatientsPage /> : <Navigate to="/dashboard" replace />}
                       />

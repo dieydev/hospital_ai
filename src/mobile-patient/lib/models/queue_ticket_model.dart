@@ -13,7 +13,7 @@ class QueueTicketModel {
   final String departmentName;
   final String location;
   final int sequenceNumber;
-  final String status; // Waiting, Calling, Processing, Skipped, Finished
+  final String status; // Waiting, Calling, Processing, WaitingCLS, Skipped, Finished
   final String priority; // Normal, Priority, Emergency
   final DateTime createdAt;
 
@@ -36,6 +36,7 @@ class QueueTicketModel {
   });
 
   bool get isWaiting => status.toLowerCase() == 'waiting';
+  bool get isWaitingCls => status.toLowerCase() == 'waitingcls';
   bool get isCalling => status.toLowerCase() == 'calling';
   bool get isProcessing => status.toLowerCase() == 'processing' || status.toLowerCase() == 'examining';
   bool get isFinished => status.toLowerCase() == 'finished' || status.toLowerCase() == 'completed';
@@ -47,6 +48,8 @@ class QueueTicketModel {
     switch (status.toLowerCase()) {
       case 'calling':
         return 'Mời vào phòng khám';
+      case 'waitingcls':
+        return 'Chờ thực hiện Cận lâm sàng';
       case 'processing':
       case 'examining':
         return 'Đang trong phòng khám';
@@ -65,6 +68,8 @@ class QueueTicketModel {
     switch (status.toLowerCase()) {
       case 'calling':
         return const Color(0xFF10B981); // Emerald
+      case 'waitingcls':
+        return const Color(0xFF0369A1); // Sky 700
       case 'processing':
       case 'examining':
         return const Color(0xFF0284C7); // Sky 600

@@ -18,4 +18,5 @@ public interface IExaminationService
     Task<bool> UpdateClsResultAsync(Guid examinationId, Guid serviceDetailId, string result, string status);
     Task<bool> RecordVitalSignsAsync(Guid examinationId, RecordVitalSignsDto dto);
     Task<(bool Exists, bool IsOwner)> CheckDoctorOwnershipAsync(Guid examinationId, Guid doctorUserId);
+    Task<SyncNationalPrescriptionResultDto> SyncNationalPrescriptionAsync(Guid id);
 }

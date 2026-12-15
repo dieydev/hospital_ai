@@ -26,6 +26,7 @@ public sealed class SepayPaymentOptions
     public int TimestampToleranceSeconds { get; init; } = 3600;
     public bool IsTimestampToleranceConfigValid { get; init; } = true;
     public bool QrUseSubAccount { get; init; }
+    public decimal DemoAmountVnd { get; init; }
 
     public string EffectiveQrAccountNumber =>
         (QrUseSubAccount && !string.IsNullOrWhiteSpace(SubAccount)) ? SubAccount : AccountNumber;
@@ -182,6 +183,11 @@ public static class PaymentQrHelper
             }
         }
 
+        var rawDemoAmount = Read("Sepay:DemoAmountVnd", "PaymentQr:DemoAmountVnd", "SEPAY_DEMO_AMOUNT_VND");
+        var demoAmountVnd = decimal.TryParse(rawDemoAmount, NumberStyles.Number, CultureInfo.InvariantCulture, out var parsedDemo) && parsedDemo > 0m
+            ? decimal.Round(parsedDemo, 0, MidpointRounding.AwayFromZero)
+            : 0m;
+
         return new SepayPaymentOptions
         {
             Environment = envName,
@@ -195,7 +201,8 @@ public static class PaymentQrHelper
             ApiToken = apiToken,
             TimestampToleranceSeconds = tolerance,
             IsTimestampToleranceConfigValid = toleranceValid,
-            QrUseSubAccount = qrUseSubAccount
+            QrUseSubAccount = qrUseSubAccount,
+            DemoAmountVnd = demoAmountVnd
         };
     }
 

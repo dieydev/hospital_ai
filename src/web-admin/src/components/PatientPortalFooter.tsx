@@ -27,10 +27,10 @@ export const PatientPortalFooter: React.FC = () => {
               />
               <div>
                 <div style={{ color: '#ffffff', fontWeight: 900, fontSize: 16, letterSpacing: -0.3 }}>
-                  BỆNH VIỆN ĐA KHOA D-MEDICAL
+                  BỆNH VIỆN ĐA KHOA D-MEDICAL BÌNH DƯƠNG
                 </div>
                 <div style={{ color: '#94a3b8', fontSize: 12 }}>
-                  Trung Tâm Y Tế Kỹ Thuật Cao & Chuyển Đổi Số
+                  Trung Tâm Y Tế Kỹ Thuật Cao & Chuyển Đổi Số Bình Dương
                 </div>
               </div>
             </div>
@@ -40,7 +40,7 @@ export const PatientPortalFooter: React.FC = () => {
             </p>
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
               <span className="footer-cert-badge">
-                Giấy phép BYT: 0864/BYT-GPHĐ
+                Giấy phép BYT: 0864/BD-GPHĐ
               </span>
               <span className="footer-cert-badge">
                 Tiêu chuẩn ISO 9001:2015
@@ -121,17 +121,17 @@ export const PatientPortalFooter: React.FC = () => {
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10, fontSize: 13, color: '#94a3b8' }}>
               <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
                 <EnvironmentOutlined style={{ color: '#38bdf8', marginTop: 3 }} />
-                <span>215 Hồng Bàng, Phường 11, Quận 5, TP. Hồ Chí Minh</span>
+                <span>Số 01 Đường Lê Lợi, Phường Phú Cường, TP. Thủ Dầu Một, Tỉnh Bình Dương</span>
               </div>
               <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
                 <PhoneFilled style={{ color: '#ef4444' }} />
                 <span style={{ color: '#f87171', fontWeight: 700 }}>
-                  Cấp cứu 24/7: 1900 1150
+                  Cấp cứu 24/7: 1900 8888
                 </span>
               </div>
               <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
                 <PhoneFilled style={{ color: '#38bdf8' }} />
-                <span>CSKH & Đặt hẹn: (028) 3855 0000</span>
+                <span>CSKH & Đặt hẹn: 1900 6868 • (0274) 3822 999</span>
               </div>
               <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
                 <ClockCircleOutlined style={{ color: '#38bdf8' }} />
@@ -139,7 +139,7 @@ export const PatientPortalFooter: React.FC = () => {
               </div>
               <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
                 <GlobalOutlined style={{ color: '#38bdf8' }} />
-                <span>cskh@dmedical.vn • www.dmedical.vn</span>
+                <span>cskh@dmedical.site • dmedical.site</span>
               </div>
             </div>
           </Col>
@@ -159,7 +159,7 @@ export const PatientPortalFooter: React.FC = () => {
           }}
         >
           <div>
-            © 2026 Bệnh Viện Đa Khoa D-Medical. Bảo lưu mọi quyền. Nền tảng Y tế Số & Đặt khám Trực tuyến.
+            © 2026 Bệnh Viện Đa Khoa D-Medical Bình Dương. Bảo lưu mọi quyền. Nền tảng Y tế Số & Đặt khám Trực tuyến.
           </div>
           <div style={{ display: 'flex', gap: 16 }}>
             <span style={{ cursor: 'pointer' }} onClick={() => navigate('/huong-dan')}>Điều khoản dịch vụ</span>

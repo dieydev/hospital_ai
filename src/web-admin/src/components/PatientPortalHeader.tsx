@@ -309,11 +309,11 @@ export const PatientPortalHeader: React.FC<PatientPortalHeaderProps> = ({
               <span className="booking-top-bar-badge">
                 <AlertOutlined /> CẤP CỨU 24/7
               </span>
-              <strong>1900 1150</strong>
+              <strong>1900 8888</strong>
             </div>
             <div className="booking-top-bar-item hide-on-mobile">
               <PhoneOutlined />
-              <span>Tổng đài CSKH: <strong>(028) 3855 0000</strong></span>
+              <span>Tổng đài CSKH: <strong>1900 6868 • (0274) 3822 999</strong></span>
             </div>
             <div className="booking-top-bar-item hide-on-mobile">
               <ClockCircleOutlined />
@@ -323,9 +323,13 @@ export const PatientPortalHeader: React.FC<PatientPortalHeaderProps> = ({
           <div className="booking-top-bar-right">
             <div className="booking-top-bar-item hide-on-mobile">
               <EnvironmentOutlined />
-              <span>215 Hồng Bàng, P.11, Q.5, TP.HCM</span>
+              <span>01 Lê Lợi, P. Phú Cường, Thủ Dầu Một, Bình Dương</span>
             </div>
-            <Tag color="cyan" className="hide-on-tablet-mobile" style={{ margin: 0, fontWeight: 700, borderRadius: 12, fontSize: 11 }}>
+            <Tag
+              color="cyan"
+              className="hide-on-tablet-mobile hide-on-compact-desktop"
+              style={{ margin: 0, fontWeight: 700, borderRadius: 12, fontSize: 11, whiteSpace: 'nowrap', flexShrink: 0 }}
+            >
               <QrcodeOutlined /> Đặt Hẹn Trước • Khám Đúng Giờ
             </Tag>
             {/* Nút Bật/Tắt Chế Độ Chữ To Cho Người Cao Tuổi trên Topbar */}
@@ -866,7 +870,7 @@ export const PatientPortalHeader: React.FC<PatientPortalHeaderProps> = ({
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             <a
-              href="tel:19001150"
+              href="tel:19008888"
               style={{
                 display: 'flex',
                 alignItems: 'center',
@@ -882,11 +886,11 @@ export const PatientPortalHeader: React.FC<PatientPortalHeaderProps> = ({
               }}
             >
               <span><AlertOutlined style={{ marginRight: 6 }} />Cấp cứu 24/24:</span>
-              <strong style={{ fontSize: 14 }}>1900 1150</strong>
+              <strong style={{ fontSize: 14 }}>1900 8888</strong>
             </a>
 
             <a
-              href="tel:02838550000"
+              href="tel:19006868"
               style={{
                 display: 'flex',
                 alignItems: 'center',
@@ -902,11 +906,11 @@ export const PatientPortalHeader: React.FC<PatientPortalHeaderProps> = ({
               }}
             >
               <span><PhoneOutlined style={{ marginRight: 6 }} />Tổng đài Đặt hẹn:</span>
-              <strong>(028) 3855 0000</strong>
+              <strong>1900 6868</strong>
             </a>
           </div>
           <div style={{ marginTop: 8, fontSize: 11, color: '#64748b', lineHeight: 1.4 }}>
-            215 Hồng Bàng, P.11, Q.5, TP.HCM<br />
+            Số 01 Lê Lợi, P. Phú Cường, TP. Thủ Dầu Một, Bình Dương<br />
             Giờ khám: 06:30 - 17:00 (T2 - CN)
           </div>
         </div>

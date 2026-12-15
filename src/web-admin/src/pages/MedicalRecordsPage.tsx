@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { useLocation } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
 import '../styles/prescriptionPrint.css';
 import {
@@ -141,6 +142,8 @@ const CleanInfoGrid: React.FC<{ items: InfoFieldItem[]; isDarkMode?: boolean }> 
 );
 
 export const MedicalRecordsPage: React.FC = () => {
+  const location = useLocation();
+  const navState = (location.state as { patientId?: string; examinationId?: string } | null) || null;
   const { isDarkMode } = useThemeStore();
   const permissions = usePermissions();
 
@@ -184,10 +187,14 @@ export const MedicalRecordsPage: React.FC = () => {
       setRawExams(examRes || []);
 
       if (patientList.length > 0) {
+        const routePatient = navState?.patientId
+          ? patientList.find((p) => p.id === navState.patientId)
+          : undefined;
         const defaultPatient =
+          routePatient ||
           patientList.find((p) => p.maBenhNhan === 'BN20260001' || p.hoTen.includes('Nguyễn Văn An')) ||
           patientList[0];
-        handleSelectPatient(defaultPatient, examRes);
+        handleSelectPatient(defaultPatient, examRes, navState?.examinationId);
       }
     } catch (error) {
       console.error('Lỗi khi tải dữ liệu EMR:', error);
@@ -195,11 +202,20 @@ export const MedicalRecordsPage: React.FC = () => {
     }
   };
 
-  const handleSelectPatient = (patient: Patient, existingRawExams?: ExaminationItem[]) => {
+  const handleSelectPatient = (
+    patient: Patient,
+    existingRawExams?: ExaminationItem[],
+    preferExamId?: string
+  ) => {
     setSelectedPatient(patient);
-    setSelectedExamIndex(0);
     const emrList = buildPatientComprehensiveEMR(patient, existingRawExams ?? rawExams);
     setPatientExams(emrList);
+    if (preferExamId) {
+      const idx = emrList.findIndex((e) => e.id === preferExamId);
+      setSelectedExamIndex(idx >= 0 ? idx : 0);
+    } else {
+      setSelectedExamIndex(0);
+    }
   };
 
   const filteredDrawerPatients = useMemo(() => {
@@ -227,6 +243,14 @@ export const MedicalRecordsPage: React.FC = () => {
   const handleOpenSignModal = (examId?: string) => {
     const targetId = examId || currentExam?.id;
     if (!targetId) return;
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(targetId);
+    if (targetId.startsWith('emr-') || !isUuid) {
+      showToast(
+        'Đây là hồ sơ mẫu minh họa cục bộ. Vui lòng mở lượt khám thực tế đã lưu trên máy chủ để ký số SmartCA.',
+        'warning'
+      );
+      return;
+    }
     setSigningExamId(targetId);
     setSignPinInput('');
     setOtpChallengeMsg(null);
@@ -1056,49 +1080,53 @@ export const MedicalRecordsPage: React.FC = () => {
 
                         <div>
                           <SectionTitle title="CHẨN ĐOÁN HÌNH ẢNH (X-QUANG, SIÊU ÂM, CT)" isDarkMode={isDarkMode} />
-                          <Row gutter={[14, 14]}>
-                            {currentExam.imagingStudies?.map((img, i) => (
-                              <Col xs={24} md={12} key={i}>
-                                <div
-                                  style={{
-                                    padding: '14px 16px',
-                                    borderRadius: 14,
-                                    border: `1px solid ${borderCol}`,
-                                    backgroundColor: softBg,
-                                    height: '100%',
-                                    display: 'flex',
-                                    flexDirection: 'column',
-                                    justifyContent: 'space-between',
-                                    gap: 10,
-                                  }}
-                                >
-                                  <div>
-                                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
-                                      <Tag color="blue" style={{ fontWeight: 700, margin: 0 }}>{img.modality}</Tag>
-                                      <span style={{ fontSize: 12, color: textMuted }}>{img.doctorName}</span>
-                                    </div>
-                                    <div style={{ fontWeight: 700, fontSize: 14, color: textMain, marginBottom: 6 }}>
-                                      {img.title}
-                                    </div>
-                                    <div style={{ fontSize: 13, color: textSub, lineHeight: 1.5 }}>
-                                      <strong>Mô tả:</strong> {img.findings}
-                                    </div>
-                                  </div>
+                          {currentExam.imagingStudies && currentExam.imagingStudies.length > 0 ? (
+                            <Row gutter={[14, 14]}>
+                              {currentExam.imagingStudies.map((img, i) => (
+                                <Col xs={24} md={12} key={i}>
                                   <div
                                     style={{
-                                      padding: '10px 12px',
-                                      borderRadius: 10,
-                                      backgroundColor: cardBg,
+                                      padding: '14px 16px',
+                                      borderRadius: 14,
                                       border: `1px solid ${borderCol}`,
+                                      backgroundColor: softBg,
+                                      height: '100%',
+                                      display: 'flex',
+                                      flexDirection: 'column',
+                                      justifyContent: 'space-between',
+                                      gap: 10,
                                     }}
                                   >
-                                    <div style={{ fontSize: 11.5, fontWeight: 700, color: '#0284c7' }}>Kết luận:</div>
-                                    <div style={{ fontSize: 13, fontWeight: 700, color: textMain }}>{img.conclusion}</div>
+                                    <div>
+                                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
+                                        <Tag color="blue" style={{ fontWeight: 700, margin: 0 }}>{img.modality}</Tag>
+                                        <span style={{ fontSize: 12, color: textMuted }}>{img.doctorName}</span>
+                                      </div>
+                                      <div style={{ fontWeight: 700, fontSize: 14, color: textMain, marginBottom: 6 }}>
+                                        {img.title}
+                                      </div>
+                                      <div style={{ fontSize: 13, color: textSub, lineHeight: 1.5 }}>
+                                        <strong>Mô tả:</strong> {img.findings}
+                                      </div>
+                                    </div>
+                                    <div
+                                      style={{
+                                        padding: '10px 12px',
+                                        borderRadius: 10,
+                                        backgroundColor: cardBg,
+                                        border: `1px solid ${borderCol}`,
+                                      }}
+                                    >
+                                      <div style={{ fontSize: 11.5, fontWeight: 700, color: '#0284c7' }}>Kết luận:</div>
+                                      <div style={{ fontSize: 13, fontWeight: 700, color: textMain }}>{img.conclusion}</div>
+                                    </div>
                                   </div>
-                                </div>
-                              </Col>
-                            ))}
-                          </Row>
+                                </Col>
+                              ))}
+                            </Row>
+                          ) : (
+                            <Empty description="Không có chỉ định chẩn đoán hình ảnh trong đợt khám này" />
+                          )}
                         </div>
 
                         <div>
@@ -1188,8 +1216,8 @@ export const MedicalRecordsPage: React.FC = () => {
                           <CleanInfoGrid
                             isDarkMode={isDarkMode}
                             items={[
-                              { label: 'Mã số thẻ BHYT', value: <span style={{ fontFamily: 'monospace', color: '#059669' }}>{currentExam.healthInsuranceNumber || 'Không có'}</span> },
-                              { label: 'Mức hưởng & Hạn thẻ', value: `${currentExam.insuranceBenefitRate || '80%'} (HSD: ${currentExam.insuranceExpiryDate || '31/12/2026'})` },
+                              { label: 'Mã số thẻ BHYT', value: <span style={{ fontFamily: 'monospace', color: currentExam.healthInsuranceNumber ? '#059669' : textMuted }}>{currentExam.healthInsuranceNumber || 'Không có (Đối tượng Viện phí)'}</span> },
+                              { label: 'Mức hưởng & Hạn thẻ', value: currentExam.healthInsuranceNumber ? `${currentExam.insuranceBenefitRate || '80%'} (HSD: ${currentExam.insuranceExpiryDate || '31/12/2026'})` : 'Thanh toán viện phí trực tiếp' },
                               { label: 'Nơi ĐKKCB ban đầu', value: currentExam.insurancePlace, span: 2 },
                               { label: 'Số lưu trữ EMR', value: <span style={{ fontFamily: 'monospace', color: '#0369a1' }}>{currentExam.emrFileNumber}</span> },
                               { label: 'Mã lượt khám', value: <span style={{ fontFamily: 'monospace' }}>{currentExam.examinationCode}</span> },
@@ -1284,8 +1312,18 @@ export const MedicalRecordsPage: React.FC = () => {
                               <div style={{ fontSize: 14, fontWeight: 800, color: textMain }}>
                                 Mã tra cứu: <span style={{ fontFamily: 'monospace' }}>{currentExam.examinationCode}</span>
                               </div>
-                              <div style={{ fontSize: 12.5, color: '#059669', fontWeight: 600, marginTop: 2 }}>
-                                <SafetyCertificateOutlined /> Chữ ký số hợp lệ theo Luật Giao dịch điện tử
+                              <div
+                                style={{
+                                  fontSize: 12.5,
+                                  color: currentExam.isDigitallySigned ? '#059669' : '#d97706',
+                                  fontWeight: 600,
+                                  marginTop: 2,
+                                }}
+                              >
+                                <SafetyCertificateOutlined />{' '}
+                                {currentExam.isDigitallySigned
+                                  ? 'Chữ ký số hợp lệ theo Luật Giao dịch điện tử'
+                                  : 'Hồ sơ chưa ký số SmartCA — Bấm Ký Số Bệnh Án để hoàn tất'}
                               </div>
                             </div>
                           </div>
@@ -1473,7 +1511,7 @@ export const MedicalRecordsPage: React.FC = () => {
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', borderBottom: '2px solid #0284c7', paddingBottom: 12, marginBottom: 16 }}>
               <div>
                 <div style={{ fontSize: 11, fontWeight: 'bold', textTransform: 'uppercase', color: '#64748b' }}>SỞ Y TẾ TỈNH BÌNH DƯƠNG</div>
-                <div style={{ fontSize: 13, fontWeight: 'bold', textTransform: 'uppercase', color: '#0369a1' }}>BỆNH VIỆN ĐA KHOA D-MEDICAL</div>
+                <div style={{ fontSize: 13, fontWeight: 'bold', textTransform: 'uppercase', color: '#0369a1' }}>BỆNH VIỆN ĐA KHOA D-MEDICAL BÌNH DƯƠNG</div>
                 <div style={{ fontSize: 11, color: '#64748b' }}>Khoa: <strong>{currentExam.departmentName}</strong></div>
               </div>
 
@@ -1486,7 +1524,7 @@ export const MedicalRecordsPage: React.FC = () => {
               <div style={{ textAlign: 'right' }}>
                 <div style={{ fontSize: 11, color: '#64748b' }}>Mã BN: <strong style={{ color: '#0284c7', fontFamily: 'monospace' }}>{currentExam.patientCode}</strong></div>
                 <div style={{ fontSize: 11, color: '#64748b' }}>Số lưu trữ: <strong style={{ fontFamily: 'monospace' }}>{currentExam.emrFileNumber}</strong></div>
-                <div style={{ fontSize: 11, color: '#64748b' }}>Mã KCB: <strong>79-012</strong></div>
+                <div style={{ fontSize: 11, color: '#64748b' }}>Mã KCB: <strong>74001</strong></div>
               </div>
             </div>
 
@@ -1516,7 +1554,7 @@ export const MedicalRecordsPage: React.FC = () => {
               <Col span={24}>6. Nơi cư trú hiện tại: {currentExam.address}</Col>
               <Col span={12}>7. Người nhà báo tin: <strong>{currentExam.emergencyContactName}</strong> ({currentExam.emergencyContactRelation})</Col>
               <Col span={12}>8. SĐT người nhà: <strong style={{ fontFamily: 'monospace' }}>{currentExam.emergencyContactPhone}</strong></Col>
-              <Col span={12}>9. Thẻ BHYT: <strong style={{ fontFamily: 'monospace', color: '#0284c7' }}>{currentExam.healthInsuranceNumber || 'Không có'}</strong> (Mức hưởng: {currentExam.insuranceBenefitRate})</Col>
+              <Col span={12}>9. Thẻ BHYT: <strong style={{ fontFamily: 'monospace', color: '#0284c7' }}>{currentExam.healthInsuranceNumber || 'Không có (Viện phí)'}</strong>{currentExam.healthInsuranceNumber && currentExam.insuranceBenefitRate ? ` (Mức hưởng: ${currentExam.insuranceBenefitRate})` : ''}</Col>
               <Col span={12}>10. Hình thức vào viện: <strong>{currentExam.admissionType}</strong></Col>
               <Col span={12}>11. Ngày giờ tiếp nhận: {currentExam.admissionDate}</Col>
               <Col span={12}>12. Ngày giờ kết thúc khám: {currentExam.dischargeDate}</Col>
@@ -1556,9 +1594,31 @@ export const MedicalRecordsPage: React.FC = () => {
 
             <div style={{ marginBottom: 10 }}>
               <strong style={{ color: '#0369a1' }}>5. Kết quả cận lâm sàng chính:</strong>
-              <div>• Xét nghiệm máu: Bạch cầu WBC 10.2 G/L, Hồng cầu 4.72 T/L, Glucose máu 5.3 mmol/L.</div>
-              <div>• X-Quang & Siêu âm: {currentExam.imagingStudies?.[0]?.conclusion || 'Trong giới hạn bình thường'}.</div>
-              <div>• Thăm dò chức năng: {currentExam.functionalStudies}</div>
+              {currentExam.serviceOrderDetails && currentExam.serviceOrderDetails.length > 0 ? (
+                currentExam.serviceOrderDetails.map((cls, idx) => (
+                  <div key={idx}>
+                    • <strong>{cls.serviceName}</strong> ({cls.serviceCategory}): {cls.result || cls.status}
+                  </div>
+                ))
+              ) : (
+                <>
+                  {currentExam.labTests && currentExam.labTests.length > 0 && (
+                    <div>
+                      • Xét nghiệm:{' '}
+                      {currentExam.labTests
+                        .slice(0, 3)
+                        .map((t) => `${t.testName}: ${t.result} ${t.unit}`)
+                        .join('; ')}
+                    </div>
+                  )}
+                  {currentExam.imagingStudies && currentExam.imagingStudies.length > 0 && (
+                    <div>
+                      • Chẩn đoán hình ảnh: {currentExam.imagingStudies.map((img) => `${img.title} — ${img.conclusion}`).join('; ')}
+                    </div>
+                  )}
+                  <div>• Thăm dò chức năng: {currentExam.functionalStudies}</div>
+                </>
+              )}
             </div>
 
             <div style={{ marginBottom: 10, padding: 8, background: '#f0f9ff', borderRadius: 6, borderLeft: '3px solid #0284c7' }}>
@@ -1603,7 +1663,7 @@ export const MedicalRecordsPage: React.FC = () => {
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginTop: 28, paddingTop: 16, borderTop: '1px dashed #cbd5e1' }}>
               <div style={{ textAlign: 'center' }}>
                 <QRCodeSVG
-                  value={`https://hospital-ai.vn/verify-emr?code=${currentExam.examinationCode}`}
+                  value={`https://dmedical.site/verify-emr?code=${currentExam.examinationCode}`}
                   size={80}
                   level="H"
                 />
@@ -1613,11 +1673,11 @@ export const MedicalRecordsPage: React.FC = () => {
               </div>
 
               <div style={{ textAlign: 'center' }}>
-                <div style={{ fontSize: 12, color: '#64748b' }}>Trưởng Phòng Kế Hoạch Tổng Hợp</div>
-                <Tag color="cyan" style={{ margin: '6px 0', fontWeight: 'bold' }}>
-                  <SafetyCertificateOutlined /> ĐÃ PHÊ DUYỆT EMR
+                <div style={{ fontSize: 12, color: '#64748b' }}>Cơ Sở Khám Chữa Bệnh</div>
+                <Tag color={currentExam.isDigitallySigned ? 'green' : 'cyan'} style={{ margin: '6px 0', fontWeight: 'bold' }}>
+                  <SafetyCertificateOutlined /> {currentExam.isDigitallySigned ? 'ĐÃ XÁC THỰC EMR' : 'CHỜ KÝ SỐ'}
                 </Tag>
-                <div style={{ fontWeight: 'bold', fontSize: 13 }}>BS. CKI. Trịnh Văn Thành</div>
+                <div style={{ fontWeight: 'bold', fontSize: 12.5 }}>BV ĐA KHOA D-MEDICAL BÌNH DƯƠNG</div>
               </div>
 
               <div style={{ textAlign: 'center', minWidth: 200 }}>
@@ -1645,25 +1705,27 @@ export const MedicalRecordsPage: React.FC = () => {
                   }}
                 >
                   <div style={{ fontSize: 7, fontWeight: 800, textTransform: 'uppercase', letterSpacing: 0.2, lineHeight: 1.1 }}>
-                    BV ĐA KHOA D-MEDICAL
+                    BV ĐA KHOA D-MEDICAL BÌNH DƯƠNG
                   </div>
                   <div style={{ fontSize: 11, margin: '1px 0' }}>★</div>
                   <div style={{ fontSize: 8, fontWeight: 900, textTransform: 'uppercase', color: '#b91c1c', borderTop: '1px solid #dc2626', borderBottom: '1px solid #dc2626', padding: '1px 0', width: '92%' }}>
-                    {currentExam.isDigitallySigned ? 'ĐÃ KÝ SỐ ĐIỆN TỬ' : 'SMARTCA BỘ Y TẾ'}
+                    {currentExam.isDigitallySigned ? 'ĐÃ KÝ SỐ ĐIỆN TỬ' : 'CHƯA KÝ SỐ'}
                   </div>
                   <div style={{ fontSize: 6.5, fontWeight: 700, marginTop: 2 }}>
-                    CCHN: {currentExam.doctorLicenseNumber || '029831/BYT-CCHN'}
+                    CCHN: {currentExam.doctorLicenseNumber || 'Theo hồ sơ Bác sĩ'}
                   </div>
                   <div style={{ fontSize: 6, color: '#991b1b', lineHeight: 1.1 }}>
-                    {currentExam.signedAt ? new Date(currentExam.signedAt).toLocaleDateString('vi-VN') : '29/10/2026'}
+                    {currentExam.signedAt
+                      ? new Date(currentExam.signedAt).toLocaleDateString('vi-VN')
+                      : formatDate(currentExam.examinationDate)}
                   </div>
                 </div>
 
                 <div style={{ fontWeight: 'bold', fontSize: 13, color: '#0369a1', marginTop: 4 }}>
                   {currentExam.doctorName}
                 </div>
-                <div style={{ fontSize: 10, color: '#16a34a', fontWeight: 600 }}>
-                  <SafetyCertificateOutlined /> SHA-256: {currentExam.signatureHash ? currentExam.signatureHash.substring(0, 12) + '...' : 'SMARTCA-VERIFIED'}
+                <div style={{ fontSize: 10, color: currentExam.isDigitallySigned ? '#16a34a' : '#d97706', fontWeight: 600 }}>
+                  <SafetyCertificateOutlined /> SHA-256: {currentExam.signatureHash ? currentExam.signatureHash.substring(0, 12) + '...' : (currentExam.isDigitallySigned ? 'SMARTCA-VERIFIED' : 'Đang chờ bác sĩ ký')}
                 </div>
               </div>
             </div>

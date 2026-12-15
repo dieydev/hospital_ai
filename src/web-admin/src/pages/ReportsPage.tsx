@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Card, Row, Col, Statistic, DatePicker, Button, Space } from 'antd';
+import type { Dayjs } from 'dayjs';
 import { DownloadOutlined, UserOutlined, DollarOutlined, MedicineBoxOutlined, AreaChartOutlined, PieChartOutlined, BarChartOutlined, FieldTimeOutlined } from '@ant-design/icons';
 import {
   ResponsiveContainer,
@@ -30,12 +31,11 @@ const { RangePicker } = DatePicker;
 
 export const ReportsPage: React.FC = () => {
   const { isDarkMode } = useThemeStore();
-  const [exams, setExams] = useState<ExaminationItem[]>([]);
-  const [totalExams, setTotalExams] = useState(0);
-  const [totalRevenue, setTotalRevenue] = useState(0);
-  const [bhytRate, setBhytRate] = useState(72.0);
-  const [mobileAppRate, setMobileAppRate] = useState(50.0);
+  const [rawExams, setRawExams] = useState<ExaminationItem[]>([]);
+  const [rawBills, setRawBills] = useState<any[]>([]);
+  const [rawApts, setRawApts] = useState<any[]>([]);
   const [todayQueueCount, setTodayQueueCount] = useState(0);
+  const [dateRange, setDateRange] = useState<[Dayjs | null, Dayjs | null] | null>(null);
 
   useEffect(() => {
     Promise.all([
@@ -44,31 +44,61 @@ export const ReportsPage: React.FC = () => {
       appointmentService.getAppointments().catch(() => []),
       queueService.getTodayQueue().catch(() => []),
     ]).then(([exList, billList, aptList, qList]) => {
-      const safeExams = Array.isArray(exList) ? exList : [];
-      const safeBills = Array.isArray(billList) ? billList : [];
-      const safeApts = Array.isArray(aptList) ? aptList : [];
-      const safeQueue = Array.isArray(qList) ? qList : [];
-
-      setExams(safeExams);
-      setTodayQueueCount(safeQueue.length);
-      setTotalExams(safeExams.length + safeQueue.length);
-
-      const paidSum = safeBills
-        .filter((b) => b.status === 'Paid' || b.trangThai === 'Đã thanh toán')
-        .reduce((acc, b) => acc + (b.tongTien || 0), 0);
-      setTotalRevenue(paidSum);
-
-      if (safeExams.length > 0) {
-        const bhytCount = safeExams.filter((e) => e.healthInsuranceNumber && e.healthInsuranceNumber.trim().length > 0).length;
-        setBhytRate(Math.round((bhytCount / safeExams.length) * 1000) / 10);
-      }
-
-      if (safeApts.length > 0) {
-        const appCnt = safeApts.filter((a) => (a.sourceApp || '').toLowerCase().includes('flutter')).length;
-        setMobileAppRate(Math.round((appCnt / safeApts.length) * 1000) / 10);
-      }
+      setRawExams(Array.isArray(exList) ? exList : []);
+      setRawBills(Array.isArray(billList) ? billList : []);
+      setRawApts(Array.isArray(aptList) ? aptList : []);
+      setTodayQueueCount(Array.isArray(qList) ? qList.length : 0);
     });
   }, []);
+
+  const isInRange = useMemo(() => {
+    if (!dateRange || !dateRange[0] || !dateRange[1]) return () => true;
+    const startMs = dateRange[0].startOf('day').valueOf();
+    const endMs = dateRange[1].endOf('day').valueOf();
+    return (rawDate?: string) => {
+      if (!rawDate) return true;
+      const ms = new Date(rawDate).getTime();
+      if (Number.isNaN(ms)) return true;
+      return ms >= startMs && ms <= endMs;
+    };
+  }, [dateRange]);
+
+  const exams = useMemo(
+    () => rawExams.filter((e) => isInRange(e.examinationDate || e.createdAt)),
+    [rawExams, isInRange]
+  );
+
+  const filteredBills = useMemo(
+    () => rawBills.filter((b) => isInRange(b.createdAt || b.ngayLap || b.paidAt)),
+    [rawBills, isInRange]
+  );
+
+  const filteredApts = useMemo(
+    () => rawApts.filter((a) => isInRange(a.appointmentDate || a.createdAt)),
+    [rawApts, isInRange]
+  );
+
+  const totalExams = exams.length + (dateRange ? 0 : todayQueueCount);
+
+  const totalRevenue = useMemo(
+    () =>
+      filteredBills
+        .filter((b) => b.status === 'Paid' || b.trangThai === 'Đã thanh toán')
+        .reduce((acc, b) => acc + (b.tongTien || b.totalAmount || 0), 0),
+    [filteredBills]
+  );
+
+  const bhytRate = useMemo(() => {
+    if (exams.length === 0) return 0;
+    const bhytCount = exams.filter((e) => e.healthInsuranceNumber && e.healthInsuranceNumber.trim().length > 0).length;
+    return Math.round((bhytCount / exams.length) * 1000) / 10;
+  }, [exams]);
+
+  const mobileAppRate = useMemo(() => {
+    if (filteredApts.length === 0) return 0;
+    const appCnt = filteredApts.filter((a) => (a.sourceApp || '').toLowerCase().includes('flutter')).length;
+    return Math.round((appCnt / filteredApts.length) * 1000) / 10;
+  }, [filteredApts]);
 
   // Chart 1: Monthly Growth (Jul -> Dec 2026, with Dec dynamically incorporating current DB totals)
   const patientData = useMemo(() => {
@@ -127,26 +157,20 @@ export const ReportsPage: React.FC = () => {
       deptCounts[dept].luotKham += 1;
       const rxSum = (ex.prescriptionDetails || []).reduce((s, p) => s + (p.unitPrice || 0) * (p.quantity || 1), 0);
       const clsSum = (ex.serviceOrderDetails || []).reduce((s, d) => s + (d.price || 0), 0);
-      deptCounts[dept].doanhThu += rxSum + clsSum + 150000;
+      deptCounts[dept].doanhThu += rxSum + clsSum;
     });
     const list = Object.entries(deptCounts)
       .map(([dept, stats]) => ({
         dept,
         luotKham: stats.luotKham,
-        doanhThuTrieu: Math.max(1, Math.round((stats.doanhThu / 1_000_000) * 10) / 10),
+        doanhThuTrieu: Math.round((stats.doanhThu / 1_000_000) * 10) / 10,
       }))
       .sort((a, b) => b.luotKham - a.luotKham)
       .slice(0, 6);
 
     return list.length > 0
       ? list
-      : [
-          { dept: 'Khoa Nội Tổng Hợp', luotKham: 12, doanhThuTrieu: 18 },
-          { dept: 'Khoa Tim Mạch', luotKham: 6, doanhThuTrieu: 12 },
-          { dept: 'Khoa Nhi', luotKham: 4, doanhThuTrieu: 6 },
-          { dept: 'Khoa Tiêu Hóa', luotKham: 3, doanhThuTrieu: 8 },
-          { dept: 'Khoa Tai Mũi Họng', luotKham: 3, doanhThuTrieu: 5 },
-        ];
+      : [{ dept: 'Chưa có dữ liệu trong khoảng ngày đã chọn', luotKham: 0, doanhThuTrieu: 0 }];
   }, [exams]);
 
   const handleExportExcel = () => {
@@ -183,7 +207,13 @@ export const ReportsPage: React.FC = () => {
           </p>
         </div>
         <Space wrap>
-          <RangePicker className="rounded-lg bg-white text-slate-800" />
+          <RangePicker
+            className="rounded-lg bg-white text-slate-800"
+            value={dateRange}
+            onChange={(vals) => setDateRange(vals as [Dayjs | null, Dayjs | null] | null)}
+            format="DD/MM/YYYY"
+            allowClear
+          />
           <Button
             type="primary"
             icon={<DownloadOutlined />}

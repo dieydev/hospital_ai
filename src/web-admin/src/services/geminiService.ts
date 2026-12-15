@@ -13,6 +13,7 @@ export interface GeminiResponse {
 }
 
 export interface MongoAILogDocument {
+  id?: string;
   _id: string;
   timestamp: string;
   userRole: string;
@@ -55,7 +56,13 @@ export interface ICD10SuggestionItem {
 }
 
 export interface DrugSafetyCheckParams {
-  prescriptions: Array<{ medicineName: string; dosageInstruction?: string; quantity?: number; unit?: string }>;
+  prescriptions: Array<{
+    medicineName: string;
+    activeIngredient?: string;
+    dosageInstruction?: string;
+    quantity?: number;
+    unit?: string;
+  }>;
   allergies?: string[];
   medicalHistory?: string;
   patientAge?: number;
@@ -79,7 +86,19 @@ export const geminiService = {
   async getAILogsFromMongo(): Promise<MongoAILogDocument[]> {
     try {
       const response = await api.get('/ailogs');
-      return response.data;
+      const items = Array.isArray(response.data) ? response.data : [];
+      return items.map((doc: any, idx: number) => {
+        const resolvedId = String(doc?._id || doc?.id || `ai-log-${idx}`);
+        return {
+          ...doc,
+          id: resolvedId,
+          _id: resolvedId,
+          doctorName: doc?.doctorName || 'Bác sĩ',
+          promptText: doc?.promptText || '',
+          responseText: doc?.responseText || '',
+          actionType: doc?.actionType || 'CHAT_ASSISTANT',
+        };
+      });
     } catch (error) {
       console.error('Failed to fetch AI logs from Backend:', error);
       return [];
@@ -232,10 +251,22 @@ Trả về DUY NHẤT mảng JSON hợp lệ:
    * (Kết hợp Ma trận Dược thư Quốc gia tất định + Gemini AI nếu trực tuyến, kèm MongoDB audit log).
    */
   async checkDrugSafety(
-    paramsOrPrescriptions: DrugSafetyCheckParams | Array<{ medicineName: string; dosageInstruction?: string }>,
+    paramsOrPrescriptions: DrugSafetyCheckParams | Array<{
+      medicineName: string;
+      activeIngredient?: string;
+      dosageInstruction?: string;
+      quantity?: number;
+      unit?: string;
+    }>,
     legacyAllergies: string[] = []
   ): Promise<string[]> {
-    let prescriptions: Array<{ medicineName: string; dosageInstruction?: string }> = [];
+    let prescriptions: Array<{
+      medicineName: string;
+      activeIngredient?: string;
+      dosageInstruction?: string;
+      quantity?: number;
+      unit?: string;
+    }> = [];
     let allergies: string[] = [];
     let medicalHistory = '';
 
@@ -253,7 +284,10 @@ Trả về DUY NHẤT mảng JSON hợp lệ:
     const result = await this.checkDrugInteractions({
       medicines: prescriptions.map((p) => ({
         medicineName: p.medicineName,
+        activeIngredient: p.activeIngredient,
         dosage: p.dosageInstruction,
+        unit: p.unit,
+        quantity: p.quantity,
       })),
       patientAllergies: allergies.length > 0 ? allergies.join(', ') : undefined,
       patientConditions: medicalHistory || undefined,
@@ -292,7 +326,13 @@ Trả về DUY NHẤT mảng JSON hợp lệ:
    * Kiểm tra Tương tác Thuốc Đa đơn Dược thư Quốc gia + Gemini AI (Backend)
    */
   async checkDrugInteractions(data: {
-    medicines: Array<{ medicineName: string; dosage?: string }>;
+    medicines: Array<{
+      medicineName: string;
+      activeIngredient?: string;
+      dosage?: string;
+      unit?: string;
+      quantity?: number;
+    }>;
     patientAllergies?: string;
     patientConditions?: string;
   }) {

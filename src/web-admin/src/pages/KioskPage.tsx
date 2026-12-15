@@ -183,6 +183,16 @@ export const KioskPage: React.FC = () => {
   const fetchKioskData = useCallback(async () => {
     setLoadingQueue(true);
     try {
+      const pairedSecret = getPairedTerminalSecret(selectedTerminalId);
+      if (!isStaffLoggedIn && !pairedSecret) {
+        const depts = await queueService.getDepartments();
+        setDepartments(depts);
+        setLiveQueue([]);
+        setIsOnline(true);
+        setIsPairingRequired(true);
+        return;
+      }
+
       const [depts, boardRes] = await Promise.all([
         queueService.getDepartments(),
         kioskService.getPublicBoard(selectedTerminalId, {
@@ -194,7 +204,7 @@ export const KioskPage: React.FC = () => {
       setDepartments(depts);
       setLiveQueue(boardRes.tickets);
       setIsOnline(boardRes.online);
-      setIsPairingRequired(Boolean(boardRes.authRequired && !isStaffLoggedIn && !getPairedTerminalSecret(selectedTerminalId)));
+      setIsPairingRequired(Boolean(boardRes.authRequired && !isStaffLoggedIn && !pairedSecret));
     } catch {
       setIsOnline(false);
     } finally {
@@ -809,9 +819,9 @@ export const KioskPage: React.FC = () => {
         color: '#000000',
       }}
     >
-      <div style={{ fontWeight: 900, fontSize: 14 }}>BỆNH VIỆN ĐA KHOA D-MEDICAL</div>
-      <div style={{ fontSize: 11 }}>120 Hoàng Hoa Thám, P.7, Q.Bình Thạnh, TP.HCM</div>
-      <div style={{ fontSize: 11 }}>Tổng đài: 1900 8888 • Kiosk: {selectedTerminalId}</div>
+      <div style={{ fontWeight: 900, fontSize: 14 }}>BỆNH VIỆN ĐA KHOA D-MEDICAL BÌNH DƯƠNG</div>
+      <div style={{ fontSize: 11 }}>Số 01 Lê Lợi, P. Phú Cường, TP. Thủ Dầu Một, Bình Dương</div>
+      <div style={{ fontSize: 11 }}>Tổng đài: 1900 6868 • Cấp cứu: 1900 8888 • Kiosk: {selectedTerminalId}</div>
       <Divider style={{ margin: '8px 0', borderColor: '#000' }} />
 
       <div style={{ fontSize: 12.5, fontWeight: 700 }}>PHIẾU SỐ THỨ TỰ KHÁM BỆNH</div>
