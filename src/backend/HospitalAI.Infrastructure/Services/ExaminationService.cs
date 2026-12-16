@@ -158,6 +158,14 @@ public class ExaminationService : IExaminationService
                 ? HospitalIdentityDefaults.FacilityCode
                 : dto.FacilityCode.Trim();
             var resolvedFacilityName = HospitalIdentityDefaults.FacilityName;
+            var examStatus = string.IsNullOrWhiteSpace(dto.Status) ? "Hoàn thành" : dto.Status;
+            var resolvedFollowUpCode = await ResolveOrGenerateFollowUpCodeAsync(
+                patient,
+                examStatus,
+                dto.FollowUpAppointment,
+                dto.FollowUpAppointmentCode,
+                dto.NextTreatmentPlan,
+                dto.DischargeStatus);
 
             var exam = new Examination
             {
@@ -199,7 +207,7 @@ public class ExaminationService : IExaminationService
                 NextTreatmentPlan = dto.NextTreatmentPlan,
                 DietaryAdvice = dto.DietaryAdvice,
                 FollowUpAppointment = dto.FollowUpAppointment,
-                FollowUpAppointmentCode = dto.FollowUpAppointmentCode,
+                FollowUpAppointmentCode = resolvedFollowUpCode,
                 PreviousRecordCode = dto.PreviousRecordCode,
                 TreatmentResponse = dto.TreatmentResponse,
                 SymptomProgress = dto.SymptomProgress,
@@ -396,8 +404,16 @@ public class ExaminationService : IExaminationService
         exam.DischargeStatus = dto.DischargeStatus;
         exam.NextTreatmentPlan = dto.NextTreatmentPlan;
         exam.DietaryAdvice = dto.DietaryAdvice;
+        var patientEntity = await _context.Patients.FindAsync(exam.PatientId);
         exam.FollowUpAppointment = dto.FollowUpAppointment;
-        exam.FollowUpAppointmentCode = dto.FollowUpAppointmentCode ?? exam.FollowUpAppointmentCode;
+        exam.FollowUpAppointmentCode = await ResolveOrGenerateFollowUpCodeAsync(
+            patientEntity,
+            exam.Status,
+            dto.FollowUpAppointment,
+            dto.FollowUpAppointmentCode ?? exam.FollowUpAppointmentCode,
+            dto.NextTreatmentPlan,
+            dto.DischargeStatus,
+            exam.Id) ?? exam.FollowUpAppointmentCode;
         exam.PreviousRecordCode = dto.PreviousRecordCode ?? exam.PreviousRecordCode;
         exam.TreatmentResponse = dto.TreatmentResponse ?? exam.TreatmentResponse;
         exam.SymptomProgress = dto.SymptomProgress ?? exam.SymptomProgress;
@@ -441,7 +457,6 @@ public class ExaminationService : IExaminationService
 
         await _context.SaveChangesAsync();
 
-        var patientEntity = await _context.Patients.FindAsync(exam.PatientId);
         if (patientEntity != null)
         {
             var billingOptions = PaymentQrHelper.ResolveOptions(_configuration);
@@ -453,6 +468,64 @@ public class ExaminationService : IExaminationService
 
         var updatedExam = await GetExaminationByIdAsync(id);
         return updatedExam!;
+    }
+
+    private async Task<string?> ResolveOrGenerateFollowUpCodeAsync(
+        Patient? patient,
+        string? examStatus,
+        string? followUpAppointment,
+        string? requestedCode,
+        string? nextTreatmentPlan,
+        string? dischargeStatus,
+        Guid? excludeExamId = null)
+    {
+        if (string.Equals(examStatus, "Chờ kết quả CLS", StringComparison.OrdinalIgnoreCase) ||
+            IsInpatientOrTransferDisposition(nextTreatmentPlan, dischargeStatus))
+        {
+            return null;
+        }
+
+        var hasFollowUpSchedule = !string.IsNullOrWhiteSpace(followUpAppointment);
+        if (!hasFollowUpSchedule && string.IsNullOrWhiteSpace(requestedCode))
+        {
+            return null;
+        }
+
+        if (!string.IsNullOrWhiteSpace(requestedCode))
+        {
+            var candidate = requestedCode.Trim().ToUpperInvariant();
+            var exists = await _context.Examinations.AnyAsync(e =>
+                e.FollowUpAppointmentCode == candidate &&
+                (!excludeExamId.HasValue || e.Id != excludeExamId.Value));
+            if (!exists)
+            {
+                return candidate;
+            }
+        }
+
+        var pCode = patient?.PatientCode?.Trim();
+        var suffix = !string.IsNullOrEmpty(pCode) && pCode.Length >= 4
+            ? pCode[^4..].ToUpperInvariant()
+            : DateTime.UtcNow.AddHours(7).ToString("yyyy");
+
+        var datePart = DateTime.UtcNow.AddHours(7).ToString("yyMMdd");
+        var existingCount = await _context.Examinations
+            .CountAsync(e => e.FollowUpAppointmentCode != null);
+
+        for (var attempt = 0; attempt < 20; attempt++)
+        {
+            var seq = (existingCount + attempt + 1) % 10000;
+            var code = $"HEN-{suffix}-{datePart}{seq:D4}";
+            var taken = await _context.Examinations.AnyAsync(e =>
+                e.FollowUpAppointmentCode == code &&
+                (!excludeExamId.HasValue || e.Id != excludeExamId.Value));
+            if (!taken)
+            {
+                return code;
+            }
+        }
+
+        return $"HEN-{suffix}-{Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()}";
     }
 
     private static bool IsInpatientOrTransferDisposition(string? nextPlan, string? dischargeStatus)

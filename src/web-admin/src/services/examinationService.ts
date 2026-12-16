@@ -175,6 +175,8 @@ export interface ExaminationItem {
   dietaryAdvice?: string; // Chế độ ăn uống (trả từ DB CheDoDinhDuong)
   dietaryAndLivingAdvice?: string; // Chế độ ăn uống và sinh hoạt
   followUpAppointment?: string; // Lịch hẹn tái khám và lời dặn
+  followUpAppointmentCode?: string; // Mã giấy hẹn tái khám do Server cấp (HEN-...)
+  previousRecordCode?: string; // Mã hồ sơ lượt khám cũ liên kết tái khám
 
   status: string;
   createdAt: string;

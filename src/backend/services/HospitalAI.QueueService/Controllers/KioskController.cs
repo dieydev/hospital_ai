@@ -120,6 +120,25 @@ public class KioskController : ControllerBase
         var terminalId = request.TerminalId ?? terminal?.TerminalId ?? "KIOSK-LOCAL";
         var parsed = KioskQrParser.Parse(request.QrCodeOrCode);
 
+        // 0. Nếu là Giấy hẹn tái khám điện tử (HEN-...), ưu tiên kiểm tra trực tiếp trên bảng Examinations trong SQL
+        if (!string.IsNullOrWhiteSpace(parsed.PreviousRecordCode) &&
+            parsed.PreviousRecordCode.StartsWith("HEN-", StringComparison.OrdinalIgnoreCase))
+        {
+            var directFollowUpExam = await FindFollowUpExaminationAsync(parsed);
+            if (directFollowUpExam?.Patient != null)
+            {
+                return await ProcessFollowUpExamCheckInAsync(directFollowUpExam, parsed, isStaffSession, terminalId);
+            }
+
+            return NotFound(new KioskCheckInResponseDto
+            {
+                Outcome = "NOT_FOUND",
+                Message = $"Không tìm thấy giấy hẹn tái khám hợp lệ khớp với mã \"{parsed.PreviousRecordCode}\".",
+                ParsedQr = parsed,
+                TerminalId = terminalId
+            });
+        }
+
         // 1. Tìm Lịch hẹn (Appointment) trong SQL Server trước
         var dbApt = await FindAppointmentInSqlAsync(request.QrCodeOrCode.Trim(), parsed);
         if (dbApt != null)
@@ -160,7 +179,7 @@ public class KioskController : ControllerBase
         var followUpExam = await FindFollowUpExaminationAsync(parsed);
         if (followUpExam?.Patient != null)
         {
-            return await ProcessFollowUpExamCheckInAsync(followUpExam, parsed, terminalId);
+            return await ProcessFollowUpExamCheckInAsync(followUpExam, parsed, isStaffSession, terminalId);
         }
 
         // 5. Không tìm thấy bất kỳ hồ sơ/lịch hẹn nào -> Trả 404 rõ ràng, tuyệt đối không tự gán bệnh nhân khác
@@ -229,7 +248,30 @@ public class KioskController : ControllerBase
         }
         else
         {
-            isReturningPatient = await _dbContext.Examinations.AnyAsync(e => e.PatientId == patient.Id);
+            // Walk-in trực tiếp chỉ gắn FollowUp nếu thực sự có giấy hẹn tái khám còn hạn <= 45 ngày chưa sử dụng
+            var vnTodayCutoff = AppointmentsController.GetVietnamNow().Date.AddDays(-45);
+            var activeFollowUpExams = await _dbContext.Examinations
+                .AsNoTracking()
+                .Where(e => e.PatientId == patient.Id
+                    && e.Status != "Đã hủy"
+                    && e.ExaminationDate >= vnTodayCutoff
+                    && !string.IsNullOrWhiteSpace(e.FollowUpAppointmentCode))
+                .OrderByDescending(e => e.ExaminationDate)
+                .ThenByDescending(e => e.CreatedAt)
+                .ToListAsync();
+
+            if (activeFollowUpExams.Count > 0)
+            {
+                var latestFollowUp = activeFollowUpExams[0];
+                var alreadyConsumed = await _dbContext.Examinations.AnyAsync(e =>
+                    e.PatientId == patient.Id
+                    && e.Id != latestFollowUp.Id
+                    && e.Status != "Đã hủy"
+                    && (e.PreviousRecordCode == latestFollowUp.ExaminationCode
+                        || (latestFollowUp.FollowUpAppointmentCode != null && e.PreviousRecordCode == latestFollowUp.FollowUpAppointmentCode)));
+                isReturningPatient = !alreadyConsumed;
+            }
+
             var changed = false;
             if (!string.IsNullOrWhiteSpace(dto.HealthInsuranceNumber) && string.IsNullOrWhiteSpace(patient.HealthInsuranceNumber))
             {
@@ -681,11 +723,10 @@ public class KioskController : ControllerBase
     private async Task<IActionResult> ProcessFollowUpExamCheckInAsync(
         Examination followUpExam,
         KioskQrParseResultDto parsed,
+        bool isStaffSession,
         string terminalId)
     {
         var patient = followUpExam.Patient!;
-        var unpaidBill = await FindUnpaidBillingAsync(patient.Id, "Registration");
-        var billingSummary = unpaidBill != null ? BuildBillingSummary(unpaidBill, patient, _configuration) : null;
         var prevSummary = new KioskPreviousExamSummaryDto
         {
             ExaminationCode = followUpExam.ExaminationCode,
@@ -696,6 +737,119 @@ public class KioskController : ControllerBase
             Assessment = followUpExam.Assessment,
             FollowUpAppointmentCode = followUpExam.FollowUpAppointmentCode
         };
+
+        if (string.Equals(followUpExam.Status, "Đã hủy", StringComparison.OrdinalIgnoreCase))
+        {
+            return BadRequest(new KioskCheckInResponseDto
+            {
+                Outcome = "REJECTED",
+                Message = $"Hồ sơ/Giấy hẹn {followUpExam.FollowUpAppointmentCode} đã bị hủy, không đủ điều kiện tái khám.",
+                PreviousExam = prevSummary,
+                ParsedQr = parsed,
+                TerminalId = terminalId
+            });
+        }
+
+        // Kiểm tra chống sử dụng lặp lại cùng 1 giấy hẹn HEN-... đã tạo lượt khám mới
+        var consumingExam = await _dbContext.Examinations
+            .AsNoTracking()
+            .Where(e => e.Id != followUpExam.Id && e.PatientId == patient.Id && e.Status != "Đã hủy")
+            .Where(e => e.PreviousRecordCode == followUpExam.ExaminationCode ||
+                        (followUpExam.FollowUpAppointmentCode != null && e.PreviousRecordCode == followUpExam.FollowUpAppointmentCode))
+            .OrderByDescending(e => e.CreatedAt)
+            .FirstOrDefaultAsync();
+
+        if (consumingExam != null)
+        {
+            return BadRequest(new KioskCheckInResponseDto
+            {
+                Outcome = "REJECTED",
+                Message = $"Giấy hẹn tái khám {followUpExam.FollowUpAppointmentCode} đã được sử dụng cho lượt khám {consumingExam.ExaminationCode}. Vui lòng đăng ký lượt khám mới hoặc liên hệ Quầy Tiếp nhận.",
+                PreviousExam = prevSummary,
+                ParsedQr = parsed,
+                TerminalId = terminalId
+            });
+        }
+
+        var vnNow = AppointmentsController.GetVietnamNow();
+        var daysSinceLastExam = (vnNow.Date - followUpExam.ExaminationDate.Date).TotalDays;
+        if (daysSinceLastExam > 45)
+        {
+            return BadRequest(new KioskCheckInResponseDto
+            {
+                Outcome = "REJECTED",
+                Message = $"Giấy hẹn tái khám {followUpExam.FollowUpAppointmentCode} đã quá thời hạn 45 ngày kể từ ngày khám {followUpExam.ExaminationDate:dd/MM/yyyy}. Vui lòng liên hệ Quầy Tiếp nhận để xác minh hoặc đăng ký khám mới.",
+                PreviousExam = prevSummary,
+                ParsedQr = parsed,
+                TerminalId = terminalId
+            });
+        }
+
+        if (DateTime.TryParse(followUpExam.FollowUpAppointment, out var scheduledDueDate) &&
+            scheduledDueDate.Date < vnNow.Date.AddDays(-7))
+        {
+            return BadRequest(new KioskCheckInResponseDto
+            {
+                Outcome = "REJECTED",
+                Message = $"Giấy hẹn tái khám {followUpExam.FollowUpAppointmentCode} (ngày hẹn {scheduledDueDate:dd/MM/yyyy}) đã quá hạn tiếp nhận tự động. Vui lòng liên hệ Quầy Tiếp nhận.",
+                PreviousExam = prevSummary,
+                ParsedQr = parsed,
+                TerminalId = terminalId
+            });
+        }
+
+        if (!isStaffSession && (vnNow.Hour > 17 || (vnNow.Hour == 17 && vnNow.Minute > 30)))
+        {
+            return BadRequest(new KioskCheckInResponseDto
+            {
+                Outcome = "REJECTED",
+                Message = "Kiosk đã hết giờ tiếp nhận tự động trong ngày (sau 17:30). Quý khách vui lòng đến Quầy Tiếp nhận trực tiếp để được hỗ trợ!",
+                PreviousExam = prevSummary,
+                ParsedQr = parsed,
+                TerminalId = terminalId
+            });
+        }
+
+        // Kiểm tra phiếu hàng chờ trong ngày hôm nay cho cùng giấy hẹn (tránh cấp STT trùng)
+        var todayTickets = await _queueService.GetTodayQueueTicketsAsync(null, null);
+        var todayTicketForPatient = todayTickets
+            .Where(t => t.PatientId == patient.Id && t.CreatedAt >= followUpExam.CreatedAt.AddSeconds(-1))
+            .OrderByDescending(t => t.CreatedAt)
+            .FirstOrDefault();
+
+        var unpaidBill = await FindUnpaidBillingAsync(patient.Id, "Registration");
+        var billingSummary = unpaidBill != null ? BuildBillingSummary(unpaidBill, patient, _configuration) : null;
+
+        if (todayTicketForPatient != null)
+        {
+            if (string.Equals(todayTicketForPatient.Status, "Finished", StringComparison.OrdinalIgnoreCase))
+            {
+                return BadRequest(new KioskCheckInResponseDto
+                {
+                    Outcome = "REJECTED",
+                    Message = $"Giấy hẹn tái khám {followUpExam.FollowUpAppointmentCode} đã hoàn tất tiếp nhận trong lượt STT #{todayTicketForPatient.SequenceNumber}. Vui lòng đăng ký lượt khám mới nếu cần khám tiếp.",
+                    PreviousExam = prevSummary,
+                    ParsedQr = parsed,
+                    TerminalId = terminalId
+                });
+            }
+
+            var dupMsg = billingSummary != null
+                ? $"Xác nhận số thứ tự tái khám #{todayTicketForPatient.SequenceNumber} cho {todayTicketForPatient.PatientName}. Vui lòng thanh toán hóa đơn {billingSummary.BillingCode} ({billingSummary.Amount:N0} VNĐ) tại Quầy Thu ngân."
+                : $"Bệnh nhân {todayTicketForPatient.PatientName} đã check-in tái khám trước đó với STT #{todayTicketForPatient.SequenceNumber} tại {todayTicketForPatient.DepartmentName}.";
+
+            return Ok(new KioskCheckInResponseDto
+            {
+                Outcome = "ALREADY_CHECKED_IN",
+                Message = dupMsg,
+                VisitType = todayTicketForPatient.VisitType ?? "FollowUp",
+                Ticket = todayTicketForPatient,
+                UnpaidBilling = billingSummary,
+                PreviousExam = prevSummary,
+                ParsedQr = parsed,
+                TerminalId = terminalId
+            });
+        }
 
         var dept = await ResolveDepartmentByNameAsync(followUpExam.DepartmentName);
         var ticket = await _queueService.IssueQueueTicketAsync(new IssueQueueTicketDto
@@ -862,7 +1016,9 @@ public class KioskController : ControllerBase
             var byCode = await _dbContext.Examinations
                 .Include(e => e.Patient)
                 .AsNoTracking()
-                .FirstOrDefaultAsync(e => e.FollowUpAppointmentCode == followCode);
+                .Where(e => e.FollowUpAppointmentCode == followCode && e.Status != "Đã hủy")
+                .OrderByDescending(e => e.CreatedAt)
+                .FirstOrDefaultAsync();
             if (byCode != null) return byCode;
         }
         return null;

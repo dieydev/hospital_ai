@@ -400,4 +400,246 @@ public class KioskWorkflowTests
         var statusDto = Assert.IsType<KioskBillingSummaryDto>(statusRes.Value);
         Assert.Equal("Paid", statusDto.Status);
     }
+
+    [Fact]
+    public async Task Kiosk_FollowUpSlip_ShouldEnforceSingleUseAnd45DayRule()
+    {
+        var dbName = "Kiosk_FollowUp_" + Guid.NewGuid();
+        using var context = CreateDbContext(dbName);
+
+        var dept = new Department { Id = Guid.NewGuid(), DepartmentName = "Khoa Nội Tổng Hợp", Location = "P102" };
+        var patient = new Patient
+        {
+            Id = Guid.NewGuid(),
+            PatientCode = "BN20260901",
+            FullName = "Lê Văn Tái Khám",
+            IdentityCardNumber = "079090009001",
+            DateOfBirth = DateTime.UtcNow.AddYears(-36)
+        };
+        var doctor = new User
+        {
+            Id = Guid.NewGuid(),
+            Username = "dr.test",
+            Email = "dr.test@hospital.local",
+            FullName = "BS. Nguyễn Thanh Duy",
+            PasswordHash = "hash"
+        };
+
+        var validSlip = new Examination
+        {
+            Id = Guid.NewGuid(),
+            ExaminationCode = "LK20261201-0001",
+            PatientId = patient.Id,
+            DoctorId = doctor.Id,
+            DepartmentName = "Khoa Nội Tổng Hợp",
+            ExaminationDate = DateTime.UtcNow.AddDays(-5),
+            CreatedAt = DateTime.UtcNow.AddDays(-5),
+            Status = "Hoàn thành",
+            FollowUpAppointment = DateTime.UtcNow.AddDays(2).ToString("o"),
+            FollowUpAppointmentCode = "HEN-0901-VALID1"
+        };
+
+        var expiredSlip = new Examination
+        {
+            Id = Guid.NewGuid(),
+            ExaminationCode = "LK20261001-0001",
+            PatientId = patient.Id,
+            DoctorId = doctor.Id,
+            DepartmentName = "Khoa Nội Tổng Hợp",
+            ExaminationDate = DateTime.UtcNow.AddDays(-50),
+            CreatedAt = DateTime.UtcNow.AddDays(-50),
+            Status = "Hoàn thành",
+            FollowUpAppointment = DateTime.UtcNow.AddDays(-43).ToString("o"),
+            FollowUpAppointmentCode = "HEN-0901-EXPIRED"
+        };
+
+        context.Departments.Add(dept);
+        context.Patients.Add(patient);
+        context.Users.Add(doctor);
+        context.Examinations.AddRange(validSlip, expiredSlip);
+        await context.SaveChangesAsync();
+
+        var controller = new KioskController(context, new QueueEngine(context), CreateMockHub())
+        {
+            ControllerContext = CreateKioskTerminalContext("KIOSK-SANH-A-01", "DMED-KIOSK-A01-2026")
+        };
+
+        // 1. Giấy hẹn quá hạn 45 ngày -> Từ chối REJECTED
+        var expiredRes = Assert.IsType<BadRequestObjectResult>(await controller.CheckIn(new KioskCheckInRequestDto
+        {
+            QrCodeOrCode = "MEDQR|HEN-0901-EXPIRED|BN20260901"
+        }));
+        var expiredPayload = Assert.IsType<KioskCheckInResponseDto>(expiredRes.Value);
+        Assert.Equal("REJECTED", expiredPayload.Outcome);
+        Assert.Contains("45 ngày", expiredPayload.Message);
+
+        // 2. Giấy hẹn còn hạn -> Tiếp nhận FollowUp thành công
+        var okRes = Assert.IsType<OkObjectResult>(await controller.CheckIn(new KioskCheckInRequestDto
+        {
+            QrCodeOrCode = "MEDQR|HEN-0901-VALID1|BN20260901"
+        }));
+        var okPayload = Assert.IsType<KioskCheckInResponseDto>(okRes.Value);
+        Assert.Equal("SUCCESS", okPayload.Outcome);
+        Assert.Equal("FollowUp", okPayload.VisitType);
+        Assert.Equal(101, okPayload.Ticket!.SequenceNumber);
+
+        // 3. Quét lại cùng ngày khi chưa khám xong -> ALREADY_CHECKED_IN, giữ nguyên STT
+        var dupTodayRes = Assert.IsType<OkObjectResult>(await controller.CheckIn(new KioskCheckInRequestDto
+        {
+            QrCodeOrCode = "HEN-0901-VALID1"
+        }));
+        var dupTodayPayload = Assert.IsType<KioskCheckInResponseDto>(dupTodayRes.Value);
+        Assert.Equal("ALREADY_CHECKED_IN", dupTodayPayload.Outcome);
+        Assert.Equal(101, dupTodayPayload.Ticket!.SequenceNumber);
+
+        // 4. Sau khi Bác sĩ đã tạo lượt khám mới liên kết PreviousRecordCode -> Không thể dùng lại giấy hẹn cũ
+        context.Examinations.Add(new Examination
+        {
+            Id = Guid.NewGuid(),
+            ExaminationCode = "LK20261216-0099",
+            PatientId = patient.Id,
+            DoctorId = doctor.Id,
+            DepartmentName = "Khoa Nội Tổng Hợp",
+            ExaminationDate = DateTime.UtcNow,
+            CreatedAt = DateTime.UtcNow,
+            Status = "Hoàn thành",
+            PreviousRecordCode = validSlip.ExaminationCode
+        });
+        await context.SaveChangesAsync();
+
+        var reusedRes = Assert.IsType<BadRequestObjectResult>(await controller.CheckIn(new KioskCheckInRequestDto
+        {
+            QrCodeOrCode = "HEN-0901-VALID1"
+        }));
+        var reusedPayload = Assert.IsType<KioskCheckInResponseDto>(reusedRes.Value);
+        Assert.Equal("REJECTED", reusedPayload.Outcome);
+        Assert.Contains("đã được sử dụng", reusedPayload.Message);
+    }
+
+    [Fact]
+    public async Task Kiosk_WalkIn_And_QueueService_ShouldClassifyNewVsFollowUpAccurately()
+    {
+        var dbName = "VisitType_Check_" + Guid.NewGuid();
+        using var context = CreateDbContext(dbName);
+
+        var dept = new Department { Id = Guid.NewGuid(), DepartmentName = "Khoa Nội Tổng Hợp", Location = "P102" };
+        var oldPatient = new Patient
+        {
+            Id = Guid.NewGuid(),
+            PatientCode = "BN20260902",
+            FullName = "Nguyễn Thị Cũ",
+            IdentityCardNumber = "079091009002",
+            DateOfBirth = DateTime.UtcNow.AddYears(-40)
+        };
+        var doctor = new User
+        {
+            Id = Guid.NewGuid(),
+            Username = "dr.visit",
+            Email = "dr.visit@hospital.local",
+            FullName = "BS. Điều Trị",
+            PasswordHash = "hash"
+        };
+        var schedule = new DoctorSchedule
+        {
+            Id = Guid.NewGuid(),
+            DepartmentId = dept.Id,
+            StaffId = Guid.NewGuid(),
+            WorkDate = DateTime.UtcNow.Date,
+            TimeSlot = "08:00-09:00",
+            MaxPatients = 20
+        };
+        var firstTimeApt = new Appointment
+        {
+            Id = Guid.NewGuid(),
+            PatientId = oldPatient.Id,
+            ScheduleId = schedule.Id,
+            AppointmentDate = DateTime.UtcNow,
+            Symptoms = "Đau bụng thượng vị",
+            Status = "CheckedIn"
+        };
+
+        // Hồ sơ cũ từ 60 ngày trước, không có giấy hẹn tái khám
+        context.Examinations.Add(new Examination
+        {
+            Id = Guid.NewGuid(),
+            ExaminationCode = "LK20261001-0099",
+            PatientId = oldPatient.Id,
+            DoctorId = doctor.Id,
+            DepartmentName = "Khoa Nội Tổng Hợp",
+            ExaminationDate = DateTime.UtcNow.AddDays(-60),
+            CreatedAt = DateTime.UtcNow.AddDays(-60),
+            Status = "Hoàn thành"
+        });
+        context.Departments.Add(dept);
+        context.Patients.Add(oldPatient);
+        context.Users.Add(doctor);
+        context.DoctorSchedules.Add(schedule);
+        context.Appointments.Add(firstTimeApt);
+        context.QueueTickets.Add(new QueueTicket
+        {
+            Id = Guid.NewGuid(),
+            PatientId = oldPatient.Id,
+            DepartmentId = dept.Id,
+            AppointmentId = firstTimeApt.Id,
+            SequenceNumber = 201,
+            Status = "Waiting",
+            Priority = "Normal",
+            CreatedAt = DateTime.UtcNow
+        });
+        await context.SaveChangesAsync();
+
+        // 1. QueueService đọc ticket của lịch hẹn khám lần đầu (không có _auditRecords) -> phải là "New", không được gán nhầm "FollowUp"
+        var queueEngine = new QueueEngine(context);
+        var todayList = await queueEngine.GetTodayQueueTicketsAsync(dept.Id, null);
+        var fetchedTicket = Assert.Single(todayList, t => t.SequenceNumber == 201);
+        Assert.Equal("New", fetchedTicket.VisitType);
+
+        // 2. Walk-in cho bệnh nhân từng khám cách đây 60 ngày (không có giấy hẹn tái khám) -> "New"
+        var kioskCtrl = new KioskController(context, queueEngine, CreateMockHub())
+        {
+            ControllerContext = CreateKioskTerminalContext("KIOSK-SANH-A-01", "DMED-KIOSK-A01-2026")
+        };
+        var walkInRes = Assert.IsType<OkObjectResult>(await kioskCtrl.IssueWalkIn(new KioskWalkInRequestDto
+        {
+            FullName = oldPatient.FullName,
+            IdentityCardNumber = oldPatient.IdentityCardNumber,
+            DepartmentId = dept.Id,
+            WaitForTriage = true
+        }));
+        var walkInPayload = Assert.IsType<KioskCheckInResponseDto>(walkInRes.Value);
+        Assert.Equal("New", walkInPayload.VisitType);
+
+        // 3. Server-side HEN code generation phải tự sinh mã duy nhất
+        var examSvc = new HospitalAI.Infrastructure.Services.ExaminationService(context);
+        var created1 = await examSvc.CreateExaminationAsync(new CreateExaminationDto
+        {
+            PatientId = oldPatient.Id,
+            DoctorId = doctor.Id,
+            DepartmentName = "Khoa Nội Tổng Hợp",
+            Subjective = "Đau dạ dày",
+            Assessment = "Viêm dạ dày",
+            ICD10Code = "K29.7",
+            ICD10Name = "Viêm dạ dày, không đặc hiệu",
+            Plan = "Uống thuốc theo đơn",
+            Status = "Hoàn thành",
+            FollowUpAppointment = DateTime.UtcNow.AddDays(7).ToString("o")
+        });
+        var created2 = await examSvc.CreateExaminationAsync(new CreateExaminationDto
+        {
+            PatientId = oldPatient.Id,
+            DoctorId = doctor.Id,
+            DepartmentName = "Khoa Nội Tổng Hợp",
+            Subjective = "Tái khám lần 2",
+            Assessment = "Viêm dạ dày ổn",
+            ICD10Code = "K29.7",
+            ICD10Name = "Viêm dạ dày, không đặc hiệu",
+            Plan = "Theo dõi tiếp",
+            Status = "Hoàn thành",
+            FollowUpAppointment = DateTime.UtcNow.AddDays(14).ToString("o")
+        });
+        Assert.False(string.IsNullOrWhiteSpace(created1.FollowUpAppointmentCode));
+        Assert.StartsWith("HEN-", created1.FollowUpAppointmentCode);
+        Assert.False(string.IsNullOrWhiteSpace(created2.FollowUpAppointmentCode));
+        Assert.NotEqual(created1.FollowUpAppointmentCode, created2.FollowUpAppointmentCode);
+    }
 }

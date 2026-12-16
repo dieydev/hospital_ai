@@ -303,6 +303,7 @@ export const ReceptionPage: React.FC = () => {
         identityCardNumber: foundFollowUpPatient.soCCCD,
         healthInsuranceNumber: foundFollowUpPatient.maTheBHYT,
         visitType: 'FollowUp',
+        previousRecordCode: verifiedFollowUpExam?.examinationCode || verifiedFollowUpExam?.followUpAppointmentCode,
         paymentStatus: hasBhyt ? 'InsuranceWaived' : 'PendingTriage',
       });
 

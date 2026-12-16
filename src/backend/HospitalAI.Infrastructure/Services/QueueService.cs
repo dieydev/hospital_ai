@@ -600,9 +600,41 @@ public class QueueService : IQueueService
         return dto;
     }
 
+    private async Task HydrateVisitTypeFromAppointmentsAsync(List<QueueTicketDto> dtos)
+    {
+        var missingAptIds = dtos
+            .Where(d => d.AppointmentId.HasValue &&
+                (!_auditRecords.TryGetValue(d.Id, out var audit) || string.IsNullOrWhiteSpace(audit.VisitType)))
+            .Select(d => d.AppointmentId!.Value)
+            .Distinct()
+            .ToList();
+
+        if (missingAptIds.Count == 0) return;
+
+        var aptSymptoms = await _context.Appointments
+            .AsNoTracking()
+            .Where(a => missingAptIds.Contains(a.Id))
+            .Select(a => new { a.Id, a.Symptoms })
+            .ToDictionaryAsync(a => a.Id, a => a.Symptoms);
+
+        foreach (var dto in dtos)
+        {
+            if (dto.AppointmentId.HasValue &&
+                (!_auditRecords.TryGetValue(dto.Id, out var audit) || string.IsNullOrWhiteSpace(audit.VisitType)) &&
+                aptSymptoms.TryGetValue(dto.AppointmentId.Value, out var symptoms))
+            {
+                dto.VisitType = !string.IsNullOrWhiteSpace(symptoms) &&
+                                symptoms.Contains("tái khám", StringComparison.OrdinalIgnoreCase)
+                    ? "FollowUp"
+                    : "New";
+            }
+        }
+    }
+
     private async Task HydrateBillingStatusAsync(List<QueueTicketDto> dtos)
     {
         if (dtos.Count == 0) return;
+        await HydrateVisitTypeFromAppointmentsAsync(dtos);
         var patientIds = dtos.Select(d => d.PatientId).Where(id => id != Guid.Empty).Distinct().ToList();
         if (patientIds.Count == 0) return;
 
@@ -699,7 +731,7 @@ public class QueueService : IQueueService
             Status = q.Status,
             Priority = q.Priority,
             AppointmentId = q.AppointmentId,
-            VisitType = q.AppointmentId.HasValue ? "FollowUp" : "New",
+            VisitType = "New",
             QueueType = "Exam",
             CreatedAt = q.CreatedAt
         };

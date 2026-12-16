@@ -947,13 +947,12 @@ export const ExaminationsPage: React.FC = () => {
       let followDays = 0;
       let fDate = new Date();
       let fDateStr = '';
-      let appCode: string | undefined;
-      if (!hasPendingCls && disp === 'outpatient') {
+      const hasFollowUpSchedule = !hasPendingCls && disp === 'outpatient';
+      if (hasFollowUpSchedule) {
         followDays = Number(values.followUpDays || 7);
         fDate = new Date();
         fDate.setDate(fDate.getDate() + followDays);
         fDateStr = fDate.toLocaleDateString('vi-VN');
-        appCode = `HEN-${patient?.maBenhNhan?.slice(-4) || '2026'}-${Date.now().toString().slice(-4)}`;
       }
 
       const dischargeStatus = hasPendingCls
@@ -996,8 +995,8 @@ export const ExaminationsPage: React.FC = () => {
         status: hasPendingCls ? 'Chờ kết quả CLS' : 'Hoàn thành',
         dischargeStatus,
         nextTreatmentPlan,
-        followUpAppointment: appCode ? fDate.toISOString() : undefined,
-        followUpAppointmentCode: appCode,
+        followUpAppointment: hasFollowUpSchedule ? fDate.toISOString() : undefined,
+        followUpAppointmentCode: undefined,
         previousRecordCode: previousExam?.examinationCode,
         treatmentResponse: values.treatmentResponse,
         symptomProgress: values.symptomProgress,
@@ -1011,11 +1010,10 @@ export const ExaminationsPage: React.FC = () => {
         nationalSyncStatus: 'NotSynced' as const,
       };
 
-      if (editingExamId) {
-        await examinationService.updateExamination(editingExamId, payload);
-      } else {
-        await examinationService.createExamination(payload);
-      }
+      const savedExam = editingExamId
+        ? await examinationService.updateExamination(editingExamId, payload)
+        : await examinationService.createExamination(payload);
+      const resolvedFollowUpCode = savedExam?.followUpAppointmentCode || '';
 
       if (values.ticketId) {
         if (hasPendingCls) {
@@ -1051,7 +1049,8 @@ export const ExaminationsPage: React.FC = () => {
           `Bệnh nhân: ${pName}\n` +
           `• Khoa điều trị nội trú: ${values.inpatientDepartment || 'Khoa Nội Tổng Hợp'}\n` +
           `• Chỉ định: ${values.inpatientReason || 'Theo dõi và điều trị tích cực'}\n\n` +
-          `Đã lưu chỉ định nhập viện vào hồ sơ bệnh án EMR!`
+          `Đã lưu chỉ định nhập viện vào hồ sơ bệnh án EMR!\n` +
+          `• Bàn giao: Quầy Thu ngân đối soát & tất toán chi phí ngoại trú phát sinh (nếu có) trước khi Tiếp nhận hoàn tất bàn giao hồ sơ nội trú.`
         );
       } else if (disp === 'transfer') {
         showSuccessAlert(
@@ -1059,10 +1058,11 @@ export const ExaminationsPage: React.FC = () => {
           `Bệnh nhân: ${pName}\n` +
           `• Tuyến tiếp nhận: ${values.transferHospital || 'Bệnh viện Tuyến Trên'}\n` +
           `• Lý do chuyển tuyến: ${values.transferReason || 'Vượt quá năng lực chuyên môn của cơ sở'}\n\n` +
-          `Đã lưu hồ sơ chuyển tuyến vào bệnh án điện tử EMR!`
+          `Đã lưu hồ sơ chuyển tuyến vào bệnh án điện tử EMR!\n` +
+          `• Bàn giao: Quầy Thu ngân đối soát & tất toán chi phí ngoại trú phát sinh (nếu có) trước khi Tiếp nhận bàn giao giấy chuyển tuyến.`
         );
       } else {
-        if (patient && appCode) {
+        if (patient && resolvedFollowUpCode) {
           await appointmentService
             .createAppointment({
               patientCode: patient.maBenhNhan,
@@ -1074,17 +1074,18 @@ export const ExaminationsPage: React.FC = () => {
               doctorName: user?.hoTen || 'BS. Điều trị',
               appointmentDate: fDate.toISOString().slice(0, 10),
               appointmentTime: '08:30',
-              symptomsReason: `Tái khám theo hẹn (${appCode}): ${selectedICD.code} - ${selectedICD.name}`,
+              symptomsReason: `Tái khám theo hẹn (${resolvedFollowUpCode}): ${selectedICD.code} - ${selectedICD.name}`,
               sourceApp: 'Web Admin EMR',
               appointmentType: 'FollowUp',
-              previousRecordCode: appCode,
+              previousRecordCode: resolvedFollowUpCode,
               followUpNotes: values.followUpNote || 'Nhịn ăn sáng nếu cần xét nghiệm lại.',
             })
             .catch(() => null);
         }
 
+        const displayFollowUpCode = resolvedFollowUpCode || savedExam?.examinationCode || '';
         setAppointmentSlipData({
-          appointmentCode: appCode || `HEN-${Date.now().toString().slice(-4)}`,
+          appointmentCode: displayFollowUpCode,
           patientName: pName,
           patientCode: patient?.maBenhNhan || '',
           patientGender: patient?.gioiTinh || 'Nam',
@@ -1095,7 +1096,7 @@ export const ExaminationsPage: React.FC = () => {
           doctorName: user?.hoTen || 'BS. Điều trị',
           departmentName: user?.chuyenKhoa || 'Khoa Nội Tổng Hợp',
           notes: values.followUpNote || 'Nhịn ăn sáng nếu cần làm lại xét nghiệm máu. Mang theo giấy hẹn và đơn thuốc cũ khi đến khám.',
-          qrValue: `MEDQR|${appCode || 'FOLLOWUP'}|${patient?.maBenhNhan || ''}|${fDateStr}|${selectedICD.code}`,
+          qrValue: `MEDQR|${displayFollowUpCode || 'FOLLOWUP'}|${patient?.maBenhNhan || ''}|${fDateStr}|${selectedICD.code}`,
         });
 
         setIsModalOpen(false);
@@ -1104,7 +1105,7 @@ export const ExaminationsPage: React.FC = () => {
         showSuccessAlert(
           'Hoàn tất Ca Khám & Đã Lập Giấy Hẹn Tái Khám!',
           `Bệnh nhân: ${pName} (${patient?.maBenhNhan || ''})\n` +
-          `• Ngày hẹn tái khám: ${fDateStr} (Sau ${followDays} ngày) • Mã hẹn: ${appCode}\n` +
+          `• Ngày hẹn tái khám: ${fDateStr} (Sau ${followDays} ngày) • Mã hẹn: ${displayFollowUpCode}\n` +
           `• Đã lưu Giấy hẹn vào CSDL & Đơn thuốc đã đồng bộ Quầy Thu ngân / Nhà Thuốc!`
         );
         form.resetFields();

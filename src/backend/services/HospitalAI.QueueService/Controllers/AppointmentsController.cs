@@ -850,15 +850,28 @@ namespace HospitalAI.QueueService.Controllers
             var hasFollowUpApt = matchedAppointment != null &&
                                  !string.Equals(matchedAppointment.Status, "Cancelled", StringComparison.OrdinalIgnoreCase);
 
+            var consumingExamCode = matchedExam != null
+                ? await _dbContext.Examinations
+                    .AsNoTracking()
+                    .Where(e => e.Id != matchedExam.Id && e.PatientId == matchedPatient.Id && e.Status != "Đã hủy")
+                    .Where(e => e.PreviousRecordCode == matchedExam.ExaminationCode ||
+                                (matchedExam.FollowUpAppointmentCode != null && e.PreviousRecordCode == matchedExam.FollowUpAppointmentCode))
+                    .Select(e => e.ExaminationCode)
+                    .FirstOrDefaultAsync()
+                : null;
+            var isSlipAlreadyUsed = !string.IsNullOrWhiteSpace(consumingExamCode);
+
             var eligible = matchedExam != null || hasFollowUpApt;
             var daysSinceLastExam = matchedExam != null ? (GetVietnamNow().Date - matchedExam.ExaminationDate.Date).TotalDays : 0;
             var eligibilityReason = !eligible
                 ? "Bệnh nhân chưa có lượt khám hoặc lịch hẹn tái khám trước đó trong hệ thống."
-                : (daysSinceLastExam > 45 && !hasFollowUpApt
-                    ? $"Đã quá 45 ngày kể từ lần khám gần nhất ({matchedExam!.ExaminationDate:dd/MM/yyyy}). Cần Bác sĩ hoặc Tiếp nhận xác nhận lại điều kiện tái khám."
-                    : (hasFollowUpSlip
-                        ? $"Hợp lệ theo giấy hẹn {matchedExam!.FollowUpAppointmentCode ?? "tái khám"}."
-                        : "Tìm thấy hồ sơ bệnh nhân và lịch sử khám bệnh hợp lệ."));
+                : (isSlipAlreadyUsed
+                    ? $"Giấy hẹn tái khám {matchedExam!.FollowUpAppointmentCode ?? matchedExam.ExaminationCode} đã được sử dụng cho lượt khám {consumingExamCode}. Vui lòng chuyển đăng ký khám mới hoặc để Bác sĩ xác nhận ngoại lệ."
+                    : (daysSinceLastExam > 45 && !hasFollowUpApt
+                        ? $"Đã quá 45 ngày kể từ lần khám gần nhất ({matchedExam!.ExaminationDate:dd/MM/yyyy}). Cần Bác sĩ hoặc Tiếp nhận xác nhận lại điều kiện tái khám."
+                        : (hasFollowUpSlip
+                            ? $"Hợp lệ theo giấy hẹn {matchedExam!.FollowUpAppointmentCode ?? "tái khám"}."
+                            : "Tìm thấy hồ sơ bệnh nhân và lịch sử khám bệnh hợp lệ.")));
 
             var deptId = (await _dbContext.Departments
                 .AsNoTracking()
@@ -868,8 +881,8 @@ namespace HospitalAI.QueueService.Controllers
             return Ok(new
             {
                 found = true,
-                eligible = eligible && (daysSinceLastExam <= 45 || hasFollowUpApt),
-                requiresConfirmation = eligible && daysSinceLastExam > 45 && !hasFollowUpApt,
+                eligible = eligible && !isSlipAlreadyUsed && (daysSinceLastExam <= 45 || hasFollowUpApt),
+                requiresConfirmation = eligible && (isSlipAlreadyUsed || (daysSinceLastExam > 45 && !hasFollowUpApt)),
                 message = eligibilityReason,
                 patient = new
                 {

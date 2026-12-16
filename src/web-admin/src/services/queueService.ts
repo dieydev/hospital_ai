@@ -84,6 +84,7 @@ export interface IssueTicketParams {
   identityCardNumber?: string;
   healthInsuranceNumber?: string;
   visitType?: 'New' | 'FollowUp';
+  previousRecordCode?: string;
   paymentStatus?: 'Paid' | 'Unpaid' | 'InsuranceWaived' | 'PendingTriage';
   appointmentId?: string;
 }
