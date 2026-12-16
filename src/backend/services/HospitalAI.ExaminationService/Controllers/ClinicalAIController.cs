@@ -47,9 +47,12 @@ public class ClinicalAIController : ControllerBase
 
     private static readonly string[] ModelsCascade = new[]
     {
-        "gemini-2.5-flash",
-        "gemini-2.0-flash",
-        "gemini-flash-latest"
+        "gemini-3.5-flash-lite",
+        "gemini-3-flash-preview",
+        "gemini-3.1-flash-lite-preview",
+        "gemini-flash-lite-latest",
+        "gemini-flash-latest",
+        "gemini-2.5-flash"
     };
 
     private static readonly HashSet<string> ValidSeverities = new(StringComparer.OrdinalIgnoreCase)
@@ -71,12 +74,17 @@ public class ClinicalAIController : ControllerBase
 
     private string? ResolveValidApiKey()
     {
-        var key = _configuration["Gemini:ApiKey"] ?? Environment.GetEnvironmentVariable("GEMINI_API_KEY");
-        if (string.IsNullOrWhiteSpace(key) || !key.Trim().StartsWith("AIzaSy", StringComparison.Ordinal))
+        var key = (_configuration["Gemini:ApiKey"] ?? Environment.GetEnvironmentVariable("GEMINI_API_KEY"))?.Trim();
+        if (string.IsNullOrWhiteSpace(key) || key.Length < 25)
         {
             return null;
         }
-        return key.Trim();
+        if (!key.StartsWith("AIzaSy", StringComparison.Ordinal) &&
+            !key.StartsWith("AQ.", StringComparison.Ordinal))
+        {
+            return null;
+        }
+        return key;
     }
 
     private async Task<(bool Ok, string Text, string ModelUsed, string? ErrorDetail)> CallGeminiAsync(
