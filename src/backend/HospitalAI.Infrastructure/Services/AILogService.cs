@@ -19,6 +19,16 @@ public class AILogService : IAILogService
         _context = context;
     }
 
+    private static string RedactDirectAuditField(string? value, int maxLen = 200)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return "[EMPTY]";
+        var sanitized = System.Text.RegularExpressions.Regex.Replace(
+            value.Trim(),
+            @"\b(?:AIzaSy[A-Za-z0-9_-]{10,}|AQ\.[A-Za-z0-9_.-]{10,}|[0-9]{12}|[0-9]{9}|[A-Za-z]{2}[0-9]{13}|(?:0|\+84)[35789][0-9]{8}|[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})\b",
+            "[REDACTED]");
+        return sanitized.Length > maxLen ? sanitized[..maxLen] + "...[TRUNCATED]" : sanitized;
+    }
+
     public async Task<AILogDto> CreateLogAsync(CreateAILogDto dto)
     {
         var log = new MongoAILog
@@ -28,8 +38,8 @@ public class AILogService : IAILogService
             DoctorName = dto.DoctorName,
             ActionType = dto.ActionType,
             ModelUsed = dto.ModelUsed,
-            PromptText = dto.PromptText,
-            ResponseText = dto.ResponseText,
+            PromptText = RedactDirectAuditField(dto.PromptText, 200),
+            ResponseText = RedactDirectAuditField(dto.ResponseText, 200),
             LatencyMs = dto.LatencyMs,
             PiiRedacted = dto.PiiRedacted,
             RedactedCategories = dto.RedactedCategories,

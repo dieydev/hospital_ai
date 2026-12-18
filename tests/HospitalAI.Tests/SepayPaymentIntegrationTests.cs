@@ -348,23 +348,40 @@ public class SepayPaymentIntegrationTests
 
         // 1. Sai tài khoản nhận
         AttachSignedWebhookRequest(controller, BuildSepayJson(4001, 150000m, "HAI11112222", accountNumber: "9999999999"), fixedNow.ToUnixTimeSeconds());
-        await controller.ReceiveSepayWebhook();
+        var wrongAccRes = Assert.IsType<OkObjectResult>(await controller.ReceiveSepayWebhook());
+        Assert.Contains("Ignored_WrongAccount", JsonSerializer.Serialize(wrongAccRes.Value));
 
         // 2. Sai mã hóa đơn
         AttachSignedWebhookRequest(controller, BuildSepayJson(4002, 150000m, "HAI99998888"), fixedNow.ToUnixTimeSeconds());
-        await controller.ReceiveSepayWebhook();
+        var notFoundRes = Assert.IsType<OkObjectResult>(await controller.ReceiveSepayWebhook());
+        Assert.Contains("Ignored_NotFound", JsonSerializer.Serialize(notFoundRes.Value));
 
         // 3. Giao dịch tiền ra ("out")
         AttachSignedWebhookRequest(controller, BuildSepayJson(4003, 150000m, "HAI11112222", transferType: "out"), fixedNow.ToUnixTimeSeconds());
-        await controller.ReceiveSepayWebhook();
+        var outTransferRes = Assert.IsType<OkObjectResult>(await controller.ReceiveSepayWebhook());
+        Assert.Contains("Ignored_OutTransfer", JsonSerializer.Serialize(outTransferRes.Value));
+
+        // 4. Giao dịch tiền vào cá nhân không chứa mã thanh toán hệ thống
+        var personalInJson = JsonSerializer.Serialize(new
+        {
+            id = 4004L,
+            gateway = "Sacombank",
+            accountNumber = TestSandboxAccount,
+            transferType = "in",
+            transferAmount = 250000m,
+            code = (string?)null,
+            content = "CHUYEN TIEN AN TRUA CA NHAN"
+        });
+        AttachSignedWebhookRequest(controller, personalInJson, fixedNow.ToUnixTimeSeconds());
+        var invalidCodeRes = Assert.IsType<OkObjectResult>(await controller.ReceiveSepayWebhook());
+        Assert.Contains("Ignored_InvalidCode", JsonSerializer.Serialize(invalidCodeRes.Value));
 
         var unchangedBill = await db.Billings.FindAsync(bill.Id);
         Assert.Equal("Unpaid", unchangedBill!.Status);
         Assert.Null(unchangedBill.TransactionRef);
 
-        Assert.Equal("Ignored_WrongAccount", (await db.SepayWebhookTransactions.SingleAsync(t => t.SepayTransactionId == 4001)).ProcessingStatus);
-        Assert.Equal("Ignored_NotFound", (await db.SepayWebhookTransactions.SingleAsync(t => t.SepayTransactionId == 4002)).ProcessingStatus);
-        Assert.Equal("Ignored_OutTransfer", (await db.SepayWebhookTransactions.SingleAsync(t => t.SepayTransactionId == 4003)).ProcessingStatus);
+        // Các giao dịch ngoài hệ thống / cá nhân tuyệt đối không lưu vào NhatKyGiaoDichSePay
+        Assert.Empty(await db.SepayWebhookTransactions.ToListAsync());
     }
 
     [Fact]
@@ -901,7 +918,7 @@ public class SepayPaymentIntegrationTests
 
         var ok = Assert.IsType<OkObjectResult>(await controller.ReceiveSepayWebhook());
         Assert.Contains("Ignored_NotFound", JsonSerializer.Serialize(ok.Value));
-        Assert.Equal("Ignored_NotFound", (await db.SepayWebhookTransactions.SingleAsync()).ProcessingStatus);
+        Assert.Empty(await db.SepayWebhookTransactions.ToListAsync());
     }
 
     [Fact]
@@ -1621,5 +1638,65 @@ public class SepayPaymentIntegrationTests
         var settledBill = await db.Billings.AsNoTracking().FirstAsync(b => b.Id == regBill.Id);
         Assert.Equal("Paid", settledBill.Status);
         Assert.Equal("SEPAY-889900", settledBill.TransactionRef);
+    }
+
+    [Fact]
+    public async Task BillingController_GetSepayLogs_MustExcludePersonalNonHospitalLogs()
+    {
+        using var db = CreateInMemoryDb();
+        var config = BuildSepayConfig();
+        var patient = new Patient
+        {
+            Id = Guid.NewGuid(),
+            PatientCode = "BN-LOG-01",
+            FullName = "Nguyễn Văn Bệnh Nhân",
+            IdentityCardNumber = "079094009988"
+        };
+        var bill = new Billing
+        {
+            Id = Guid.NewGuid(),
+            PatientId = patient.Id,
+            BillingType = "Registration",
+            TotalAmount = 2000m,
+            Status = "Paid",
+            PaymentCode = "HAIAA11BB22"
+        };
+        db.Patients.Add(patient);
+        db.Billings.Add(bill);
+        db.SepayWebhookTransactions.AddRange(
+            new SepayWebhookTransaction
+            {
+                Id = Guid.NewGuid(),
+                SepayTransactionId = 500001,
+                BillingId = bill.Id,
+                PaymentCode = "HAIAA11BB22",
+                TransferAmount = 2000m,
+                ExpectedAmount = 2000m,
+                ProcessingStatus = "Processed",
+                ReceivedAt = DateTime.UtcNow
+            },
+            new SepayWebhookTransaction
+            {
+                Id = Guid.NewGuid(),
+                SepayTransactionId = 500002,
+                BillingId = null,
+                PaymentCode = null,
+                TransferAmount = 50000m,
+                ProcessingStatus = "Ignored_InvalidCode",
+                Note = "Giao dịch cá nhân cũ trước khi cập nhật bộ lọc",
+                ReceivedAt = DateTime.UtcNow.AddMinutes(1)
+            });
+        await db.SaveChangesAsync();
+
+        var billingCtrl = new BillingController(db, config)
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = BuildPrincipal("Cashier", "cashier1") } }
+        };
+
+        var logsRes = Assert.IsType<OkObjectResult>(await billingCtrl.GetSepayLogs());
+        var json = JsonSerializer.Serialize(logsRes.Value);
+        Assert.Contains("HAIAA11BB22", json);
+        Assert.DoesNotContain("500002", json);
+        Assert.DoesNotContain("Ignored_InvalidCode", json);
     }
 }

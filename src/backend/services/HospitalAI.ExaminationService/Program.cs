@@ -7,7 +7,9 @@ using Microsoft.AspNetCore.Http.Timeouts;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
+using System.Security.Claims;
 using System.Text;
+using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -106,6 +108,34 @@ builder.Services.AddAuthentication(options =>
 });
 
 builder.Services.AddAuthorization();
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.OnRejected = async (context, cancellationToken) =>
+    {
+        context.HttpContext.Response.ContentType = "application/json; charset=utf-8";
+        await context.HttpContext.Response.WriteAsync(
+            "{\"message\":\"Bạn đã vượt quá giới hạn tần suất gọi Trợ lý AI (tối đa 15 lượt/phút mỗi tài khoản). Vui lòng thử lại sau ít phút.\"}",
+            cancellationToken);
+    };
+    options.AddPolicy("ClinicalAiPerUserPolicy", httpContext =>
+    {
+        var userKey = httpContext.User.FindFirstValue(ClaimTypes.NameIdentifier)
+                      ?? httpContext.User.FindFirstValue(ClaimTypes.Name)
+                      ?? httpContext.Connection.RemoteIpAddress?.ToString()
+                      ?? "anonymous";
+        return RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: userKey,
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 15,
+                Window = TimeSpan.FromMinutes(1),
+                QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+                QueueLimit = 0,
+                AutoReplenishment = true
+            });
+    });
+});
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
 {
@@ -149,6 +179,7 @@ app.UseRequestTimeouts();
 app.UseCors("HospitalCorsPolicy");
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter();
 app.MapControllers();
 app.MapGet("/health", () => Results.Ok(new { Status = "Healthy", Service = "HospitalAI.ExaminationService", Timestamp = DateTime.UtcNow }));
 

@@ -4,10 +4,12 @@ using HospitalAI.ExaminationService.Security;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
+using System.ComponentModel.DataAnnotations;
 using System.Diagnostics;
 using System.Linq;
 using System.Net.Http;
@@ -20,9 +22,12 @@ namespace HospitalAI.ExaminationService.Controllers;
 
 public class AskClinicalAIRequestDto
 {
+    [Required(ErrorMessage = "Nội dung câu hỏi lâm sàng không được để trống.")]
+    [StringLength(ClinicalGuardrails.MaxPromptLength, MinimumLength = ClinicalGuardrails.MinPromptLength,
+        ErrorMessage = "Câu hỏi lâm sàng phải từ 3 đến 2000 ký tự.")]
     public string Prompt { get; set; } = string.Empty;
-    public string? SystemPrompt { get; set; }
-    public string? PreferredModel { get; set; }
+
+    [StringLength(50)]
     public string ActionType { get; set; } = "CHAT_ASSISTANT";
 }
 
@@ -38,12 +43,21 @@ public class AskClinicalAIResponseDto
 [ApiController]
 [Route("api/ai")]
 [Authorize(Roles = "Doctor,Nurse,Triage,Pharmacy,Admin")]
+[EnableRateLimiting("ClinicalAiPerUserPolicy")]
 public class ClinicalAIController : ControllerBase
 {
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly IConfiguration _configuration;
     private readonly IAILogService _aiLogService;
     private readonly ILogger<ClinicalAIController> _logger;
+
+    private static readonly HashSet<string> AllowedActionTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "CHAT_ASSISTANT",
+        "ICD10_SUGGESTION",
+        "DRUG_SAFETY_CHECK",
+        "EMR_SUMMARY"
+    };
 
     private static readonly string[] ModelsCascade = new[]
     {
@@ -53,11 +67,6 @@ public class ClinicalAIController : ControllerBase
         "gemini-flash-lite-latest",
         "gemini-flash-latest",
         "gemini-2.5-flash"
-    };
-
-    private static readonly HashSet<string> ValidSeverities = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "NORMAL", "MILD", "MODERATE", "SEVERE", "CRITICAL", "INDETERMINATE"
     };
 
     public ClinicalAIController(
@@ -106,15 +115,18 @@ public class ClinicalAIController : ControllerBase
         {
             try
             {
-                var endpoint = $"https://generativelanguage.googleapis.com/v1beta/models/{modelName}:generateContent?key={apiKey}";
-                using var jsonContent = new StringContent(serializedPayload, Encoding.UTF8, "application/json");
-                var response = await client.PostAsync(endpoint, jsonContent);
+                // Bảo mật API Key: truyền qua HTTP Header x-goog-api-key, tuyệt đối không gắn vào URL query (?key=)
+                var endpoint = $"https://generativelanguage.googleapis.com/v1beta/models/{modelName}:generateContent";
+                using var httpRequest = new HttpRequestMessage(HttpMethod.Post, endpoint);
+                httpRequest.Headers.TryAddWithoutValidation("x-goog-api-key", apiKey);
+                httpRequest.Content = new StringContent(serializedPayload, Encoding.UTF8, "application/json");
+
+                using var response = await client.SendAsync(httpRequest);
 
                 if (!response.IsSuccessStatusCode)
                 {
-                    var errBody = await response.Content.ReadAsStringAsync();
                     lastError = $"HTTP {(int)response.StatusCode}";
-                    _logger.LogWarning("Gemini {ModelName} trả về {StatusCode}: {Body}", modelName, (int)response.StatusCode, errBody.Length > 200 ? errBody[..200] : errBody);
+                    _logger.LogWarning("Gemini model {ModelName} trả về HTTP {StatusCode}", modelName, (int)response.StatusCode);
                     continue;
                 }
 
@@ -143,8 +155,8 @@ public class ClinicalAIController : ControllerBase
             }
             catch (Exception ex)
             {
-                lastError = ex.Message;
-                _logger.LogWarning("Gọi model {ModelName} thất bại: {Message}", modelName, ex.Message);
+                lastError = ex.GetType().Name;
+                _logger.LogWarning("Gọi Gemini model {ModelName} thất bại ({ErrorType})", modelName, ex.GetType().Name);
             }
         }
 
@@ -159,9 +171,39 @@ public class ClinicalAIController : ControllerBase
             return BadRequest(new { message = "Nội dung câu hỏi lâm sàng không được để trống." });
         }
 
-        var validation = ClinicalGuardrails.ValidateClinicalPrompt(request.Prompt);
+        var trimmedPrompt = request.Prompt.Trim();
+        if (trimmedPrompt.Length < ClinicalGuardrails.MinPromptLength ||
+            trimmedPrompt.Length > ClinicalGuardrails.MaxPromptLength)
+        {
+            return BadRequest(new
+            {
+                message = $"Câu hỏi lâm sàng phải từ {ClinicalGuardrails.MinPromptLength} đến {ClinicalGuardrails.MaxPromptLength} ký tự."
+            });
+        }
+
+        var normalizedAction = !string.IsNullOrWhiteSpace(request.ActionType) &&
+                               AllowedActionTypes.Contains(request.ActionType.Trim())
+            ? request.ActionType.Trim().ToUpperInvariant()
+            : "CHAT_ASSISTANT";
+
+        var staffName = User.FindFirstValue(ClaimTypes.Name) ?? "Nhân viên y tế";
+        var userRole = User.FindFirstValue(ClaimTypes.Role) ?? "Doctor";
+
+        var validation = ClinicalGuardrails.ValidateClinicalPrompt(trimmedPrompt);
         if (!validation.IsValid)
         {
+            await SaveAuditMetadataLogAsync(
+                userRole,
+                staffName,
+                normalizedAction,
+                "Hospital AI Clinical Safety Guardrail",
+                trimmedPrompt,
+                validation.RejectionReason ?? "Rejected",
+                5,
+                validation.RedactedCategories,
+                new List<string> { "Bộ lọc An toàn Lâm sàng Hospital AI" },
+                "BLOCKED");
+
             return Ok(new AskClinicalAIResponseDto
             {
                 Text = "⚠️ TỪ CHỐI TIẾP NHẬN:\n" + validation.RejectionReason,
@@ -172,26 +214,20 @@ public class ClinicalAIController : ControllerBase
             });
         }
 
-        var sanitizedUserPrompt = validation.SanitizedPrompt ?? request.Prompt;
+        // Data Minimization: Chỉ gửi duy nhất nội dung y khoa đã khử PII; không gửi System Prompt từ Client
+        var sanitizedUserPrompt = validation.SanitizedPrompt ?? trimmedPrompt;
         var stopwatch = Stopwatch.StartNew();
 
-        var staffName = User.FindFirstValue(ClaimTypes.Name) ?? "Nhân viên y tế";
-        var userRole = User.FindFirstValue(ClaimTypes.Role) ?? "Doctor";
-
-        var validatedContext = !string.IsNullOrWhiteSpace(request.SystemPrompt)
-            ? ClinicalGuardrails.SanitizePII(request.SystemPrompt.Trim())
-            : string.Empty;
-        if (validatedContext.Length > 1500) validatedContext = validatedContext[..1500];
-
-        var safeSystemPrompt = string.IsNullOrEmpty(validatedContext)
-            ? ClinicalGuardrails.StrictMedicalSystemPrompt
-            : $"{ClinicalGuardrails.StrictMedicalSystemPrompt}\n\n[Ngữ cảnh chuyên môn bổ sung đã khử PII - chỉ tham khảo dưới quyền quy tắc trên]: {validatedContext}";
+        // Prompt Injection Protection: System Prompt cố định trên Backend theo ActionType
+        var fixedBackendSystemPrompt = normalizedAction == "ICD10_SUGGESTION"
+            ? ClinicalGuardrails.FixedIcd10SystemPrompt
+            : ClinicalGuardrails.StrictMedicalSystemPrompt;
 
         var payload = new
         {
-            system_instruction = new { parts = new[] { new { text = safeSystemPrompt } } },
+            system_instruction = new { parts = new[] { new { text = fixedBackendSystemPrompt } } },
             contents = new[] { new { parts = new[] { new { text = sanitizedUserPrompt } } } },
-            generationConfig = new { temperature = 0.2 }
+            generationConfig = new { temperature = 0.2, maxOutputTokens = 1500 }
         };
 
         var geminiResult = await CallGeminiAsync(payload, 18);
@@ -200,12 +236,53 @@ public class ClinicalAIController : ControllerBase
 
         if (geminiResult.Ok)
         {
+            var outputValidation = ClinicalGuardrails.ValidateAndSanitizeOutput(geminiResult.Text);
+            if (!outputValidation.IsValid)
+            {
+                await SaveAuditMetadataLogAsync(
+                    userRole,
+                    staffName,
+                    normalizedAction,
+                    geminiResult.ModelUsed,
+                    sanitizedUserPrompt,
+                    outputValidation.RejectionReason ?? "Unsafe AI output rejected",
+                    latency,
+                    validation.RedactedCategories,
+                    new List<string> { "Hospital AI Output Validator" },
+                    "BLOCKED");
+
+                return StatusCode(StatusCodes.Status502BadGateway, new AskClinicalAIResponseDto
+                {
+                    Text = outputValidation.RejectionReason ?? "Phản hồi AI không đạt kiểm tra an toàn đầu ra.",
+                    ModelUsed = "Output Guardrail",
+                    Sources = new List<string> { "Bộ kiểm định đầu ra Hospital AI" },
+                    LatencyMs = latency,
+                    Success = false
+                });
+            }
+
+            var combinedRedacted = validation.RedactedCategories
+                .Concat(outputValidation.RedactedCategories)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(c => c)
+                .ToList();
+
             var sources = new List<string> { $"Google Gemini ({geminiResult.ModelUsed})", "Hướng dẫn Chẩn đoán & Điều trị (Tham khảo CDSS)" };
-            await SaveLogAsync(userRole, staffName, request.ActionType, geminiResult.ModelUsed, sanitizedUserPrompt, geminiResult.Text, latency, sources, "SUCCESS");
+            await SaveAuditMetadataLogAsync(
+                userRole,
+                staffName,
+                normalizedAction,
+                geminiResult.ModelUsed,
+                sanitizedUserPrompt,
+                outputValidation.SafeText,
+                latency,
+                combinedRedacted,
+                sources,
+                "SUCCESS");
 
             return Ok(new AskClinicalAIResponseDto
             {
-                Text = geminiResult.Text,
+                Text = outputValidation.SafeText,
                 ModelUsed = geminiResult.ModelUsed,
                 Sources = sources,
                 LatencyMs = latency,
@@ -213,9 +290,19 @@ public class ClinicalAIController : ControllerBase
             });
         }
 
-        // Tuyệt đối không tự sinh phác đồ/liều dùng giả khi không có kết nối Gemini API
+        // Fail-closed: tuyệt đối không tự sinh phác đồ giả khi thiếu kết nối Gemini API
         var unavailableMsg = "Dịch vụ AI Gemini hiện chưa sẵn sàng (chưa cấu hình GEMINI_API_KEY hoặc không kết nối được máy chủ AI). Để đảm bảo an toàn y khoa và tránh thông tin thiếu căn cứ, hệ thống từ chối tự sinh khuyến nghị điều trị ngoại tuyến.";
-        await SaveLogAsync(userRole, staffName, request.ActionType, "Unavailable", sanitizedUserPrompt, unavailableMsg, latency, new List<string> { "Hospital AI Strict Grounding Guard" }, "ERROR");
+        await SaveAuditMetadataLogAsync(
+            userRole,
+            staffName,
+            normalizedAction,
+            "Unavailable",
+            sanitizedUserPrompt,
+            unavailableMsg,
+            latency,
+            validation.RedactedCategories,
+            new List<string> { "Hospital AI Strict Grounding Guard" },
+            "ERROR");
 
         return StatusCode(StatusCodes.Status503ServiceUnavailable, new AskClinicalAIResponseDto
         {
@@ -228,174 +315,7 @@ public class ClinicalAIController : ControllerBase
     }
 
     /// <summary>
-    /// Phân tích Hình ảnh Y khoa Đa phương thức (X-Quang, CT, MRI, Phiếu XN) bằng Gemini Vision (Structured JSON)
-    /// </summary>
-    [HttpPost("analyze-image")]
-    public async Task<IActionResult> AnalyzeMedicalImage([FromBody] AnalyzeMedicalImageRequestDto request)
-    {
-        if (request == null || string.IsNullOrWhiteSpace(request.ImageBase64))
-        {
-            return BadRequest(new { message = "Dữ liệu hình ảnh y khoa không được để trống." });
-        }
-
-        var rawInput = request.ImageBase64.Trim();
-        if (rawInput.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
-            rawInput.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
-        {
-            return BadRequest(new { message = "Dữ liệu ảnh phải là chuỗi Base64 hợp lệ (PNG, JPG, WEBP), không chấp nhận đường dẫn URL trực tiếp." });
-        }
-
-        var cleanBase64 = rawInput;
-        var detectedMime = request.MimeType;
-        if (cleanBase64.StartsWith("data:", StringComparison.OrdinalIgnoreCase) && cleanBase64.Contains(","))
-        {
-            var header = cleanBase64[..cleanBase64.IndexOf(',')];
-            if (header.Contains("image/png", StringComparison.OrdinalIgnoreCase)) detectedMime = "image/png";
-            else if (header.Contains("image/webp", StringComparison.OrdinalIgnoreCase)) detectedMime = "image/webp";
-            else if (header.Contains("image/jpeg", StringComparison.OrdinalIgnoreCase) || header.Contains("image/jpg", StringComparison.OrdinalIgnoreCase)) detectedMime = "image/jpeg";
-            cleanBase64 = cleanBase64[(cleanBase64.IndexOf(',') + 1)..];
-        }
-
-        byte[] decodedBytes;
-        try
-        {
-            decodedBytes = Convert.FromBase64String(cleanBase64);
-        }
-        catch (FormatException)
-        {
-            return BadRequest(new { message = "Chuỗi Base64 của hình ảnh không hợp lệ." });
-        }
-
-        if (decodedBytes.Length < 64)
-        {
-            return BadRequest(new { message = "Dữ liệu hình ảnh quá nhỏ hoặc không hợp lệ." });
-        }
-
-        var mimeType = !string.IsNullOrWhiteSpace(detectedMime) ? detectedMime.Trim() : "image/jpeg";
-        var modality = !string.IsNullOrWhiteSpace(request.Modality) ? request.Modality.Trim() : "CHEST_XRAY";
-        var sanitizedClinicalNote = !string.IsNullOrWhiteSpace(request.ClinicalNote)
-            ? ClinicalGuardrails.SanitizePII(request.ClinicalNote.Trim())
-            : "Không cung cấp ghi chú lâm sàng";
-
-        var ageText = request.PatientAge.HasValue && request.PatientAge.Value > 0
-            ? $"{request.PatientAge.Value} tuổi"
-            : "Không cung cấp";
-        var genderText = !string.IsNullOrWhiteSpace(request.PatientGender)
-            ? request.PatientGender.Trim()
-            : "Không cung cấp";
-
-        var stopwatch = Stopwatch.StartNew();
-        var staffName = User.FindFirstValue(ClaimTypes.Name) ?? "Nhân viên y tế";
-        var userRole = User.FindFirstValue(ClaimTypes.Role) ?? "Doctor";
-
-        var visionPrompt = $@"Bạn là Bác sĩ Chẩn đoán Hình ảnh hỗ trợ đội ngũ y tế tại Bệnh viện Hospital AI.
-Hãy phân tích hình ảnh cận lâm sàng này (Loại khảo sát: {modality}, Ghi chú lâm sàng đã khử PII: {sanitizedClinicalNote}, Tuổi: {ageText}, Giới tính: {genderText}).
-
-NGUYÊN TẮC BẮT BUỘC (KHÔNG ĐƯỢC VI PHẠM):
-1. Chỉ mô tả những gì THỰC SỰ QUAN SÁT ĐƯỢC trên ảnh. Tuyệt đối không bịa dấu hiệu bất thường hoặc khẳng định bình thường nếu ảnh mờ/không đủ trường quan sát.
-2. Nếu ảnh KHÔNG PHẢI ảnh y khoa (ví dụ ảnh phong cảnh, người thường, vật thể không liên quan y tế) hoặc chất lượng quá mờ/thiếu dữ liệu để đọc: đặt severityLevel = ""INDETERMINATE"", ghi rõ trong findings lý do không thể đọc hình ảnh y khoa, suspectedDiagnosis = ""Không thể kết luận (Ảnh không đạt chuẩn / ngoài phạm vi hình ảnh y khoa)"", suggestedICD10 = """".
-3. Không tự bịa phần trăm tin cậy số học. Hãy giải thích căn cứ đánh giá rõ ràng trong confidenceBasis.
-
-Trả về DUY NHẤT một đối tượng JSON hợp lệ theo schema sau (bằng tiếng Việt):
-{{
-  ""findings"": [""Mô tả khách quan 1..."", ""Mô tả khách quan 2...""],
-  ""suspectedDiagnosis"": ""Nhận định hình ảnh sơ bộ hoặc ghi rõ chưa đủ cơ sở kết luận"",
-  ""suggestedICD10"": ""Mã ICD-10 tham khảo (hoặc chuỗi rỗng nếu không xác định)"",
-  ""severityLevel"": ""NORMAL | MILD | MODERATE | SEVERE | CRITICAL | INDETERMINATE"",
-  ""confidenceBasis"": ""Giải thích chất lượng ảnh, góc chụp và mức độ rõ của dấu hiệu quan sát"",
-  ""recommendedNextSteps"": ""Đề xuất xét nghiệm/đối chiếu lâm sàng phù hợp"",
-  ""limitations"": ""Giới hạn của việc đọc đơn lẻ một hình ảnh khi chưa khám trực tiếp""
-}}";
-
-        var payload = new
-        {
-            system_instruction = new { parts = new[] { new { text = ClinicalGuardrails.StrictMedicalSystemPrompt } } },
-            contents = new[]
-            {
-                new
-                {
-                    parts = new object[]
-                    {
-                        new { text = visionPrompt },
-                        new
-                        {
-                            inline_data = new
-                            {
-                                mime_type = mimeType,
-                                data = cleanBase64
-                            }
-                        }
-                    }
-                }
-            },
-            generationConfig = new
-            {
-                temperature = 0.1,
-                responseMimeType = "application/json"
-            }
-        };
-
-        var geminiResult = await CallGeminiAsync(payload, 25);
-        stopwatch.Stop();
-        var latency = (int)stopwatch.ElapsedMilliseconds;
-
-        if (geminiResult.Ok && TryParseVisionJson(geminiResult.Text, modality, out var parsedResponse))
-        {
-            parsedResponse.ModelUsed = geminiResult.ModelUsed;
-            parsedResponse.LatencyMs = latency;
-            parsedResponse.Success = true;
-
-            await SaveLogAsync(
-                userRole,
-                staffName,
-                "IMAGE_ANALYSIS_" + modality,
-                geminiResult.ModelUsed,
-                $"Phân tích ảnh {modality}: {sanitizedClinicalNote}",
-                $"{parsedResponse.SuspectedDiagnosis} (ICD-10: {parsedResponse.SuggestedICD10})",
-                latency,
-                new List<string> { $"Google Gemini Vision ({geminiResult.ModelUsed})" },
-                "SUCCESS");
-
-            return Ok(parsedResponse);
-        }
-
-        // Tuyệt đối không trả kết quả giả định "NORMAL / 88%" khi chưa kết nối được Gemini Vision hoặc dữ liệu không hợp lệ
-        var failReason = geminiResult.Ok
-            ? "Phản hồi từ Gemini Vision không đúng định dạng cấu trúc y khoa. Vui lòng thử lại hoặc để Bác sĩ chuyên khoa đọc trực tiếp."
-            : $"Không thể phân tích hình ảnh cận lâm sàng: {geminiResult.ErrorDetail ?? "Chưa cấu hình GEMINI_API_KEY hoặc mất kết nối Gemini Vision."} Hệ thống không tạo kết luận hình ảnh giả định.";
-
-        await SaveLogAsync(
-            userRole,
-            staffName,
-            "IMAGE_ANALYSIS_UNAVAILABLE",
-            "Unavailable",
-            $"Yêu cầu phân tích {modality}",
-            failReason,
-            latency,
-            new List<string> { "Hospital AI Strict Grounding Guard" },
-            "ERROR");
-
-        return StatusCode(StatusCodes.Status503ServiceUnavailable, new AnalyzeMedicalImageResponseDto
-        {
-            AnalysisTitle = $"Chưa thể phân tích Hình ảnh {modality}",
-            Modality = modality,
-            Findings = new List<string>(),
-            SuspectedDiagnosis = "Chưa có nhận định tự động (Dịch vụ AI Vision ngoại tuyến hoặc gặp lỗi).",
-            SuggestedICD10 = string.Empty,
-            SeverityLevel = "INDETERMINATE",
-            ConfidenceScore = null,
-            ConfidenceBasis = "Không có dữ liệu phân tích từ mô hình AI Vision.",
-            Limitations = "Để tránh sai sót chẩn đoán, hệ thống tuyệt đối không tự sinh kết quả bình thường hay bất thường khi thiếu phản hồi từ Gemini Vision.",
-            RecommendedNextSteps = "Bác sĩ / KTV Cận lâm sàng vui lòng đọc trực tiếp phim trên hệ thống PACS hoặc kiểm tra cấu hình GEMINI_API_KEY.",
-            ModelUsed = "Unavailable",
-            LatencyMs = latency,
-            Success = false,
-            ErrorMessage = failReason
-        });
-    }
-
-    /// <summary>
-    /// Kiểm tra Tương tác Thuốc Đa đơn, Dị ứng & Bệnh nền theo Dược thư Quốc gia (kết hợp tham vấn Gemini AI nếu trực tuyến)
+    /// Kiểm tra Tương tác Thuốc Đa đơn, Dị ứng & Bệnh nền theo Dược thư Quốc gia (kết hợp tham vấn Gemini AI đã khử PII)
     /// </summary>
     [HttpPost("check-drug-interactions")]
     public async Task<IActionResult> CheckDrugInteractions([FromBody] CheckDrugInteractionsRequestDto request)
@@ -405,24 +325,72 @@ Trả về DUY NHẤT một đối tượng JSON hợp lệ theo schema sau (b�
             return BadRequest(new { message = "Vui lòng cung cấp ít nhất một loại thuốc để kiểm tra an toàn." });
         }
 
+        if (request.Medicines.Count > 30)
+        {
+            return BadRequest(new { message = "Tối đa 30 thuốc trong mỗi lượt kiểm tra tương tác." });
+        }
+
+        if ((!string.IsNullOrEmpty(request.PatientAllergies) && request.PatientAllergies.Length > 500) ||
+            (!string.IsNullOrEmpty(request.PatientConditions) && request.PatientConditions.Length > 500))
+        {
+            return BadRequest(new { message = "Thông tin dị ứng hoặc bệnh nền không được vượt quá 500 ký tự." });
+        }
+
+        foreach (var med in request.Medicines)
+        {
+            if (med == null || string.IsNullOrWhiteSpace(med.MedicineName) || med.MedicineName.Trim().Length > 150)
+            {
+                return BadRequest(new { message = "Tên thuốc không hợp lệ hoặc vượt quá 150 ký tự." });
+            }
+        }
+
         var stopwatch = Stopwatch.StartNew();
         var staffName = User.FindFirstValue(ClaimTypes.Name) ?? "Nhân viên y tế";
         var userRole = User.FindFirstValue(ClaimTypes.Role) ?? "Doctor";
 
-        var sanitizedAllergies = !string.IsNullOrWhiteSpace(request.PatientAllergies)
-            ? ClinicalGuardrails.SanitizePII(request.PatientAllergies.Trim())
-            : null;
-        var sanitizedConditions = !string.IsNullOrWhiteSpace(request.PatientConditions)
-            ? ClinicalGuardrails.SanitizePII(request.PatientConditions.Trim())
-            : null;
+        var redactedCategories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        var response = EvaluateDrugInteractions(request.Medicines, sanitizedAllergies, sanitizedConditions);
+        // PII De-identification & Data Minimization trên mọi trường gửi đi
+        string? sanitizedAllergies = null;
+        if (!string.IsNullOrWhiteSpace(request.PatientAllergies))
+        {
+            var (clean, cats) = ClinicalGuardrails.SanitizePIIWithReport(request.PatientAllergies.Trim());
+            sanitizedAllergies = clean;
+            foreach (var c in cats) redactedCategories.Add(c);
+        }
+
+        string? sanitizedConditions = null;
+        if (!string.IsNullOrWhiteSpace(request.PatientConditions))
+        {
+            var (clean, cats) = ClinicalGuardrails.SanitizePIIWithReport(request.PatientConditions.Trim());
+            sanitizedConditions = clean;
+            foreach (var c in cats) redactedCategories.Add(c);
+        }
+
+        var sanitizedMeds = new List<PrescribedMedicineInputDto>();
+        foreach (var med in request.Medicines)
+        {
+            var (cleanName, c1) = ClinicalGuardrails.SanitizePIIWithReport(med.MedicineName.Trim());
+            var (cleanIng, c2) = ClinicalGuardrails.SanitizePIIWithReport(med.ActiveIngredient?.Trim() ?? string.Empty);
+            var (cleanDose, c3) = ClinicalGuardrails.SanitizePIIWithReport(med.Dosage?.Trim() ?? string.Empty);
+            foreach (var c in c1.Concat(c2).Concat(c3)) redactedCategories.Add(c);
+
+            sanitizedMeds.Add(new PrescribedMedicineInputDto
+            {
+                MedicineName = cleanName,
+                ActiveIngredient = string.IsNullOrWhiteSpace(cleanIng) ? null : cleanIng,
+                Dosage = string.IsNullOrWhiteSpace(cleanDose) ? null : cleanDose,
+                Unit = med.Unit
+            });
+        }
+
+        var response = EvaluateDrugInteractions(sanitizedMeds, sanitizedAllergies, sanitizedConditions);
         var modelSources = new List<string> { "Quy tắc Dược thư Quốc gia (Tất định nội bộ)" };
 
-        // Bổ sung tham vấn Gemini AI cho các cặp thuốc phức tạp ngoài ma trận tĩnh (nếu có GEMINI_API_KEY & trực tuyến)
         if (ResolveValidApiKey() != null)
         {
-            var medSummary = string.Join("; ", request.Medicines.Select(m =>
+            // Data Minimization: Chỉ gửi tên thuốc/hoạt chất, liều dùng và yếu tố dị ứng/bệnh nền đã ẩn danh
+            var medSummary = string.Join("; ", sanitizedMeds.Select(m =>
                 string.IsNullOrWhiteSpace(m.Dosage) ? m.MedicineName : $"{m.MedicineName} ({m.Dosage})"));
 
             var ddiPrompt = $@"Bạn là Dược sĩ Lâm sàng hỗ trợ đội ngũ y tế kiểm tra đơn thuốc.
@@ -451,15 +419,20 @@ Trả về DUY NHẤT JSON:
             {
                 system_instruction = new { parts = new[] { new { text = ClinicalGuardrails.StrictMedicalSystemPrompt } } },
                 contents = new[] { new { parts = new[] { new { text = ddiPrompt } } } },
-                generationConfig = new { temperature = 0.1, responseMimeType = "application/json" }
+                generationConfig = new { temperature = 0.1, maxOutputTokens = 1500, responseMimeType = "application/json" }
             };
 
             var geminiDdi = await CallGeminiAsync(payload, 15);
             if (geminiDdi.Ok)
             {
-                MergeGeminiDrugInteractions(response, geminiDdi.Text);
-                modelSources.Add($"Tham vấn Gemini AI ({geminiDdi.ModelUsed})");
-                response.ModelUsed = $"Ma trận Dược thư Quốc gia + {geminiDdi.ModelUsed}";
+                var outCheck = ClinicalGuardrails.ValidateAndSanitizeOutput(geminiDdi.Text);
+                if (outCheck.IsValid)
+                {
+                    foreach (var c in outCheck.RedactedCategories) redactedCategories.Add(c);
+                    MergeGeminiDrugInteractions(response, outCheck.SafeText);
+                    modelSources.Add($"Tham vấn Gemini AI ({geminiDdi.ModelUsed})");
+                    response.ModelUsed = $"Ma trận Dược thư Quốc gia + {geminiDdi.ModelUsed}";
+                }
             }
         }
 
@@ -467,111 +440,59 @@ Trả về DUY NHẤT JSON:
         stopwatch.Stop();
         response.LatencyMs = (int)stopwatch.ElapsedMilliseconds;
 
-        await SaveLogAsync(
+        await SaveAuditMetadataLogAsync(
             userRole,
             staffName,
-            "DRUG_INTERACTIONS_CHECK",
+            "DRUG_SAFETY_CHECK",
             response.ModelUsed,
-            $"Kiểm tra {request.Medicines.Count} thuốc | Dị ứng: {sanitizedAllergies ?? "Không"}",
-            response.SummaryAdvice,
+            $"DDI_CHECK meds={sanitizedMeds.Count}",
+            $"OverallRisk={response.OverallRisk}, Findings={response.Interactions.Count}",
             response.LatencyMs,
+            redactedCategories.OrderBy(c => c).ToList(),
             modelSources,
             response.Interactions.Any() ? "WARNING" : "SUCCESS");
 
         return Ok(response);
     }
 
-    private async Task SaveLogAsync(
+    private async Task SaveAuditMetadataLogAsync(
         string userRole,
         string staffName,
         string actionType,
         string modelUsed,
-        string prompt,
-        string response,
+        string promptSourceForHash,
+        string responseSourceForHash,
         int latency,
+        List<string> redactedCategories,
         List<string> sources,
         string status)
     {
         try
         {
+            var actorId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+            var actorLabel = string.IsNullOrWhiteSpace(actorId)
+                ? staffName
+                : $"{staffName} (UID:{actorId[..Math.Min(8, actorId.Length)]})";
+
             await _aiLogService.CreateLogAsync(new CreateAILogDto
             {
                 UserRole = userRole,
-                DoctorName = staffName,
+                DoctorName = actorLabel,
                 ActionType = actionType,
                 ModelUsed = modelUsed,
-                PromptText = prompt.Length > 500 ? prompt[..500] + "..." : prompt,
-                ResponseText = response.Length > 500 ? response[..500] + "..." : response,
+                // Audit Log: tuyệt đối không lưu PII, API Key hay toàn bộ prompt/response nhạy cảm
+                PromptText = ClinicalGuardrails.BuildSafeAuditMetadata("PROMPT", promptSourceForHash, redactedCategories),
+                ResponseText = ClinicalGuardrails.BuildSafeAuditMetadata("RESPONSE", responseSourceForHash, redactedCategories),
                 LatencyMs = latency,
-                PiiRedacted = true,
-                RedactedCategories = new List<string>(),
+                PiiRedacted = redactedCategories.Count > 0,
+                RedactedCategories = redactedCategories,
                 Sources = sources,
                 Status = status
             });
         }
         catch (Exception ex)
         {
-            _logger.LogWarning("Không thể ghi log AI vào MongoDB (có thể MongoDB chưa khởi chạy): {Message}", ex.Message);
-        }
-    }
-
-    private static bool TryParseVisionJson(string rawText, string modality, out AnalyzeMedicalImageResponseDto dto)
-    {
-        dto = new AnalyzeMedicalImageResponseDto { Modality = modality };
-        try
-        {
-            var jsonSlice = ExtractJsonObject(rawText);
-            if (string.IsNullOrWhiteSpace(jsonSlice)) return false;
-
-            using var doc = JsonDocument.Parse(jsonSlice);
-            var root = doc.RootElement;
-
-            var findings = new List<string>();
-            if (root.TryGetProperty("findings", out var fElem) && fElem.ValueKind == JsonValueKind.Array)
-            {
-                foreach (var item in fElem.EnumerateArray())
-                {
-                    var val = item.GetString()?.Trim();
-                    if (!string.IsNullOrWhiteSpace(val)) findings.Add(val);
-                }
-            }
-
-            var diagnosis = root.TryGetProperty("suspectedDiagnosis", out var dElem) ? (dElem.GetString()?.Trim() ?? string.Empty) : string.Empty;
-            var icd10 = root.TryGetProperty("suggestedICD10", out var iElem) ? (iElem.GetString()?.Trim() ?? string.Empty) : string.Empty;
-            var rawSeverity = root.TryGetProperty("severityLevel", out var sElem) ? (sElem.GetString()?.Trim().ToUpperInvariant() ?? "INDETERMINATE") : "INDETERMINATE";
-            var severity = ValidSeverities.Contains(rawSeverity) ? rawSeverity : "INDETERMINATE";
-            var basis = root.TryGetProperty("confidenceBasis", out var cElem) ? cElem.GetString()?.Trim() : null;
-            var nextSteps = root.TryGetProperty("recommendedNextSteps", out var nElem) ? (nElem.GetString()?.Trim() ?? string.Empty) : string.Empty;
-            var limitations = root.TryGetProperty("limitations", out var lElem) ? lElem.GetString()?.Trim() : null;
-
-            if (!findings.Any() && string.IsNullOrWhiteSpace(diagnosis))
-            {
-                return false;
-            }
-
-            dto = new AnalyzeMedicalImageResponseDto
-            {
-                AnalysisTitle = $"Phân tích Hình ảnh {modality} (AI Gemini Vision)",
-                Modality = modality,
-                Findings = findings,
-                SuspectedDiagnosis = diagnosis,
-                SuggestedICD10 = icd10,
-                SeverityLevel = severity,
-                ConfidenceScore = null,
-                ConfidenceBasis = string.IsNullOrWhiteSpace(basis)
-                    ? "Đánh giá định tính dựa trên cấu trúc hình ảnh đầu vào; không tự nội suy phần trăm xác suất chưa hiệu chuẩn."
-                    : basis,
-                Limitations = string.IsNullOrWhiteSpace(limitations)
-                    ? "Kết quả đọc ảnh AI chỉ hỗ trợ tham khảo, cần kết hợp thăm khám thực thể và đối chiếu bởi Bác sĩ chuyên khoa."
-                    : limitations,
-                RecommendedNextSteps = nextSteps,
-                Success = true
-            };
-            return true;
-        }
-        catch
-        {
-            return false;
+            _logger.LogWarning("Không thể ghi Audit Log AI vào MongoDB ({ErrorType})", ex.GetType().Name);
         }
     }
 
@@ -586,6 +507,13 @@ Trả về DUY NHẤT JSON:
         return null;
     }
 
+    private static string SafeField(string? value, int maxLen = 400)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return string.Empty;
+        var clean = ClinicalGuardrails.SanitizePII(value.Trim());
+        return clean.Length > maxLen ? clean[..maxLen] : clean;
+    }
+
     private static void MergeGeminiDrugInteractions(CheckDrugInteractionsResponseDto target, string rawJson)
     {
         try
@@ -598,10 +526,10 @@ Trả về DUY NHẤT JSON:
 
             if (root.TryGetProperty("interactions", out var arr) && arr.ValueKind == JsonValueKind.Array)
             {
-                foreach (var el in arr.EnumerateArray())
+                foreach (var el in arr.EnumerateArray().Take(20))
                 {
-                    var drugA = el.TryGetProperty("drugA", out var a) ? (a.GetString()?.Trim() ?? string.Empty) : string.Empty;
-                    var drugB = el.TryGetProperty("drugB", out var b) ? (b.GetString()?.Trim() ?? string.Empty) : string.Empty;
+                    var drugA = el.TryGetProperty("drugA", out var a) ? SafeField(a.GetString(), 150) : string.Empty;
+                    var drugB = el.TryGetProperty("drugB", out var b) ? SafeField(b.GetString(), 150) : string.Empty;
                     if (string.IsNullOrWhiteSpace(drugA) || string.IsNullOrWhiteSpace(drugB)) continue;
 
                     var exists = target.Interactions.Any(existing =>
@@ -617,9 +545,9 @@ Trả về DUY NHẤT JSON:
                         DrugA = drugA,
                         DrugB = drugB,
                         Severity = sev,
-                        Mechanism = el.TryGetProperty("mechanism", out var m) ? (m.GetString()?.Trim() ?? string.Empty) : string.Empty,
-                        ClinicalEffect = el.TryGetProperty("clinicalEffect", out var ce) ? (ce.GetString()?.Trim() ?? string.Empty) : string.Empty,
-                        ManagementAdvice = el.TryGetProperty("managementAdvice", out var ma) ? (ma.GetString()?.Trim() ?? string.Empty) : string.Empty,
+                        Mechanism = el.TryGetProperty("mechanism", out var m) ? SafeField(m.GetString()) : string.Empty,
+                        ClinicalEffect = el.TryGetProperty("clinicalEffect", out var ce) ? SafeField(ce.GetString()) : string.Empty,
+                        ManagementAdvice = el.TryGetProperty("managementAdvice", out var ma) ? SafeField(ma.GetString()) : string.Empty,
                         Source = "Tham vấn Gemini AI"
                     });
                 }
@@ -627,9 +555,9 @@ Trả về DUY NHẤT JSON:
 
             if (root.TryGetProperty("alternativeSuggestions", out var alts) && alts.ValueKind == JsonValueKind.Array)
             {
-                foreach (var alt in alts.EnumerateArray())
+                foreach (var alt in alts.EnumerateArray().Take(10))
                 {
-                    var val = alt.GetString()?.Trim();
+                    var val = SafeField(alt.GetString(), 300);
                     if (!string.IsNullOrWhiteSpace(val) && !target.AlternativeSuggestions.Contains(val, StringComparer.OrdinalIgnoreCase))
                     {
                         target.AlternativeSuggestions.Add(val);
@@ -753,7 +681,6 @@ Trả về DUY NHẤT JSON:
                 }
             }
 
-            // Kiểm tra khớp tên thuốc trực tiếp trong chuỗi dị ứng
             var allergyTokens = lowerAllergies
                 .Split(new[] { ',', ';', '/', '\n', ' ' }, StringSplitOptions.RemoveEmptyEntries)
                 .Where(t => t.Length >= 4)

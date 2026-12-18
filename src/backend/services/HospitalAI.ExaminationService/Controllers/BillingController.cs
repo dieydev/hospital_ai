@@ -323,6 +323,7 @@ public class BillingController : ControllerBase
             .Include(l => l.Billing)
             .ThenInclude(b => b!.Patient)
             .AsNoTracking()
+            .Where(l => l.BillingId != null)
             .OrderByDescending(l => l.ReceivedAt)
             .Take(50)
             .Select(l => new
@@ -338,7 +339,7 @@ public class BillingController : ControllerBase
                 DiscrepancyAmount = l.DiscrepancyAmount,
                 PaymentCode = l.PaymentCode,
                 BillingId = l.BillingId,
-                PatientName = l.Billing != null && l.Billing.Patient != null ? l.Billing.Patient.FullName : "Khách vãng lai",
+                PatientName = l.Billing != null && l.Billing.Patient != null ? l.Billing.Patient.FullName : "Bệnh nhân hệ thống",
                 PatientCode = l.Billing != null && l.Billing.Patient != null ? l.Billing.Patient.PatientCode : "",
                 ProcessingStatus = l.ProcessingStatus,
                 Note = l.Note,

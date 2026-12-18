@@ -810,15 +810,14 @@ public static class BillingSettlementService
                 ReceivedAt = DateTime.UtcNow
             };
 
-            // 2. Chỉ xử lý giao dịch tiền vào (transferType == "in")
+            // 2. Chỉ xử lý giao dịch tiền vào (transferType == "in") — không lưu giao dịch chi tiêu cá nhân vào DB bệnh viện
             if (!string.Equals(payload.TransferType?.Trim(), "in", StringComparison.OrdinalIgnoreCase))
             {
-                logEntry.ProcessingStatus = "Ignored_OutTransfer";
-                logEntry.Note = "Bỏ qua giao dịch không phải tiền vào.";
-                dbContext.SepayWebhookTransactions.Add(logEntry);
-                await dbContext.SaveChangesAsync(ct);
-                if (tx != null) await tx.CommitAsync(ct);
-                return new BillingSettlementResult(SettlementOutcomeCode.IgnoredWebhook, logEntry.Note, ProcessingStatus: logEntry.ProcessingStatus);
+                if (tx != null) await tx.RollbackAsync(ct);
+                return new BillingSettlementResult(
+                    SettlementOutcomeCode.IgnoredWebhook,
+                    "Bỏ qua giao dịch không phải tiền vào.",
+                    ProcessingStatus: "Ignored_OutTransfer");
             }
 
             // 3. Kiểm tra chính xác tài khoản ngân hàng nhận tiền cấu hình
@@ -832,23 +831,21 @@ public static class BillingSettlementService
 
             if (!accountMatched || !subAccountMatched)
             {
-                logEntry.ProcessingStatus = "Ignored_WrongAccount";
-                logEntry.Note = "Số tài khoản nhận trong webhook không khớp cấu hình bệnh viện.";
-                dbContext.SepayWebhookTransactions.Add(logEntry);
-                await dbContext.SaveChangesAsync(ct);
-                if (tx != null) await tx.CommitAsync(ct);
-                return new BillingSettlementResult(SettlementOutcomeCode.IgnoredWebhook, logEntry.Note, ProcessingStatus: logEntry.ProcessingStatus);
+                if (tx != null) await tx.RollbackAsync(ct);
+                return new BillingSettlementResult(
+                    SettlementOutcomeCode.IgnoredWebhook,
+                    "Số tài khoản nhận trong webhook không khớp cấu hình bệnh viện.",
+                    ProcessingStatus: "Ignored_WrongAccount");
             }
 
-            // 4. Kiểm tra mã thanh toán HAI + 8 hex
+            // 4. Kiểm tra mã thanh toán HAI + 8 hex — không lưu giao dịch cá nhân ngoài đời không chứa mã hóa đơn
             if (string.IsNullOrWhiteSpace(extractedCode))
             {
-                logEntry.ProcessingStatus = "Ignored_InvalidCode";
-                logEntry.Note = $"Không trích xuất được mã thanh toán chuẩn {options.PaymentPrefix} + 8 ký tự hex.";
-                dbContext.SepayWebhookTransactions.Add(logEntry);
-                await dbContext.SaveChangesAsync(ct);
-                if (tx != null) await tx.CommitAsync(ct);
-                return new BillingSettlementResult(SettlementOutcomeCode.IgnoredWebhook, logEntry.Note, ProcessingStatus: logEntry.ProcessingStatus);
+                if (tx != null) await tx.RollbackAsync(ct);
+                return new BillingSettlementResult(
+                    SettlementOutcomeCode.IgnoredWebhook,
+                    $"Không trích xuất được mã thanh toán chuẩn {options.PaymentPrefix} + 8 ký tự hex.",
+                    ProcessingStatus: "Ignored_InvalidCode");
             }
 
             var billing = await dbContext.Billings
@@ -857,12 +854,11 @@ public static class BillingSettlementService
 
             if (billing == null)
             {
-                logEntry.ProcessingStatus = "Ignored_NotFound";
-                logEntry.Note = $"Không tìm thấy hóa đơn có mã thanh toán {extractedCode}.";
-                dbContext.SepayWebhookTransactions.Add(logEntry);
-                await dbContext.SaveChangesAsync(ct);
-                if (tx != null) await tx.CommitAsync(ct);
-                return new BillingSettlementResult(SettlementOutcomeCode.IgnoredWebhook, logEntry.Note, ProcessingStatus: logEntry.ProcessingStatus);
+                if (tx != null) await tx.RollbackAsync(ct);
+                return new BillingSettlementResult(
+                    SettlementOutcomeCode.IgnoredWebhook,
+                    $"Không tìm thấy hóa đơn có mã thanh toán {extractedCode}.",
+                    ProcessingStatus: "Ignored_NotFound");
             }
 
             logEntry.BillingId = billing.Id;

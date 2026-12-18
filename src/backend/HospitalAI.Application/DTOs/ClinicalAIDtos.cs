@@ -1,49 +1,36 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel.DataAnnotations;
 
 namespace HospitalAI.Application.DTOs;
 
-public class AnalyzeMedicalImageRequestDto
-{
-    public string ImageBase64 { get; set; } = string.Empty;
-    public string MimeType { get; set; } = "image/jpeg";
-    public string Modality { get; set; } = "CHEST_XRAY"; // CHEST_XRAY, BONE_XRAY, CT_SCAN, MRI, LAB_TEST
-    public string? ClinicalNote { get; set; }
-    public int? PatientAge { get; set; }
-    public string? PatientGender { get; set; }
-}
-
-public class AnalyzeMedicalImageResponseDto
-{
-    public string AnalysisTitle { get; set; } = "Kết quả Phân tích Hình ảnh Y khoa (AI Gemini Vision)";
-    public string Modality { get; set; } = "CHEST_XRAY";
-    public List<string> Findings { get; set; } = new();
-    public string SuspectedDiagnosis { get; set; } = string.Empty;
-    public string SuggestedICD10 { get; set; } = string.Empty;
-    public string SeverityLevel { get; set; } = "INDETERMINATE"; // NORMAL, MILD, MODERATE, SEVERE, CRITICAL, INDETERMINATE
-    public int? ConfidenceScore { get; set; } // Null khi không có mô hình định lượng hiệu chuẩn (không tự bịa số %)
-    public string? ConfidenceBasis { get; set; } // Căn cứ chất lượng hình ảnh & độ rõ dấu hiệu quan sát được
-    public string? Limitations { get; set; } // Giới hạn phân tích ảnh đơn lẻ / thiếu lâm sàng
-    public string RecommendedNextSteps { get; set; } = string.Empty;
-    public string Disclaimers { get; set; } = "Kết quả phân tích do AI gợi ý chỉ mang tính chất hỗ trợ đội ngũ y tế. Quyết định chẩn đoán cuối cùng thuộc về Bác sĩ điều trị theo Luật Khám bệnh, chữa bệnh.";
-    public string ModelUsed { get; set; } = string.Empty;
-    public int LatencyMs { get; set; }
-    public bool Success { get; set; } = false;
-    public string? ErrorMessage { get; set; }
-}
-
 public class PrescribedMedicineInputDto
 {
+    [Required(ErrorMessage = "Tên thuốc không được để trống.")]
+    [StringLength(150, MinimumLength = 1, ErrorMessage = "Tên thuốc tối đa 150 ký tự.")]
     public string MedicineName { get; set; } = string.Empty;
+
+    [StringLength(150, ErrorMessage = "Tên hoạt chất tối đa 150 ký tự.")]
     public string? ActiveIngredient { get; set; }
+
+    [StringLength(100, ErrorMessage = "Liều dùng tối đa 100 ký tự.")]
     public string? Dosage { get; set; }
+
+    [StringLength(30, ErrorMessage = "Đơn vị tối đa 30 ký tự.")]
     public string? Unit { get; set; }
 }
 
 public class CheckDrugInteractionsRequestDto
 {
+    [Required]
+    [MinLength(1, ErrorMessage = "Vui lòng cung cấp ít nhất một loại thuốc.")]
+    [MaxLength(30, ErrorMessage = "Tối đa 30 thuốc mỗi lượt kiểm tra.")]
     public List<PrescribedMedicineInputDto> Medicines { get; set; } = new();
-    public string? PatientAllergies { get; set; }
+
+    [StringLength(500, ErrorMessage = "Thông tin dị ứng tối đa 500 ký tự.")]
+    public string? PatientAllergies { get; set; } // Penicillin, Aspirin... (đã khử PII trước khi gửi AI)
+
+    [StringLength(500, ErrorMessage = "Thông tin bệnh nền tối đa 500 ký tự.")]
     public string? PatientConditions { get; set; } // Suy thận, suy gan, viêm loét dạ dày, thai kỳ...
 }
 
@@ -69,4 +56,3 @@ public class CheckDrugInteractionsResponseDto
     public int LatencyMs { get; set; }
     public bool Success { get; set; } = true;
 }
-

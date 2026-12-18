@@ -1,6 +1,6 @@
 /**
- * Medical PII / PHI De-identification & Anonymization Engine for Third-Party AI Services (HIPAA / GDPR / NĐ 13/2023/NĐ-CP Compliant)
- * Đảm bảo 100% dữ liệu định danh cá nhân y tế được khử danh tính trước khi truyền sang dịch vụ AI bên thứ 3.
+ * Medical PII / PHI De-identification & Anonymization Engine for Third-Party AI Services
+ * Tuân thủ Luật Bảo vệ DLCN 91/2025/QH15, Nghị định 13/2023/NĐ-CP & HIPAA Safe Harbor.
  */
 
 export interface SanitizationOptions {
@@ -17,6 +17,9 @@ export interface SanitizationResult {
   redactedCategories: string[];
 }
 
+const VN_TITLE_WORD =
+  '[A-ZÀÁẢÃẠÂẦẤẨẪẬĂẰẮẲẴẶÈÉẺẼẸÊỀẾỂỄỆÌÍỈĨỊÒÓỎÕỌÔỒỐỔỖỘƠỜỚỞỠỢÙÚỦŨỤƯỪỨỬỮỰỲÝỶỸỴĐ][a-zàáảãạâầấẩẫậăằắẳẵặèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]+';
+
 export function sanitizeMedicalPromptForAI(
   inputText: string,
   options?: SanitizationOptions
@@ -29,6 +32,14 @@ export function sanitizeMedicalPromptForAI(
   let count = 0;
   const categoriesSet = new Set<string>();
 
+  // 0. Strip accidental API Keys
+  const keyRegex = /\b(?:AIzaSy[A-Za-z0-9_-]{10,}|AQ\.[A-Za-z0-9_.-]{10,})\b/g;
+  if (keyRegex.test(sanitized)) {
+    count++;
+    categoriesSet.add('API Key');
+    sanitized = sanitized.replace(keyRegex, '[KEY_REDACTED]');
+  }
+
   // 1. Redact CCCD / CMND (12 digits or 9 digits)
   const cccdRegex = /\b(0\d{11}|\d{9})\b/g;
   if (cccdRegex.test(sanitized)) {
@@ -37,7 +48,7 @@ export function sanitizeMedicalPromptForAI(
     sanitized = sanitized.replace(cccdRegex, '[CCCD_REDACTED]');
   }
 
-  // 2. Redact Health Insurance Code / Thẻ BHYT (e.g., DN4010123456789 or TE4010123450013)
+  // 2. Redact Health Insurance Code / Thẻ BHYT
   const bhytRegex = /\b[A-Z]{2}\d{13}\b/gi;
   if (bhytRegex.test(sanitized)) {
     count++;
@@ -46,27 +57,34 @@ export function sanitizeMedicalPromptForAI(
   }
 
   // 3. Redact Phone Numbers (VN phone: 03x, 05x, 07x, 08x, 09x, +84)
-  const phoneRegex = /(\+84|0)[3|5|7|8|9][0-9]{8}\b/g;
+  const phoneRegex = /(^|[^\w])(\+84|0)[35789][0-9]{8}\b/g;
   if (phoneRegex.test(sanitized)) {
     count++;
     categoriesSet.add('Số điện thoại');
-    sanitized = sanitized.replace(phoneRegex, '[PHONE_REDACTED]');
+    sanitized = sanitized.replace(phoneRegex, '$1[PHONE_REDACTED]');
   }
 
   // 4. Redact Email Addresses
-  const emailRegex = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b/g;
+  const emailRegex = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g;
   if (emailRegex.test(sanitized)) {
     count++;
     categoriesSet.add('Địa chỉ Email');
     sanitized = sanitized.replace(emailRegex, '[EMAIL_REDACTED]');
   }
 
-  // 5. Redact Specific House & Street Addresses
-  const addressRegex = /(địa chỉ|thường trú|nơi ở|chỗ ở|tạm trú):\s*[^,\n.]+/gi;
-  if (addressRegex.test(sanitized)) {
+  // 5. Redact Specific House, Street, Ward, District, City Addresses
+  const addressLabelRegex = /(địa chỉ|thường trú|nơi ở|chỗ ở|tạm trú|cư trú|ngụ tại|ở tại)\s*:?\s*[^,\n.;]+/gi;
+  if (addressLabelRegex.test(sanitized)) {
     count++;
     categoriesSet.add('Địa chỉ riêng');
-    sanitized = sanitized.replace(addressRegex, '$1: [ADDRESS_REDACTED]');
+    sanitized = sanitized.replace(addressLabelRegex, '$1: [ADDRESS_REDACTED]');
+  }
+
+  const geoAddressRegex = /\b(?:số\s+\d+[A-Za-z0-9/]*\s+đường\s+[^,\n.;]+|(?:phường|xã|thị\s*trấn|quận|huyện|thị\s*xã|thành\s*phố|tp\.|tỉnh)\s+[^,\n.;]+)/gi;
+  if (geoAddressRegex.test(sanitized)) {
+    count++;
+    categoriesSet.add('Địa chỉ riêng');
+    sanitized = sanitized.replace(geoAddressRegex, '[ADDRESS_REDACTED]');
   }
 
   // 6. Redact Known Patient Name & Patient Code if provided
@@ -75,9 +93,10 @@ export function sanitizeMedicalPromptForAI(
     if (namePattern.test(sanitized)) {
       count++;
       categoriesSet.add('Họ tên người bệnh');
-      const safeLabel = options.patientAge && options.patientGender 
-        ? `[BN_${options.patientGender.toUpperCase()}_${options.patientAge}T]` 
-        : '[BỆNH_NHÂN_ANONYMIZED]';
+      const safeLabel =
+        options.patientAge && options.patientGender
+          ? `[BN_${options.patientGender.toUpperCase()}_${options.patientAge}T]`
+          : '[BỆNH_NHÂN_ANONYMIZED]';
       sanitized = sanitized.replace(namePattern, safeLabel);
     }
   }
@@ -91,17 +110,34 @@ export function sanitizeMedicalPromptForAI(
     }
   }
 
-  // 7. General Regex Patterns for Patient Name in Vietnamese Medical Records
-  // Ví dụ: "Bệnh nhân: Nguyễn Văn An", "Họ và tên: Trần Thị B", "BN: Lê Văn C"
-  const generalPatientNameRegex = /(bệnh nhân|người bệnh|họ và tên|họ tên|bn)\s*:\s*([A-ZÀÁẢÃẠÂẦẤẨẪẬĂẰẮẲẴẶÈÉẺẼẸÊỀẾỂỄỆÌÍỈĨỊÒÓỎÕỌÔỒỐỔỖỘƠỜỚỞỠỢÙÚỦŨỤƯỪỨỬỮỰỲÝỶỸỴĐ][a-zàáảãạâầấẩẫậăằắẳẵặèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]+(?:\s+[A-ZÀÁẢÃẠÂẦẤẨẪẬĂẰẮẲẴẶÈÉẺẼẸÊỀẾỂỄỆÌÍỈĨỊÒÓỎÕỌÔỒỐỔỖỘƠỜỚỞỠỢÙÚỦŨỤƯỪỨỬỮỰỲÝỶỸỴĐ][a-zàáảãạâầấẩẫậăằắẳẵặèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]+)+)/gi;
+  // 7. Labeled & unlabeled Vietnamese person names (case-sensitive TitleCase for name tokens)
+  const generalPatientNameRegex = new RegExp(
+    `(bệnh nhân|người bệnh|họ và tên|họ tên|bn)\\s*:\\s*(${VN_TITLE_WORD}(?:\\s+${VN_TITLE_WORD})+)`,
+    'gi'
+  );
   if (generalPatientNameRegex.test(sanitized)) {
     count++;
     categoriesSet.add('Họ tên người bệnh');
     sanitized = sanitized.replace(generalPatientNameRegex, '$1: [BỆNH_NHÂN_ANONYMIZED]');
   }
 
-  // 8. General Patient Code (e.g. BN20260001, BN-12345, mã BN: ...)
-  const generalPatientCodeRegex = /\b(BN\d{4,10}|Mã BN\s*:\s*[\w\d-]+)\b/gi;
+  const inlineNameRegex = new RegExp(
+    `(\\b(?:bệnh nhân|người bệnh|bn|ông|bà|anh|chị|cháu|bé|tên là)\\s+)(${VN_TITLE_WORD}(?:\\s+${VN_TITLE_WORD}){1,4})`,
+    'g'
+  );
+  // Case-insensitive match only on prefix? Handle both capitalized & lowercase prefixes explicitly:
+  const inlineNameRegexFull = new RegExp(
+    `(\\b(?:[Bb]ệnh\\s+nhân|[Nn]gười\\s+bệnh|BN|bn|[Ôô]ng|[Bb]à|[Aa]nh|[Cc]hị|[Cc]háu|[Bb]é|[Tt]ên\\s+là)\\s+)(${VN_TITLE_WORD}(?:\\s+${VN_TITLE_WORD}){1,4})`,
+    'g'
+  );
+  if (inlineNameRegex.test(sanitized) || inlineNameRegexFull.test(sanitized)) {
+    count++;
+    categoriesSet.add('Họ tên người bệnh');
+    sanitized = sanitized.replace(inlineNameRegexFull, '$1[BỆNH_NHÂN_ANONYMIZED]');
+  }
+
+  // 8. General Patient Code (BN..., LK..., HS..., Mã BN...)
+  const generalPatientCodeRegex = /\b(?:(?:BN|LK|HS)\d{4,14}|(?:mã\s*(?:bn|bệnh\s*nhân|hồ\s*sơ|lượt\s*khám))\s*:?\s*[\w\d-]+)\b/gi;
   if (generalPatientCodeRegex.test(sanitized)) {
     count++;
     categoriesSet.add('Mã số bệnh nhân (EMR ID)');
@@ -117,7 +153,10 @@ export function sanitizeMedicalPromptForAI(
       sanitized = sanitized.replace(docPattern, '[BÁC_SĨ_ĐIỀU_TRỊ]');
     }
   }
-  const generalDoctorRegex = /(BS\.?\s*(?:CK[I|II]\.?\s*)?[A-ZÀ-Ỵ][a-zà-ỹ]+(?:\s+[A-ZÀ-Ỵ][a-zà-ỹ]+)+)/g;
+  const generalDoctorRegex = new RegExp(
+    `((?:BS|Bác\\s*sĩ)\\.?\\s*(?:CK[I|II]\\.?\\s*)?${VN_TITLE_WORD}(?:\\s+${VN_TITLE_WORD})+)`,
+    'g'
+  );
   if (generalDoctorRegex.test(sanitized)) {
     count++;
     categoriesSet.add('Danh tính Bác sĩ');
@@ -125,7 +164,7 @@ export function sanitizeMedicalPromptForAI(
   }
 
   // 10. Date of Birth detailed day/month redaction (preserving age context)
-  const dobRegex = /(ngày sinh|sinh ngày|ns):\s*(\d{1,2}[\/\-.]\d{1,2}[\/\-](\d{4}))/gi;
+  const dobRegex = /(ngày sinh|sinh ngày|ns)\s*:?\s*(\d{1,2}[\/\-.]\d{1,2}[\/\-](\d{4}))/gi;
   if (dobRegex.test(sanitized)) {
     count++;
     categoriesSet.add('Ngày sinh chi tiết');

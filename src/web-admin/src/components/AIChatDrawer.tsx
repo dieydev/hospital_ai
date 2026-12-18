@@ -319,6 +319,7 @@ export const AIChatDrawer: React.FC<AIChatDrawerProps> = ({ open, onClose }) => 
       <div style={{ display: 'flex', gap: 8 }}>
         <TextArea
           rows={2}
+          maxLength={2000}
           placeholder="Hỏi AI về thông tin y tế, ICD-10 hoặc tóm tắt EMR..."
           value={inputText}
           onChange={(e) => setInputText(e.target.value)}
