@@ -232,7 +232,9 @@ public class KioskWorkflowTests
         context.Departments.Add(dept);
         await context.SaveChangesAsync();
 
-        var controller = new KioskController(context, new QueueEngine(context), CreateMockHub())
+        // Sử dụng đồng hồ cố định 09:30 sáng giờ VN để kiểm thử ổn định 24/7 không phụ thuộc giờ chạy máy CI/dev
+        var daytimeClock = () => DateTime.UtcNow.AddHours(7).Date.AddHours(9).AddMinutes(30);
+        var controller = new KioskController(context, new QueueEngine(context), CreateMockHub(), null, daytimeClock)
         {
             ControllerContext = CreateKioskTerminalContext("KIOSK-SANH-A-01", "DMED-KIOSK-A01-2026")
         };
@@ -352,7 +354,9 @@ public class KioskWorkflowTests
         context.Departments.Add(dept);
         await context.SaveChangesAsync();
 
-        var controller = new KioskController(context, new QueueEngine(context), CreateMockHub())
+        // Sử dụng đồng hồ cố định 09:30 sáng giờ VN để kiểm thử ổn định 24/7 không phụ thuộc giờ chạy máy CI/dev
+        var daytimeClock = () => DateTime.UtcNow.AddHours(7).Date.AddHours(9).AddMinutes(30);
+        var controller = new KioskController(context, new QueueEngine(context), CreateMockHub(), null, daytimeClock)
         {
             ControllerContext = CreateKioskTerminalContext("KIOSK-SANH-A-01", "DMED-KIOSK-A01-2026")
         };
@@ -459,7 +463,9 @@ public class KioskWorkflowTests
         context.Examinations.AddRange(validSlip, expiredSlip);
         await context.SaveChangesAsync();
 
-        var controller = new KioskController(context, new QueueEngine(context), CreateMockHub())
+        // Sử dụng đồng hồ cố định 09:30 sáng giờ VN để kiểm thử ổn định 24/7 không phụ thuộc giờ chạy máy CI/dev
+        var daytimeClock = () => DateTime.UtcNow.AddHours(7).Date.AddHours(9).AddMinutes(30);
+        var controller = new KioskController(context, new QueueEngine(context), CreateMockHub(), null, daytimeClock)
         {
             ControllerContext = CreateKioskTerminalContext("KIOSK-SANH-A-01", "DMED-KIOSK-A01-2026")
         };

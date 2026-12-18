@@ -895,6 +895,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
         <Content
           style={{
             margin: '20px 20px',
+            paddingBottom: isClinicalTeam ? 72 : 0,
             minHeight: 280,
             minWidth: 0,
             maxWidth: '100%',
@@ -909,24 +910,24 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
         {/* Floating Action Button (FAB) & Clinical AI Drawer — Chỉ hiển thị cho Đội ngũ Y tế (RBAC) */}
         {isClinicalTeam && (
           <>
-            <div style={{ position: 'fixed', bottom: 28, right: 28, zIndex: 999 }}>
+            <div style={{ position: 'fixed', bottom: 18, right: 18, zIndex: 999 }}>
               <Tooltip title="Trợ lý AI Y tế Lâm sàng (Dành cho Đội ngũ Y tế)" placement="left">
                 <div
                   onClick={() => setIsAiDrawerOpen(true)}
                   className="medical-ai-pulse"
                   style={{
-                    width: 60,
-                    height: 60,
+                    width: 48,
+                    height: 48,
                     borderRadius: '50%',
                     background: '#ffffff',
-                    border: '2.5px solid #0284c7',
+                    border: '2px solid #0284c7',
                     cursor: 'pointer',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
                     position: 'relative',
                     transition: 'transform 0.2s ease',
-                    boxShadow: '0 4px 14px rgba(2, 132, 199, 0.35)',
+                    boxShadow: '0 4px 12px rgba(2, 132, 199, 0.32)',
                   }}
                   onMouseEnter={(e) => {
                     e.currentTarget.style.transform = 'translateY(-3px) scale(1.06)';

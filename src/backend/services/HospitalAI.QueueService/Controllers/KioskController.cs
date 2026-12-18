@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -31,19 +32,32 @@ public class KioskController : ControllerBase
     private readonly IQueueService _queueService;
     private readonly IHubContext<QueueHub> _hubContext;
     private readonly IConfiguration? _configuration;
+    private readonly Func<DateTime> _vnNowProvider;
 
     private const decimal DefaultExamFee = 150000m;
 
+    [ActivatorUtilitiesConstructor]
     public KioskController(
         HospitalDbContext dbContext,
         IQueueService queueService,
         IHubContext<QueueHub> hubContext,
         IConfiguration? configuration = null)
+        : this(dbContext, queueService, hubContext, configuration, null)
+    {
+    }
+
+    public KioskController(
+        HospitalDbContext dbContext,
+        IQueueService queueService,
+        IHubContext<QueueHub> hubContext,
+        IConfiguration? configuration,
+        Func<DateTime>? vnNowProvider)
     {
         _dbContext = dbContext;
         _queueService = queueService;
         _hubContext = hubContext;
         _configuration = configuration;
+        _vnNowProvider = vnNowProvider ?? AppointmentsController.GetVietnamNow;
     }
 
     private (bool Allowed, bool IsStaffSession, KioskTerminalInfoDto? Terminal) ValidateKioskAccess()
@@ -249,7 +263,7 @@ public class KioskController : ControllerBase
         else
         {
             // Walk-in trực tiếp chỉ gắn FollowUp nếu thực sự có giấy hẹn tái khám còn hạn <= 45 ngày chưa sử dụng
-            var vnTodayCutoff = AppointmentsController.GetVietnamNow().Date.AddDays(-45);
+            var vnTodayCutoff = _vnNowProvider().Date.AddDays(-45);
             var activeFollowUpExams = await _dbContext.Examinations
                 .AsNoTracking()
                 .Where(e => e.PatientId == patient.Id
@@ -771,7 +785,7 @@ public class KioskController : ControllerBase
             });
         }
 
-        var vnNow = AppointmentsController.GetVietnamNow();
+        var vnNow = _vnNowProvider();
         var daysSinceLastExam = (vnNow.Date - followUpExam.ExaminationDate.Date).TotalDays;
         if (daysSinceLastExam > 45)
         {
@@ -882,9 +896,9 @@ public class KioskController : ControllerBase
         });
     }
 
-    private static string? ValidateAppointmentWindow(DateTime aptDate, string aptDateLabel, bool isStaffSession)
+    private string? ValidateAppointmentWindow(DateTime aptDate, string aptDateLabel, bool isStaffSession)
     {
-        var vnNow = AppointmentsController.GetVietnamNow();
+        var vnNow = _vnNowProvider();
         var todayVn = vnNow.Date;
 
         if (aptDate.Date > todayVn)
@@ -926,7 +940,7 @@ public class KioskController : ControllerBase
             }
         }
 
-        var todayVn = AppointmentsController.GetVietnamNow().Date;
+        var todayVn = _vnNowProvider().Date;
         var patient = await FindPatientByLookupAsync(parsed);
         if (patient == null) return null;
 

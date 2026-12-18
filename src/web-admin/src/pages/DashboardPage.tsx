@@ -460,34 +460,34 @@ export const DashboardPage: React.FC = () => {
     <div className="flex flex-col gap-6">
       {/* 1. Realtime Medical Operations Ticker Bar */}
       <div className="bg-white dark:bg-slate-800 rounded-xl px-4 py-2.5 shadow-sm border border-sky-100 dark:border-slate-700 flex flex-wrap items-center justify-between gap-3 text-xs">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-0.5">
-          <span className="inline-flex items-center gap-1.5 font-bold text-rose-600 bg-rose-50 dark:bg-rose-950/60 px-2.5 py-1 rounded-md border border-rose-200 dark:border-rose-900">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-0.5 min-w-0">
+          <span className="inline-flex items-center gap-1.5 font-bold text-rose-600 bg-rose-50 dark:bg-rose-950/60 px-2.5 py-1 rounded-md border border-rose-200 dark:border-rose-900 whitespace-nowrap">
             <span className="status-dot-pulse bg-rose-500 w-2 h-2 rounded-full inline-block" />
             CẤP CỨU (ICU): {emergencyCount} CA KHẨN
           </span>
           <span className="text-slate-300 dark:text-slate-600">|</span>
-          <span className="text-slate-700 dark:text-slate-200 flex items-center gap-1.5 font-medium">
+          <span className="text-slate-700 dark:text-slate-200 flex items-center gap-1.5 font-medium whitespace-nowrap">
             <HeartOutlined className="text-sky-600" /> Hồ sơ BN: <strong>{patients.length} hồ sơ thực</strong>
           </span>
           <span className="text-slate-300 dark:text-slate-600">|</span>
-          <span className="text-slate-700 dark:text-slate-200 flex items-center gap-1.5 font-medium">
+          <span className="text-slate-700 dark:text-slate-200 flex items-center gap-1.5 font-medium whitespace-nowrap">
             <TeamOutlined className="text-emerald-600" /> Khoa phòng: <strong>{departments.length || 12} chuyên khoa</strong>
           </span>
           <span className="text-slate-300 dark:text-slate-600">|</span>
-          <span className="text-slate-700 dark:text-slate-200 flex items-center gap-1.5 font-medium">
+          <span className="text-slate-700 dark:text-slate-200 flex items-center gap-1.5 font-medium whitespace-nowrap">
             <ClockCircleOutlined className="text-amber-500" /> Chờ khám TB: <strong>12.4 phút</strong>
           </span>
           <span className="text-slate-300 dark:text-slate-600">|</span>
-          <span className="text-slate-700 dark:text-slate-200 flex items-center gap-1.5 font-medium">
+          <span className="text-slate-700 dark:text-slate-200 flex items-center gap-1.5 font-medium whitespace-nowrap">
             <ExperimentOutlined className="text-purple-600" /> Cơ số Dược: <strong className="text-emerald-600">98.5% Sẵn sàng</strong>
           </span>
           <span className="text-slate-300 dark:text-slate-600">|</span>
-          <span className="text-emerald-600 flex items-center gap-1 font-semibold">
+          <span className="text-emerald-600 flex items-center gap-1 font-semibold whitespace-nowrap">
             <CheckCircleFilled /> PACS/LIS/EMR Online
           </span>
         </div>
 
-        <div className="font-mono text-sky-700 dark:text-sky-300 font-bold bg-sky-50 dark:bg-slate-900/60 px-3 py-1 rounded-md border border-sky-200 dark:border-slate-700">
+        <div className="font-mono text-sky-700 dark:text-sky-300 font-bold bg-sky-50 dark:bg-slate-900/60 px-3 py-1 rounded-md border border-sky-200 dark:border-slate-700 whitespace-nowrap shrink-0">
           🕒 {currentTime.toLocaleDateString('vi-VN')} — {currentTime.toLocaleTimeString('vi-VN')}
         </div>
       </div>
