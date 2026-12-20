@@ -1279,7 +1279,7 @@ export const ExaminationsPage: React.FC = () => {
           </RbacButton>
           <RbacButton
             allowed={permissions.isDoctor || permissions.isNurse || permissions.isAdmin}
-            lockTooltip="Chỉ Bác sĩ hoặc Điều dưỡng/KTV Y tế được phép nhập và chứng thực kết quả Cận lâm sàng"
+            lockTooltip="Chỉ Bác sĩ hoặc Nhân viên Y tế (CLS) được phép nhập và chứng thực kết quả Cận lâm sàng"
             allowedTooltip="Nhập hoặc cập nhật kết quả Xét nghiệm / CĐHA thực tế"
             size="small"
             icon={<ExperimentOutlined />}

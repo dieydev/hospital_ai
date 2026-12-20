@@ -140,7 +140,7 @@ export const geminiService = {
       const response = await api.post('/ai/ask', {
         prompt: sanitizedPrompt,
         actionType,
-      });
+      }, { timeout: 35000 });
 
       return {
         text: response.data?.text || '',
@@ -357,7 +357,7 @@ export const geminiService = {
         : undefined,
     };
 
-    const response = await api.post('/ai/check-drug-interactions', payload);
+    const response = await api.post('/ai/check-drug-interactions', payload, { timeout: 35000 });
     return response.data;
   },
 };

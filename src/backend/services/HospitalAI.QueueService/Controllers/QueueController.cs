@@ -243,7 +243,7 @@ public class QueueController : ControllerBase
     }
 
     /// <summary>
-    /// Cập nhật trạng thái phiếu hàng chờ (Chỉ dành cho Bác sĩ, Tiếp nhận, Sàng lọc, Điều dưỡng và Quản trị)
+    /// Cập nhật trạng thái phiếu hàng chờ (Chỉ dành cho Bác sĩ, Tiếp nhận, Sàng lọc, Nhân viên Y tế và Quản trị)
     /// </summary>
     [HttpPut("{ticketId:guid}/status")]
     [Authorize(Roles = "Doctor,Receptionist,Triage,Nurse,Admin")]
@@ -283,7 +283,7 @@ public class QueueController : ControllerBase
     }
 
     /// <summary>
-    /// Gọi loa mời bệnh nhân tiếp theo vào khám (Bác sĩ, Điều dưỡng Y tế và Quản trị viên theo lưu đồ)
+    /// Gọi loa mời bệnh nhân tiếp theo vào khám (Bác sĩ, Nhân viên Y tế và Quản trị viên theo lưu đồ)
     /// </summary>
     [HttpPost("departments/{departmentId:guid}/call-next")]
     [Authorize(Roles = "Doctor,Nurse,Admin")]
@@ -318,7 +318,7 @@ public class QueueController : ControllerBase
     }
 
     /// <summary>
-    /// Nhân viên Sàng lọc (Triage), Điều dưỡng, Bác sĩ hoặc Admin phân chuyên khoa chính thức & tự động chốt hóa đơn công khám theo đúng chuyên khoa (Cách 1).
+    /// Nhân viên Sàng lọc (Triage), Nhân viên Y tế, Bác sĩ hoặc Admin phân chuyên khoa chính thức & tự động chốt hóa đơn công khám theo đúng chuyên khoa (Cách 1).
     /// </summary>
     [HttpPut("{ticketId:guid}/triage-route")]
     [Authorize(Roles = "Triage,Nurse,Doctor,Admin")]
@@ -530,7 +530,7 @@ public class QueueController : ControllerBase
     }
 
     /// <summary>
-    /// Nhân viên lâm sàng (Bác sĩ, Điều dưỡng Y tế, Tiếp nhận, Sàng lọc, Admin) xác nhận BN quay lại phòng khám đọc kết quả CLS.
+    /// Nhân viên lâm sàng (Bác sĩ, Nhân viên Y tế, Tiếp nhận, Sàng lọc, Admin) xác nhận BN quay lại phòng khám đọc kết quả CLS.
     /// </summary>
     [HttpPost("cls-return")]
     [Authorize(Roles = "Doctor,Nurse,Receptionist,Triage,Admin")]

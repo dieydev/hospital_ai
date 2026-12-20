@@ -56,7 +56,7 @@ const LOCK_TOOLTIPS: Record<string, string> = {
   canSignEMR:
     'Khóa theo RBAC: Chỉ Bác sĩ lâm sàng (Doctor) có chứng chỉ hành nghề mới được khám, kê đơn & ký số EMR.',
   canViewEmr:
-    'Khóa theo RBAC: Chỉ Quản trị viên, Bác sĩ hoặc Điều dưỡng mới được mở Hồ sơ bệnh án EMR.',
+    'Khóa theo RBAC: Chỉ Quản trị viên, Bác sĩ hoặc Nhân viên Y tế mới được mở Hồ sơ bệnh án EMR.',
   canProcessBilling:
     'Khóa theo RBAC: Chỉ Thu ngân (Cashier) hoặc Lễ tân (chỉ phí Khám ban đầu) mới có quyền thu & đối soát viện phí. Admin ở chế độ chỉ xem.',
   canRegisterPatient:
@@ -70,9 +70,9 @@ const LOCK_TOOLTIPS: Record<string, string> = {
   canConfirmAppointments:
     'Khóa theo RBAC: Vai trò hiện tại chỉ có quyền xem lịch hẹn.',
   canPerformTriage:
-    'Khóa theo RBAC: Chỉ Nhân viên sàng lọc (Triage), Điều dưỡng hoặc Bác sĩ mới thực hiện đo sinh hiệu & phân khoa.',
+    'Khóa theo RBAC: Chỉ Nhân viên sàng lọc (Triage), Nhân viên Y tế hoặc Bác sĩ mới thực hiện đo sinh hiệu & phân khoa.',
   canCallNextQueue:
-    'Khóa theo RBAC: Chỉ Bác sĩ, Điều dưỡng Y tế hoặc Quản trị viên mới được gọi số kế tiếp.',
+    'Khóa theo RBAC: Chỉ Bác sĩ, Nhân viên Y tế hoặc Quản trị viên mới được gọi số kế tiếp.',
   canCreateOrEditPatient:
     'Khóa theo RBAC: Thu ngân và Nhà thuốc chỉ có quyền tra cứu thông tin bệnh nhân (không thêm/sửa hồ sơ).',
   canDeletePatient:

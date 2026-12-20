@@ -576,7 +576,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
                           : isPharmacy
                             ? 'Kho Dược & Nhà Thuốc BV'
                             : isNurse
-                              ? 'Điều dưỡng & Cận Lâm Sàng'
+                              ? 'Nhân viên Y tế & Cận Lâm Sàng'
                               : 'Khoa Nội Tổng Hợp')}
               </div>
               <div style={{ fontSize: 11, color: isDarkMode ? '#94a3b8' : '#334155', marginBottom: isClinicalTeam ? 8 : 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>

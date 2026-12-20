@@ -869,7 +869,7 @@ export const ReceptionPage: React.FC = () => {
                 ? 'Nhân viên Tiếp nhận thao tác Quầy Cấp số & Quét QR. Bàn Sàng lọc đo sinh hiệu (Triage) và nút Gọi loa phòng khám (CallNext) được khóa theo RBAC.'
                 : permissions.isTriage
                   ? 'Nhân viên Sàng lọc thao tác Bàn Sàng lọc & Đo sinh hiệu + Quét QR Check-in. Thao tác lập phiếu Tiếp nhận mới tại quầy và Gọi loa bác sĩ được khóa.'
-                  : 'Điều dưỡng/Admin xem & điều phối hàng chờ. Check-in QR chỉ dành cho Lễ tân (Receptionist) hoặc Sàng lọc (Triage).'}
+                  : 'Nhân viên Y tế/Admin xem & điều phối hàng chờ. Check-in QR chỉ dành cho Lễ tân (Receptionist) hoặc Sàng lọc (Triage).'}
             </span>
           }
         />

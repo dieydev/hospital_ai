@@ -1661,7 +1661,7 @@ namespace HospitalAI.QueueService.Controllers
         }
 
         /// <summary>
-        /// Cập nhật trạng thái lịch hẹn (Chỉ dành cho Tiếp nhận, Sàng lọc, Điều dưỡng, Bác sĩ và Quản trị)
+        /// Cập nhật trạng thái lịch hẹn (Chỉ dành cho Tiếp nhận, Sàng lọc, Nhân viên Y tế, Bác sĩ và Quản trị)
         /// </summary>
         [HttpPut("{id}/status")]
         [Authorize(Roles = "Receptionist,Triage,Nurse,Doctor,Admin")]
