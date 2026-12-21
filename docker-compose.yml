@@ -42,6 +42,7 @@ services:
       - Cors__AllowedOriginsCsv=${CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://localhost:5000}
       - Authentication__Google__ClientId=${GOOGLE_CLIENT_ID:-}
       - SEED_DEFAULT_PASSWORD=${SEED_DEFAULT_PASSWORD:-}
+      - Otp__ExposeDemoOtp=${OTP_EXPOSE_DEMO:-false}
     volumes:
       - queue_data:/app/data
     deploy:

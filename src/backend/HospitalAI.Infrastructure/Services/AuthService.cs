@@ -534,16 +534,21 @@ public class AuthService : IAuthService
         var otpCode = GenerateSecureOtp();
         _otpStore[normalizedPhone] = new OtpEntry(otpCode, DateTime.UtcNow.AddMinutes(5), 0, DateTime.UtcNow);
 
-        if (IsDevelopmentEnvironment())
+        var exposeDemoOtp = string.Equals(
+            (_configuration["Otp:ExposeDemoOtp"] ?? Environment.GetEnvironmentVariable("OTP_EXPOSE_DEMO"))?.Trim(),
+            "true",
+            StringComparison.OrdinalIgnoreCase);
+
+        if (IsDevelopmentEnvironment() || exposeDemoOtp)
         {
-            Console.WriteLine($"[DEV-OTP][REGISTER] SĐT: {normalizedPhone} | OTP: {otpCode}");
+            Console.WriteLine($"[OTP][REGISTER] SĐT: {normalizedPhone} | OTP: {otpCode}");
         }
 
         return new SendOtpResponseDto
         {
             Success = true,
             Message = $"Mã xác thực OTP đã được gửi đến số điện thoại {normalizedPhone}",
-            OtpCode = null
+            OtpCode = exposeDemoOtp ? otpCode : null
         };
     }
 
