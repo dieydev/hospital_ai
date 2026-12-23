@@ -437,7 +437,7 @@ Tất cả các tài khoản nhân viên y tế đã được khởi tạo sẵn
 
 - **Họ và tên:** Nguyễn Thanh Duy
 - **Đề tài:** *Hệ thống Quản lý Quá trình Khám chữa bệnh & Hồ sơ Bệnh án Điện tử (EMR) Tích hợp Trí tuệ Nhân tạo cho Bệnh viện Đa khoa Quốc tế D-Medical*
-- **Khoa:** Công nghệ Thông tin
+- **Khoa:** Viện Công Nghệ
 - **Năm thực hiện:** 2026
 
 ---
