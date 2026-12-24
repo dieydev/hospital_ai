@@ -1,21 +1,27 @@
 using HospitalAI.Application.DTOs;
 using HospitalAI.Application.Interfaces;
+using HospitalAI.Domain.Entities;
 using HospitalAI.ExaminationService.Security;
+using HospitalAI.Infrastructure.Data;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
 using System.Diagnostics;
+using System.Globalization;
 using System.Linq;
 using System.Net.Http;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 
 namespace HospitalAI.ExaminationService.Controllers;
@@ -29,6 +35,11 @@ public class AskClinicalAIRequestDto
 
     [StringLength(50)]
     public string ActionType { get; set; } = "CHAT_ASSISTANT";
+
+    public Guid? PatientId { get; set; }
+
+    [StringLength(120)]
+    public string? PatientLookupQuery { get; set; }
 }
 
 public class AskClinicalAIResponseDto
@@ -50,6 +61,7 @@ public class ClinicalAIController : ControllerBase
     private readonly IConfiguration _configuration;
     private readonly IAILogService _aiLogService;
     private readonly ILogger<ClinicalAIController> _logger;
+    private readonly HospitalDbContext? _dbContext;
 
     private static readonly HashSet<string> AllowedActionTypes = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -74,11 +86,23 @@ public class ClinicalAIController : ControllerBase
         IConfiguration configuration,
         IAILogService aiLogService,
         ILogger<ClinicalAIController> logger)
+        : this(httpClientFactory, configuration, aiLogService, logger, null)
+    {
+    }
+
+    [ActivatorUtilitiesConstructor]
+    public ClinicalAIController(
+        IHttpClientFactory httpClientFactory,
+        IConfiguration configuration,
+        IAILogService aiLogService,
+        ILogger<ClinicalAIController> logger,
+        HospitalDbContext? dbContext = null)
     {
         _httpClientFactory = httpClientFactory;
         _configuration = configuration;
         _aiLogService = aiLogService;
         _logger = logger;
+        _dbContext = dbContext;
     }
 
     private string? ResolveValidApiKey()
@@ -216,18 +240,84 @@ public class ClinicalAIController : ControllerBase
 
         // Data Minimization: Chỉ gửi duy nhất nội dung y khoa đã khử PII; không gửi System Prompt từ Client
         var sanitizedUserPrompt = validation.SanitizedPrompt ?? trimmedPrompt;
+        var extraSources = new List<string>();
+        var extraRedacted = new HashSet<string>(validation.RedactedCategories, StringComparer.OrdinalIgnoreCase);
+
+        // Nếu có ngữ cảnh tra cứu hồ sơ bệnh nhân từ CSDL (chỉ dành cho đội ngũ y tế đã xác thực RBAC)
+        var lookupQuery = ResolvePatientLookupQuery(trimmedPrompt, request.PatientLookupQuery);
+        if (_dbContext != null && (request.PatientId.HasValue || !string.IsNullOrWhiteSpace(lookupQuery)))
+        {
+            var emrLookup = await BuildAnonymizedPatientEmrContextAsync(request.PatientId, lookupQuery);
+            foreach (var cat in emrLookup.RedactedCategories) extraRedacted.Add(cat);
+
+            if (!emrLookup.PatientFound)
+            {
+                await SaveAuditMetadataLogAsync(
+                    userRole,
+                    staffName,
+                    "EMR_SUMMARY",
+                    "Hospital AI SQL Server Lookup",
+                    sanitizedUserPrompt,
+                    emrLookup.Message ?? "Patient not found",
+                    5,
+                    extraRedacted.OrderBy(c => c).ToList(),
+                    new List<string> { "Tra cứu EMR nội bộ SQL Server" },
+                    "SUCCESS");
+
+                return Ok(new AskClinicalAIResponseDto
+                {
+                    Text = emrLookup.Message ?? "Không tìm thấy hồ sơ bệnh nhân phù hợp trong cơ sở dữ liệu.",
+                    ModelUsed = "Hospital AI SQL Server Lookup",
+                    Sources = new List<string> { "Tra cứu EMR nội bộ SQL Server" },
+                    LatencyMs = 5,
+                    Success = true
+                });
+            }
+
+            if (!emrLookup.HasClinicalVisits)
+            {
+                await SaveAuditMetadataLogAsync(
+                    userRole,
+                    staffName,
+                    "EMR_SUMMARY",
+                    "Hospital AI SQL Server Lookup",
+                    sanitizedUserPrompt,
+                    emrLookup.Message ?? "No clinical visits",
+                    5,
+                    extraRedacted.OrderBy(c => c).ToList(),
+                    new List<string> { "Hồ sơ EMR nội bộ SQL Server (Đã ẩn danh PII)" },
+                    "SUCCESS");
+
+                return Ok(new AskClinicalAIResponseDto
+                {
+                    Text = emrLookup.Message ?? "Bệnh nhân chưa có lượt khám hoặc hồ sơ bệnh án nào được ghi nhận.",
+                    ModelUsed = "Hospital AI SQL Server Lookup",
+                    Sources = new List<string> { "Hồ sơ EMR nội bộ SQL Server (Đã ẩn danh PII)" },
+                    LatencyMs = 5,
+                    Success = true
+                });
+            }
+
+            normalizedAction = "EMR_SUMMARY";
+            sanitizedUserPrompt = $"{sanitizedUserPrompt}\n\n{emrLookup.AnonymizedClinicalContext}";
+            extraSources.Add("Hồ sơ EMR nội bộ SQL Server (Đã ẩn danh PII)");
+        }
+
         var stopwatch = Stopwatch.StartNew();
 
         // Prompt Injection Protection: System Prompt cố định trên Backend theo ActionType
-        var fixedBackendSystemPrompt = normalizedAction == "ICD10_SUGGESTION"
-            ? ClinicalGuardrails.FixedIcd10SystemPrompt
-            : ClinicalGuardrails.StrictMedicalSystemPrompt;
+        var fixedBackendSystemPrompt = normalizedAction switch
+        {
+            "ICD10_SUGGESTION" => ClinicalGuardrails.FixedIcd10SystemPrompt,
+            "EMR_SUMMARY" => ClinicalGuardrails.FixedEmrSummarySystemPrompt,
+            _ => ClinicalGuardrails.StrictMedicalSystemPrompt
+        };
 
         var payload = new
         {
             system_instruction = new { parts = new[] { new { text = fixedBackendSystemPrompt } } },
             contents = new[] { new { parts = new[] { new { text = sanitizedUserPrompt } } } },
-            generationConfig = new { temperature = 0.2, maxOutputTokens = 1500 }
+            generationConfig = new { temperature = 0.2, maxOutputTokens = 1800 }
         };
 
         var geminiResult = await CallGeminiAsync(payload, 18);
@@ -247,7 +337,7 @@ public class ClinicalAIController : ControllerBase
                     sanitizedUserPrompt,
                     outputValidation.RejectionReason ?? "Unsafe AI output rejected",
                     latency,
-                    validation.RedactedCategories,
+                    extraRedacted.OrderBy(c => c).ToList(),
                     new List<string> { "Hospital AI Output Validator" },
                     "BLOCKED");
 
@@ -261,13 +351,17 @@ public class ClinicalAIController : ControllerBase
                 });
             }
 
-            var combinedRedacted = validation.RedactedCategories
+            var combinedRedacted = extraRedacted
                 .Concat(outputValidation.RedactedCategories)
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .OrderBy(c => c)
                 .ToList();
 
             var sources = new List<string> { $"Google Gemini ({geminiResult.ModelUsed})", "Hướng dẫn Chẩn đoán & Điều trị (Tham khảo CDSS)" };
+            foreach (var es in extraSources)
+            {
+                if (!sources.Contains(es, StringComparer.OrdinalIgnoreCase)) sources.Add(es);
+            }
             await SaveAuditMetadataLogAsync(
                 userRole,
                 staffName,
@@ -936,5 +1030,252 @@ Trả về DUY NHẤT JSON:
             res.RiskScore = 1;
             res.SummaryAdvice = "Không phát hiện tương tác thuốc nghiêm trọng hay dị ứng đối kháng trong phạm vi dữ liệu đã kiểm tra.";
         }
+    }
+
+    private sealed record EmrLookupResult(
+        bool PatientFound,
+        bool HasClinicalVisits,
+        string? AnonymizedClinicalContext,
+        string? Message,
+        List<string> RedactedCategories);
+
+    private static string? ResolvePatientLookupQuery(string rawPrompt, string? explicitQuery)
+    {
+        if (!string.IsNullOrWhiteSpace(explicitQuery))
+        {
+            var clean = explicitQuery.Trim();
+            if (!clean.Contains("[BỆNH_NHÂN", StringComparison.OrdinalIgnoreCase) &&
+                !clean.Contains("[MÃ_BN", StringComparison.OrdinalIgnoreCase))
+            {
+                return clean.Length > 120 ? clean[..120] : clean;
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(rawPrompt)) return null;
+
+        // 1. Khớp mã bệnh nhân BN2026xxxx
+        var codeMatch = Regex.Match(rawPrompt, @"\b(BN[0-9]{4,14})\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        if (codeMatch.Success)
+        {
+            return codeMatch.Groups[1].Value.Trim().ToUpperInvariant();
+        }
+
+        // 2. Khớp họ tên tiếng Việt sau "bệnh nhân / người bệnh / bn / của"
+        const string VnWord = @"[A-ZÀÁẢÃẠÂẦẤẨẪẬĂẰẮẲẴẶÈÉẺẼẸÊỀẾỂỄỆÌÍỈĨỊÒÓỎÕỌÔỒỐỔỖỘƠỜỚỞỠỢÙÚỦŨỤƯỪỨỬỮỰỲÝỶỸỴĐ][a-zàáảãạâầấẩẫậăằắẳẵặèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]+";
+        var nameMatch = Regex.Match(
+            rawPrompt,
+            $@"((?i:\b(?:bệnh\s*nhân|người\s*bệnh|bn)\s*(?:tên\s*(?:là)?|:)?\s+))((?-i:{VnWord}(?:\s+{VnWord}){{1,4}}))",
+            RegexOptions.CultureInvariant);
+        if (nameMatch.Success)
+        {
+            return nameMatch.Groups[2].Value.Trim();
+        }
+
+        return null;
+    }
+
+    private static string NormalizeForPatientLookup(string input)
+    {
+        if (string.IsNullOrWhiteSpace(input)) return string.Empty;
+        var decomposed = input.Trim().Normalize(NormalizationForm.FormD);
+        var sb = new StringBuilder(decomposed.Length);
+        foreach (var ch in decomposed)
+        {
+            if (CharUnicodeInfo.GetUnicodeCategory(ch) != UnicodeCategory.NonSpacingMark)
+            {
+                sb.Append(ch == 'đ' ? 'd' : ch == 'Đ' ? 'D' : char.ToLowerInvariant(ch));
+            }
+        }
+        return Regex.Replace(sb.ToString().Normalize(NormalizationForm.FormC), @"\s+", " ").Trim();
+    }
+
+    private async Task<EmrLookupResult> BuildAnonymizedPatientEmrContextAsync(Guid? patientId, string? lookupQuery)
+    {
+        var cats = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Hồ sơ EMR nội bộ (Đã ẩn danh PII)" };
+        if (_dbContext == null)
+        {
+            return new EmrLookupResult(false, false, null, null, cats.ToList());
+        }
+
+        Patient? patient = null;
+        if (patientId.HasValue)
+        {
+            patient = await _dbContext.Patients.AsNoTracking().FirstOrDefaultAsync(p => p.Id == patientId.Value);
+        }
+        else if (!string.IsNullOrWhiteSpace(lookupQuery))
+        {
+            var q = lookupQuery.Trim();
+            if (Regex.IsMatch(q, @"^BN[0-9]{4,14}$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
+            {
+                patient = await _dbContext.Patients.AsNoTracking()
+                    .FirstOrDefaultAsync(p => p.PatientCode == q.ToUpperInvariant());
+            }
+            else
+            {
+                var normQuery = NormalizeForPatientLookup(q);
+                var candidates = await _dbContext.Patients.AsNoTracking()
+                    .Where(p => p.FullName.Contains(q) || p.PatientCode.Contains(q))
+                    .Select(p => new { p.Id, p.FullName, p.PatientCode })
+                    .Take(10)
+                    .ToListAsync();
+
+                if (candidates.Count == 0)
+                {
+                    var allMinimal = await _dbContext.Patients.AsNoTracking()
+                        .Select(p => new { p.Id, p.FullName, p.PatientCode })
+                        .ToListAsync();
+                    candidates = allMinimal
+                        .Where(p => NormalizeForPatientLookup(p.FullName).Contains(normQuery, StringComparison.Ordinal))
+                        .Take(10)
+                        .ToList();
+                }
+
+                if (candidates.Count > 0)
+                {
+                    var candidateIds = candidates.Select(c => c.Id).ToList();
+                    var examCounts = await _dbContext.Examinations.AsNoTracking()
+                        .Where(e => candidateIds.Contains(e.PatientId))
+                        .GroupBy(e => e.PatientId)
+                        .Select(g => new { PatientId = g.Key, Count = g.Count() })
+                        .ToDictionaryAsync(x => x.PatientId, x => x.Count);
+
+                    var bestId = candidates
+                        .OrderByDescending(c => string.Equals(NormalizeForPatientLookup(c.FullName), normQuery, StringComparison.Ordinal))
+                        .ThenByDescending(c => examCounts.GetValueOrDefault(c.Id, 0))
+                        .Select(c => c.Id)
+                        .First();
+
+                    patient = await _dbContext.Patients.AsNoTracking().FirstOrDefaultAsync(p => p.Id == bestId);
+                }
+            }
+        }
+
+        if (patient == null)
+        {
+            return new EmrLookupResult(
+                false,
+                false,
+                null,
+                "Không tìm thấy hồ sơ bệnh nhân khớp trong cơ sở dữ liệu Bệnh viện (HospitalAI_DB). Vui lòng kiểm tra lại Họ tên hoặc Mã bệnh nhân (ví dụ: BN2026000002).",
+                cats.ToList());
+        }
+
+        var allergies = await _dbContext.PatientAllergies.AsNoTracking()
+            .Where(a => a.PatientId == patient.Id)
+            .ToListAsync();
+        var histories = await _dbContext.MedicalHistories.AsNoTracking()
+            .Where(h => h.PatientId == patient.Id)
+            .ToListAsync();
+        var exams = await _dbContext.Examinations.AsNoTracking()
+            .Include(e => e.PrescriptionDetails)
+            .Include(e => e.ServiceOrderDetails)
+            .Where(e => e.PatientId == patient.Id)
+            .OrderByDescending(e => e.ExaminationDate)
+            .Take(5)
+            .ToListAsync();
+
+        var age = Math.Max(0, DateTime.UtcNow.Year - patient.DateOfBirth.Year);
+        if (patient.DateOfBirth.Date > DateTime.UtcNow.AddYears(-age).Date && age > 0) age--;
+
+        if (exams.Count == 0 && allergies.Count == 0 && histories.Count == 0)
+        {
+            return new EmrLookupResult(
+                true,
+                false,
+                null,
+                $"Bệnh nhân [Đã ẩn danh] (Giới tính: {patient.Gender}, {age} tuổi) đã có hồ sơ hành chính trong CSDL nhưng chưa có lượt khám, tiền sử hay đơn thuốc ngoại trú nào được ghi nhận.",
+                cats.ToList());
+        }
+
+        var sb = new StringBuilder();
+        sb.AppendLine("DỮ LIỆU HỒ SƠ BỆNH ÁN ĐIỆN TỬ (EMR) TRUY XUẤT TỪ CSDL BỆNH VIỆN (ĐÃ KHỬ PII):");
+        sb.AppendLine($"- Thông tin chung (ẩn danh): [BỆNH_NHÂN_ĐÃ_ẨN_DANH], Giới tính: {patient.Gender}, Tuổi: {age} tuổi");
+
+        if (allergies.Count > 0)
+        {
+            var allTxt = string.Join("; ", allergies.Select(a => $"{a.Allergen} ({a.AllergyType} - Mức độ: {a.Severity})"));
+            sb.AppendLine($"- Tiền sử dị ứng: {allTxt}");
+        }
+        else
+        {
+            sb.AppendLine("- Tiền sử dị ứng: Chưa ghi nhận");
+        }
+
+        if (histories.Count > 0)
+        {
+            var histTxt = string.Join("; ", histories.Select(h => string.IsNullOrWhiteSpace(h.Notes) ? h.DiseaseName : $"{h.DiseaseName} ({h.Notes})"));
+            sb.AppendLine($"- Tiền sử bệnh lý nền: {histTxt}");
+        }
+
+        sb.AppendLine($"- Tổng số lượt khám gần nhất cung cấp: {exams.Count}");
+        for (int i = 0; i < exams.Count; i++)
+        {
+            var ex = exams[i];
+            sb.AppendLine($"\n[Lượt khám #{i + 1} | Ngày: {ex.ExaminationDate:yyyy-MM-dd HH:mm} | Khoa: {ex.DepartmentName} | Trạng thái: {ex.Status}]");
+
+            var vitals = new List<string>();
+            if (ex.PulseRate > 0) vitals.Add($"Mạch {ex.PulseRate} l/p");
+            if (!string.IsNullOrWhiteSpace(ex.BloodPressure)) vitals.Add($"HA {ex.BloodPressure} mmHg");
+            if (ex.Temperature > 0) vitals.Add($"Nhiệt độ {ex.Temperature}°C");
+            if (ex.RespiratoryRate > 0) vitals.Add($"Nhịp thở {ex.RespiratoryRate} l/p");
+            if (ex.Height > 0 && ex.Weight > 0)
+            {
+                var hMeter = (double)ex.Height / 100.0;
+                var bmi = hMeter > 0 ? Math.Round((double)ex.Weight / (hMeter * hMeter), 1) : 0;
+                vitals.Add($"Cao {ex.Height}cm, Nặng {ex.Weight}kg (BMI {bmi})");
+            }
+            if (vitals.Count > 0) sb.AppendLine($"  + Sinh hiệu: {string.Join(", ", vitals)}");
+
+            if (!string.IsNullOrWhiteSpace(ex.ReasonForAdmission)) sb.AppendLine($"  + Lý do khám: {ex.ReasonForAdmission}");
+            if (!string.IsNullOrWhiteSpace(ex.Subjective)) sb.AppendLine($"  + Triệu chứng / SOAP (S): {ex.Subjective}");
+            if (!string.IsNullOrWhiteSpace(ex.PathologicalProcess)) sb.AppendLine($"  + Quá trình bệnh lý: {ex.PathologicalProcess}");
+            if (!string.IsNullOrWhiteSpace(ex.GeneralExamination)) sb.AppendLine($"  + Khám toàn thân: {ex.GeneralExamination}");
+            if (!string.IsNullOrWhiteSpace(ex.PreliminaryDiagnosis)) sb.AppendLine($"  + Chẩn đoán sơ bộ: {ex.PreliminaryDiagnosis}");
+
+            var icdPart = !string.IsNullOrWhiteSpace(ex.ICD10Code) ? $"{ex.ICD10Code} - {ex.ICD10Name}" : ex.ICD10Name;
+            if (!string.IsNullOrWhiteSpace(ex.Assessment) || !string.IsNullOrWhiteSpace(icdPart))
+            {
+                sb.AppendLine($"  + Chẩn đoán & ICD-10: {ex.Assessment} | ICD-10: {icdPart}");
+            }
+            if (!string.IsNullOrWhiteSpace(ex.DifferentialDiagnosis)) sb.AppendLine($"  + Chẩn đoán phân biệt: {ex.DifferentialDiagnosis}");
+            if (!string.IsNullOrWhiteSpace(ex.SymptomProgress)) sb.AppendLine($"  + Diễn tiến lâm sàng: {ex.SymptomProgress}");
+
+            if (ex.ServiceOrderDetails != null && ex.ServiceOrderDetails.Any())
+            {
+                var clsList = string.Join("; ", ex.ServiceOrderDetails.Select(s =>
+                    string.IsNullOrWhiteSpace(s.Result) ? $"{s.ServiceName} ({s.Status})" : $"{s.ServiceName}: {s.Result}"));
+                sb.AppendLine($"  + Cận lâm sàng (CLS): {clsList}");
+            }
+
+            if (ex.PrescriptionDetails != null && ex.PrescriptionDetails.Any())
+            {
+                var rxList = string.Join("; ", ex.PrescriptionDetails.Select(p =>
+                    $"{p.MedicineName} x{p.Quantity} {p.Unit} ({p.DosageInstruction})"));
+                sb.AppendLine($"  + Đơn thuốc đã kê: {rxList}");
+            }
+
+            if (!string.IsNullOrWhiteSpace(ex.Plan)) sb.AppendLine($"  + Kế hoạch điều trị: {ex.Plan}");
+            if (!string.IsNullOrWhiteSpace(ex.NextTreatmentPlan)) sb.AppendLine($"  + Hướng xử trí: {ex.NextTreatmentPlan}");
+            if (!string.IsNullOrWhiteSpace(ex.DietaryAdvice)) sb.AppendLine($"  + Dặn dò dinh dưỡng: {ex.DietaryAdvice}");
+            if (!string.IsNullOrWhiteSpace(ex.FollowUpAppointment)) sb.AppendLine($"  + Hẹn tái khám: {ex.FollowUpAppointment}");
+        }
+
+        // Defense-in-depth: Khử PII lần nữa trên toàn bộ văn bản bệnh án trước khi gửi ra Gemini
+        var contextText = sb.ToString();
+        if (!string.IsNullOrWhiteSpace(patient.FullName))
+        {
+            contextText = Regex.Replace(contextText, Regex.Escape(patient.FullName), "[BỆNH_NHÂN_ĐÃ_ẨN_DANH]", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            cats.Add("Họ tên");
+        }
+        if (!string.IsNullOrWhiteSpace(patient.PatientCode))
+        {
+            contextText = Regex.Replace(contextText, Regex.Escape(patient.PatientCode), "[MÃ_BN_ĐÃ_ẨN_DANH]", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            cats.Add("Mã bệnh nhân");
+        }
+
+        var (finalSanitized, autoCats) = ClinicalGuardrails.SanitizePIIWithReport(contextText);
+        foreach (var c in autoCats) cats.Add(c);
+
+        return new EmrLookupResult(true, true, finalSanitized, null, cats.OrderBy(c => c).ToList());
     }
 }

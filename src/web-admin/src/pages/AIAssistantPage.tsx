@@ -10,6 +10,7 @@ import {
   Row,
   Col,
   Tabs,
+  Select,
 } from 'antd';
 import {
   SendOutlined,
@@ -20,9 +21,11 @@ import {
   CheckCircleOutlined,
   CloseCircleOutlined,
   ThunderboltOutlined,
+  FileTextOutlined,
 } from '@ant-design/icons';
 import { useThemeStore } from '../store/useThemeStore';
 import { geminiService } from '../services/geminiService';
+import api from '../services/api';
 import { showToast } from '../utils/sweetAlert';
 
 const { Text, Paragraph, Title } = Typography;
@@ -126,14 +129,42 @@ export const AIAssistantPage: React.FC = () => {
   ]);
   const [inputText, setInputText] = useState('');
   const [chatLoading, setChatLoading] = useState(false);
+  const [patientOptions, setPatientOptions] = useState<Array<{ id: string; patientCode: string; fullName: string; gender?: string }>>([]);
+  const [selectedPatientId, setSelectedPatientId] = useState<string | undefined>(undefined);
+
+  useEffect(() => {
+    let mounted = true;
+    api.get('/patients?pageSize=100')
+      .then((res) => {
+        if (!mounted) return;
+        const rawList = Array.isArray(res.data) ? res.data : (res.data?.items || []);
+        setPatientOptions(
+          rawList.map((p: any) => ({
+            id: String(p.id),
+            patientCode: String(p.patientCode || ''),
+            fullName: String(p.fullName || ''),
+            gender: p.gender,
+          }))
+        );
+      })
+      .catch(() => {
+        // Không làm gián đoạn chatbot nếu danh sách bệnh nhân chưa tải được
+      });
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, chatLoading]);
 
-  const handleSendChat = async (textToSend?: string) => {
+  const handleSendChat = async (textToSend?: string, overridePatientId?: string) => {
     const query = textToSend || inputText;
     if (!query.trim()) return;
+
+    const targetPatientId = overridePatientId ?? selectedPatientId;
+    const chosenPatient = patientOptions.find((p) => p.id === targetPatientId);
 
     const newMsg = {
       sender: 'user' as const,
@@ -146,7 +177,14 @@ export const AIAssistantPage: React.FC = () => {
     setChatLoading(true);
 
     try {
-      const response = await geminiService.askGemini(query);
+      const response = await geminiService.askGemini(
+        query,
+        targetPatientId ? 'EMR_SUMMARY' : 'CHAT_ASSISTANT',
+        chosenPatient
+          ? { knownPatientName: chosenPatient.fullName, knownPatientCode: chosenPatient.patientCode, patientGender: chosenPatient.gender }
+          : undefined,
+        targetPatientId ? { patientId: targetPatientId } : undefined
+      );
       setMessages((prev) => [
         ...prev,
         {
@@ -295,7 +333,46 @@ export const AIAssistantPage: React.FC = () => {
                 </span>
               ),
               children: (
-                <div className="flex flex-col h-[600px]">
+                <div className="flex flex-col h-[640px]">
+                  {/* Thanh chọn hồ sơ bệnh nhân từ CSDL để AI tóm tắt EMR (đã khử PII trên Backend) */}
+                  <div
+                    className="flex flex-wrap items-center gap-2 p-3 mb-3 rounded-xl border"
+                    style={{
+                      background: isDarkMode ? '#0f172a' : '#f0f9ff',
+                      borderColor: isDarkMode ? '#334155' : '#bae6fd',
+                    }}
+                  >
+                    <Select
+                      showSearch
+                      allowClear
+                      className="flex-1 min-w-[260px]"
+                      placeholder="Chọn hồ sơ bệnh nhân từ CSDL (hoặc gõ trực tiếp tên / mã BN vào khung chat)..."
+                      value={selectedPatientId}
+                      onChange={(val) => setSelectedPatientId(val)}
+                      optionFilterProp="label"
+                      options={patientOptions.map((p) => ({
+                        value: p.id,
+                        label: `${p.fullName} (${p.patientCode})`,
+                      }))}
+                    />
+                    <Button
+                      type="primary"
+                      icon={<FileTextOutlined />}
+                      disabled={!selectedPatientId || chatLoading}
+                      onClick={() => {
+                        const chosen = patientOptions.find((p) => p.id === selectedPatientId);
+                        if (!chosen) return;
+                        handleSendChat(
+                          `Tóm tắt hồ sơ bệnh án ngoại trú của bệnh nhân ${chosen.fullName} (${chosen.patientCode})`,
+                          chosen.id
+                        );
+                      }}
+                      className="bg-sky-600 hover:bg-sky-700 font-semibold rounded-lg"
+                    >
+                      Tóm tắt EMR bệnh nhân này
+                    </Button>
+                  </div>
+
                   {/* Tin nhắn */}
                   <div
                     className="flex-1 overflow-y-auto p-4 rounded-xl mb-4 border"

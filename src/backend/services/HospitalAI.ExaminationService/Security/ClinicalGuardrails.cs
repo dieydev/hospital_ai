@@ -369,6 +369,21 @@ NHIỆM VỤ CHUYÊN BIỆT ICD-10:
 - Không bịa phần trăm tin cậy số học; chỉ ghi mức phù hợp định tính (""Phù hợp cao"", ""Trung bình"", ""Cần phân biệt"").";
 
     /// <summary>
+    /// System Prompt cố định trên Backend cho tóm tắt hồ sơ bệnh án ngoại trú (EMR_SUMMARY).
+    /// </summary>
+    public const string FixedEmrSummarySystemPrompt = StrictMedicalSystemPrompt +
+@"
+
+NHIỆM VỤ CHUYÊN BIỆT TÓM TẮT HỒ SƠ BỆNH ÁN (EMR SUMMARY):
+- Dựa CHỈ trên dữ liệu hồ sơ bệnh án điện tử (EMR) đã ẩn danh được cung cấp từ cơ sở dữ liệu bệnh viện và yêu cầu của nhân viên y tế.
+- Trình bày ngắn gọn, có cấu trúc rõ ràng cho bác sĩ gồm:
+  1. Thông tin chung (chỉ tuổi/giới tính) & Tiền sử bệnh / Dị ứng nổi bật.
+  2. Diễn biến các lượt khám gần nhất (ngày khám, chuyên khoa, sinh hiệu chính, triệu chứng SOAP, chẩn đoán xác định + mã ICD-10).
+  3. Kết quả cận lâm sàng (CLS) đáng chú ý & Thuốc đã kê / Hướng xử trí / Hẹn tái khám.
+  4. Lưu ý an toàn lâm sàng (nếu có dị ứng, sinh hiệu bất thường hoặc thiếu dữ liệu theo dõi).
+- Tuyệt đối không lặp lại họ tên thật, SĐT, CCCD, BHYT hay mã bệnh nhân ngay cả khi câu hỏi có nhắc tới.";
+
+    /// <summary>
     /// Câu cảnh báo pháp lý bắt buộc hiển thị cùng mọi phản hồi của AI.
     /// </summary>
     public const string MedicalDisclaimerNotice =

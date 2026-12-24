@@ -83,6 +83,27 @@ function getCurrentDoctorInfo() {
   };
 }
 
+export interface ClinicalAIPatientContext {
+  patientId?: string;
+  patientLookupQuery?: string;
+}
+
+function extractPatientLookupQuery(rawPrompt: string): string | undefined {
+  if (!rawPrompt) return undefined;
+  const codeMatch = rawPrompt.match(/\b(BN[0-9]{4,14})\b/i);
+  if (codeMatch) return codeMatch[1].toUpperCase();
+
+  const vnWord =
+    '[A-ZÀÁẢÃẠÂẦẤẨẪẬĂẰẮẲẴẶÈÉẺẼẸÊỀẾỂỄỆÌÍỈĨỊÒÓỎÕỌÔỒỐỔỖỘƠỜỚỞỠỢÙÚỦŨỤƯỪỨỬỮỰỲÝỶỸỴĐ][a-zàáảãạâầấẩẫậăằắẳẵặèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]+';
+  const nameRegex = new RegExp(
+    `(?:\\b(?:bệnh\\s*nhân|người\\s*bệnh|bn)\\s*(?:tên\\s*(?:là)?|:)?\\s+)(${vnWord}(?:\\s+${vnWord}){1,4})`,
+    'i'
+  );
+  const nameMatch = rawPrompt.match(nameRegex);
+  if (nameMatch?.[1]) return nameMatch[1].trim();
+  return undefined;
+}
+
 export const geminiService = {
   /**
    * Fetch AI Audit Logs from MongoDB Store via Backend API (Admin only)
@@ -116,7 +137,8 @@ export const geminiService = {
   async askGemini(
     prompt: string,
     actionType: AIActionType = 'CHAT_ASSISTANT',
-    sanitizationOptions?: SanitizationOptions
+    sanitizationOptions?: SanitizationOptions,
+    patientContext?: ClinicalAIPatientContext
   ): Promise<GeminiResponse> {
     const trimmed = (prompt || '').trim();
     if (trimmed.length < 3 || trimmed.length > MAX_PROMPT_LENGTH) {
@@ -130,6 +152,7 @@ export const geminiService = {
     }
 
     const docInfo = getCurrentDoctorInfo();
+    const detectedLookup = patientContext?.patientLookupQuery || extractPatientLookupQuery(trimmed);
     const sanitization = sanitizeMedicalPromptForAI(trimmed, {
       ...sanitizationOptions,
       knownDoctorName: sanitizationOptions?.knownDoctorName || docInfo.doctorName,
@@ -140,13 +163,15 @@ export const geminiService = {
       const response = await api.post('/ai/ask', {
         prompt: sanitizedPrompt,
         actionType,
+        patientId: patientContext?.patientId || undefined,
+        patientLookupQuery: detectedLookup,
       }, { timeout: 35000 });
 
       return {
         text: response.data?.text || '',
         sources: response.data?.sources || ['Google Gemini Clinical AI (Backend Secured)'],
         modelUsed: response.data?.modelUsed,
-        piiSanitized: sanitization.piiRedactedCount > 0,
+        piiSanitized: sanitization.piiRedactedCount > 0 || Boolean(patientContext?.patientId || detectedLookup),
         success: response.data?.success !== false,
       };
     } catch (err: any) {
